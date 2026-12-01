@@ -40,7 +40,7 @@ The Evergreen fuzz tasks pin Linux CPython 3.13 and are unaffected.
 ### Regression inputs (deterministic)
 
 `regression/` holds reproducers for known bugs. The native runs seed
-them into the corpus, so every PR and daily run replays them under ASan.
+them into the corpus, so every PR and mainline run replays them under ASan.
 A local replay against the uninstrumented targets is:
 
 ```bash
@@ -64,13 +64,12 @@ uv run python -m zipfile -e /tmp/fuzz-seed.zip /tmp/fuzz-corpus
 
 The builder also synthesizes seeds the spec corpus lacks: boundary-value
 documents and a ~500 KB stress document. Without a large seed, libFuzzer's
-default mutation cap of 4096 bytes would keep the nightly away from
+default mutation cap of 4096 bytes would keep the fuzzer away from
 long-string and many-field code paths.
 
-Run the targets against the corpus. Time-boxed runs suit CI; this runs on
-Evergreen as the `fuzz` sub-test, daily. The nightly `fuzz` task is crash
-discovery only; the weekly `fuzz-capture` task fuzzes and captures the
-corpus (below):
+Run the targets against the corpus. Time-boxed runs suit CI; on Evergreen
+this is the `fuzz-python-full` task, crash discovery only; the weekly
+`fuzz-corpus-capture` task fuzzes and captures the corpus (below):
 
 ```bash
 just setup-tests fuzz fuzz
@@ -158,7 +157,7 @@ Five Evergreen tasks run these scripts in one Fuzzing variant. On every
 PR it replays the reproducers through the atheris targets
 (`fuzz-python-regression`) and the whole corpus natively
 (`fuzz-native-regression`, `FUZZ_MAX_TIME=0`: each unit runs once,
-without mutation). On mainline it runs the full time-boxed flows daily
+without mutation). On mainline it runs the full time-boxed flows
 (`fuzz-python-full`, `fuzz-native-full`). The `fuzz-corpus-capture`
 task runs weekly, fuzzing natively into `fuzz-scratch/corpus` and
 replaying the coverage-increasing inputs under ASan before opening the
