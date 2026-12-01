@@ -389,25 +389,37 @@ def create_doctests_variants():
 
 
 def create_fuzz_variants():
-    # Three variants for the three fuzz flows: the regression reproducers run
-    # on every PR, the time-boxed fuzzing for crash discovery runs nightly,
-    # and the weekly variant also captures the corpus (opens the automated
-    # [Fuzz Corpus] PR). The non-pr variants carry no "pr" tag, so PR patch
-    # builds never select them, while their default patchability keeps them
-    # manually runnable (`evergreen patch --variant fuzz-rhel8 --task fuzz`).
-    # The host needs CPython, which the rhel8 toolchain provides.
+    # Three variants for the fuzz flows: the regression reproducers run
+    # on every PR, the daily variant fuzzes for crash discovery and runs
+    # the native ASan fuzzing (PYTHON-6169), and the weekly variant also
+    # captures the corpus (opens the automated [Fuzz Corpus] PR). The
+    # non-pr variants carry no "pr" tag, so PR patch builds never select
+    # them, while their default patchability keeps them manually runnable
+    # (`evergreen patch --variant fuzz-rhel8 --task fuzz`). The host needs
+    # CPython, which the rhel8 toolchain provides; the large rhel8.7 distro
+    # matches the other drivers' fuzz jobs and fits libFuzzer's growing
+    # corpus.
     host = HOSTS["rhel8"]
     return [
         create_variant(
-            [".fuzz-regression"], get_variant_name("Fuzz Regression", host), host=host, tags=["pr"]
+            [".fuzz-regression"],
+            get_variant_name("Fuzz Regression", host),
+            host=host,
+            run_on="rhel8.7-large",
+            tags=["pr"],
         ),
         create_variant(
-            [".fuzz-nightly"], get_variant_name("Fuzz", host), host=host, batchtime=BATCHTIME_DAY
+            [".fuzz-nightly", ".fuzz-regression", ".fuzz-native"],
+            get_variant_name("Fuzz", host),
+            host=host,
+            run_on="rhel8.7-large",
+            batchtime=BATCHTIME_DAY,
         ),
         create_variant(
             [".fuzz-weekly"],
             get_variant_name("Fuzz Capture", host),
             host=host,
+            run_on="rhel8.7-large",
             batchtime=BATCHTIME_WEEK,
         ),
     ]
@@ -760,6 +772,18 @@ def create_fuzz_tasks():
     )
     tasks.append(EvgTask(name="fuzz-capture", tags=tags, commands=[test_func, capture_cmd]))
     return tasks
+
+
+def create_fuzz_native_tasks():
+    # Native ASan-instrumented fuzzing (PYTHON-6169). Plain subprocess.exec:
+    # the "run tests" function would reinstall pymongo without sanitizer
+    # flags and clobber the instrumented build.
+    tags = ["fuzz", "fuzz-native"]
+    commands = [
+        get_subprocess_exec(args=["fuzz/build_native.sh"]),
+        get_subprocess_exec(args=["fuzz/run_native.sh"]),
+    ]
+    return [EvgTask(name="fuzz-native", tags=tags, commands=commands)]
 
 
 def create_sanitizer_tasks():

@@ -444,37 +444,49 @@ def test_fuzz_task_wiring():
     """Test the fuzz task wiring.
 
     Three fuzz flows: the pr-tagged regression variant runs the reproducers
-    on every PR; the nightly variant fuzzes for crash discovery; the weekly
-    variant also captures the corpus. The non-pr variants carry no "pr" tag,
-    so PR patch builds never select them, while their default patchability
-    keeps them manually runnable
-    (`evergreen patch --variant fuzz-rhel8 --task fuzz`).
+    on every PR; the nightly variant fuzzes for crash discovery and runs
+    the native ASan fuzzing (PYTHON-6169); the weekly variant also captures
+    the corpus. The non-pr variants carry no "pr" tag, so PR patch builds
+    never select them, while their default patchability keeps them manually
+    runnable (`evergreen patch --variant fuzz-rhel8 --task fuzz`).
     """
-    tasks = [task for task in all_tasks() if "fuzz" in (task.tags or [])]
-    assert [task.name for task in tasks if "pr" in (task.tags or [])] == ["fuzz-regression"]
-    assert [task.name for task in tasks if "pr" not in (task.tags or [])] == [
+    tasks = {task.name: task for task in all_tasks() if "fuzz" in (task.tags or [])}
+    assert sorted(task.name for task in tasks.values() if "pr" in (task.tags or [])) == [
+        "fuzz-regression"
+    ]
+    assert sorted(task.name for task in tasks.values() if "pr" not in (task.tags or [])) == [
         "fuzz",
         "fuzz-capture",
+        "fuzz-native",
     ]
     variants = generate_config.create_fuzz_variants()
     assert len(variants) == 3
     regression, nightly, capture_variant = variants
-    assert variant_selects(regression, tasks[0])
+    assert variant_selects(regression, tasks["fuzz-regression"])
     assert "pr" in (regression.tags or [])
-    assert variant_selects(nightly, tasks[1])
+    # The nightly variant runs the whole daily fuzz family, so one patch
+    # build covers it: crash-discovery fuzzing, the regression replay, and
+    # the native ASan fuzzing (PYTHON-6169).
+    assert variant_selects(nightly, tasks["fuzz"])
+    assert variant_selects(nightly, tasks["fuzz-native"])
+    assert not variant_selects(nightly, tasks["fuzz-capture"])
     assert nightly.batchtime == generate_config_utils.BATCHTIME_DAY
-    assert variant_selects(capture_variant, tasks[2])
+    assert variant_selects(capture_variant, tasks["fuzz-capture"])
     assert capture_variant.batchtime == generate_config_utils.BATCHTIME_WEEK
+    # The fuzz family runs on the large rhel8.7 distro, like the other
+    # drivers' fuzz jobs.
+    for variant in (regression, nightly, capture_variant):
+        assert variant.run_on == ["rhel8.7-large"]
     # Webhook PR patch builds only select pr-tagged variants.
     assert not nightly.tags
     assert not capture_variant.tags
     # The nightly fuzz task is crash discovery only: its last command is
     # the "run tests" FunctionCall, with no capture command.
-    assert tasks[1].commands[-1].func == "run tests"
+    assert tasks["fuzz"].commands[-1].func == "run tests"
     # The capture subprocess bootstraps the comment-bot github app, whose
     # secrets live in AWS Secrets Manager: it needs the assumed-role
     # credentials (as resync_specs and backport-pr also pass them).
-    capture = tasks[2].commands[-1]
+    capture = tasks["fuzz-capture"].commands[-1]
     env_vars = capture.params["include_expansions_in_env"]
     for var in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"):
         assert var in env_vars, f"capture subprocess missing {var}"
@@ -789,3 +801,35 @@ def test_sanitizer_task_wiring():
     assert len(variants) == 1
     assert variants[0].run_on == ["rhel8.10-large"]
     assert (variants[0].expansions or {}).get("VERSION") == generate_config_utils.MAX_VERSION
+
+
+def test_fuzz_native_task_wiring():
+    """Run the daily fuzz-native task's scripts with plain subprocess.exec.
+
+    The "run tests" function would reinstall pymongo without sanitizer
+    flags and clobber the instrumented build. The task runs in the nightly
+    Fuzz RHEL8 variant alongside the other fuzz tasks.
+    """
+    tasks = [task for task in all_tasks() if "fuzz-native" in (task.tags or [])]
+    assert len(tasks) == 1
+    task = tasks[0]
+    assert "pr" not in task.tags
+    # Plain subprocess.exec only: no FunctionCall ("run tests") anywhere.
+    assert all(getattr(cmd, "func", None) is None for cmd in task.commands)
+    args = [cmd.params["args"] for cmd in task.commands]
+    assert args == [["fuzz/build_native.sh"], ["fuzz/run_native.sh"]]
+    # The get_subprocess_exec defaults: bash, from the src dir.
+    assert all(cmd.params["binary"] == "bash" for cmd in task.commands)
+    assert all(cmd.params["working_dir"] == "src" for cmd in task.commands)
+    variants = [v for v in all_variants() if variant_selects(v, task)]
+    assert len(variants) == 1
+    variant = variants[0]
+    assert variant.batchtime == generate_config_utils.BATCHTIME_DAY
+    assert variant.run_on == ["rhel8.7-large"]
+    # All the fuzz tasks share one nightly variant, so one patch build
+    # covers the whole family.
+    assert [ref.name for ref in variant.tasks] == [
+        ".fuzz-nightly",
+        ".fuzz-regression",
+        ".fuzz-native",
+    ]

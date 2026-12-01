@@ -1,0 +1,73 @@
+#!/bin/bash
+# Run the BSON fuzz targets against an ASan-instrumented build under
+# libFuzzer (PYTHON-6169). Expects fuzz/build_native.sh to have run.
+#
+# Time-boxed per target (FUZZ_MAX_TIME seconds, default 300) against the
+# generated seed corpus plus the committed fuzz/corpus/ units. Run from
+# the repository root:
+#   bash fuzz/run_native.sh
+set -euo pipefail
+
+ROOT=$(git rev-parse --show-toplevel)
+cd "$ROOT"
+
+PYTHON=".venv/bin/python"
+SCRATCH="$ROOT/fuzz-scratch"
+CORPUS="$SCRATCH/native-corpus"
+MAX_TIME="${FUZZ_MAX_TIME:-300}"
+
+if [ ! -x "$PYTHON" ]; then
+    echo "ERROR: $PYTHON not found. Run fuzz/build_native.sh first." >&2
+    exit 1
+fi
+
+# The venv's pymongo must be the instrumented one. The symbol pattern covers
+# both instrumentation shapes: undefined/embedded __asan references and the
+# .check_load_add/.check_store_add local labels clang emits for inline ASan
+# checks (PYTHON-6169). grep without -q: with pipefail, grep -q's early exit
+# SIGPIPEs nm on a large symbol table and the pipeline fails even on a match.
+SO=$(ls .venv/lib/python3.*/site-packages/bson/_cbson*.so)
+if ! nm "$SO" 2>/dev/null | grep -E "__asan|__sanitizer_cov|check_load_add|check_store_add" > /dev/null; then
+    echo "ERROR: $SO is not ASan-instrumented. Run fuzz/build_native.sh first." >&2
+    exit 1
+fi
+
+# Build the seed corpus from the vendored spec data. build_corpus.py forces
+# the pure-Python implementation, so it is safe under an instrumented venv.
+rm -rf "$CORPUS"
+mkdir -p "$CORPUS"
+ZIP="$SCRATCH/native-corpus-seed.zip"
+"$PYTHON" fuzz/build_corpus.py "$ZIP" --data-dir test/bson_corpus
+"$PYTHON" -m zipfile -e "$ZIP" "$CORPUS"
+rm "$ZIP"
+# Seed from the committed corpus of previously captured inputs too, so
+# native fuzzing starts from the spec seeds plus prior discoveries
+# (setup_tests.py seeds the nightly and weekly runs the same way).
+for unit in "$ROOT"/fuzz/corpus/*; do
+    if [ -f "$unit" ]; then
+        cp "$unit" "$CORPUS/"
+    fi
+done
+if [ -z "$(ls -A "$CORPUS")" ]; then
+    echo "ERROR: no seed corpus built in $CORPUS." >&2
+    exit 1
+fi
+
+# FUZZ_NATIVE=1: the targets read it and skip atheris's own libFuzzer,
+# which comes preloaded below. PYTHONMALLOC=malloc: ASan needs per-object
+# redzones and pymalloc has none, so the array.array over-reads are
+# invisible under pymalloc. detect_leaks=0: LSan reports the targets'
+# live objects as leaks (PYTHON-6048).
+export FUZZ_NATIVE=1
+export PYTHONMALLOC=malloc
+export ASAN_OPTIONS="detect_leaks=0"
+ATHERIS_RUNTIME="$($PYTHON -c 'import atheris; print(atheris.path())')/asan_with_fuzzer.so"
+export LD_PRELOAD="$ATHERIS_RUNTIME"
+
+# Write libFuzzer crash artifacts under the scratch dir, which exists after
+# the corpus extraction.
+for target in fuzz_decode fuzz_decode_all fuzz_is_valid; do
+    "$PYTHON" "fuzz/$target.py" "$CORPUS" \
+        "-artifact_prefix=$SCRATCH/" \
+        "-max_total_time=$MAX_TIME" -max_len=1048576 -print_final_stats=1
+done

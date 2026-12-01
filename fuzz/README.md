@@ -95,7 +95,7 @@ uv run --group fuzz python fuzz/fuzz_decode.py /tmp/fuzz-corpus -max_total_time=
 Pass any [libFuzzer flags](https://llvm.org/docs/LibFuzzer.html#options)
 after the corpus directory. The `Failed to find function __sanitizer_*`
 startup warnings are benign libFuzzer symbol probes on uninstrumented runs;
-native ASan-instrumented fuzzing is tracked separately (PYTHON-6169).
+for instrumented native runs see "Native ASan fuzzing" below.
 
 ### Captured corpus (weekly)
 
@@ -139,15 +139,44 @@ The run count equals the file count: replaying individual files (not a corpus
 directory) performs no empty-input warmup, and letting the budget reach zero
 gives atheris a graceful exit so coverage.py can flush its report.
 
+## Native ASan fuzzing (PYTHON-6169)
+
+Atheris instruments only Python code, so memory-safety bugs in
+`bson/_cbsonmodule.c` are invisible to it. Rebuild the C extensions with
+ASan and run the same three targets under libFuzzer. Requires Linux x86_64
+with a preinstalled clang (atheris ships Linux x86_64 wheels only); no
+packages are installed:
+
+```bash
+bash fuzz/build_native.sh                # instrumented build into the project venv
+FUZZ_MAX_TIME=60 bash fuzz/run_native.sh # time-boxed run over the seed corpus
+```
+
+The runner sets `FUZZ_NATIVE=1` (the targets skip atheris's own
+libFuzzer), `LD_PRELOAD`s atheris's `asan_with_fuzzer.so`, and sets
+`PYTHONMALLOC=malloc` so ASan has per-object redzones. Inputs are also
+decoded through a sentinel-free `array.array`: `bytes` ends in CPython's
+hidden NUL sentinel, which hides over-reads from ASan (the PYTHON-6110
+masking). Leak detection is off (`ASAN_OPTIONS=detect_leaks=0`), the
+same as the sanitizer tests (PYTHON-6048). Like the weekly capture run,
+the corpus seeds from the spec seed corpus plus the committed `corpus/`
+units.
+
+The `fuzz-native` Evergreen task runs both scripts daily on RHEL8 with
+pinned CPython 3.13; it runs in the nightly `Fuzz RHEL8` variant alongside
+the other fuzz tasks.
+
 ## Files
 
 ```
 build_corpus.py     Seed corpus builder (mirrors the Go driver's build-oss-fuzz-corpus)
+build_native.sh     Rebuild the C extensions with ASan + libFuzzer instrumentation
 capture_corpus.py   Weekly capture of new coverage-increasing inputs (PYTHON-6178)
 fuzz_decode.py      Fuzz target: bson.decode()
 fuzz_decode_all.py  Fuzz target: bson.decode_all()
 fuzz_is_valid.py    Fuzz target: bson.is_valid()
 fuzz_shared.py      Code shared by the fuzz targets
+run_native.sh       Run the targets against an instrumented build under libFuzzer
 corpus/             Captured coverage-increasing inputs; grown by automated weekly PRs
 regression/         Known bug reproducers; run with the seed corpus on PRs
 ```

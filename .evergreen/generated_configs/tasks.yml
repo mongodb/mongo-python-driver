@@ -205,6 +205,25 @@ tasks:
     depends_on: [{ name: .server-version, variant: .coverage_tag, status: "*", patch_optional: true }]
     tags: [coverage, pr]
 
+  # Fuzz native tests
+  - name: fuzz-native
+    commands:
+      - command: subprocess.exec
+        params:
+          binary: bash
+          args:
+            - fuzz/build_native.sh
+          working_dir: src
+        type: test
+      - command: subprocess.exec
+        params:
+          binary: bash
+          args:
+            - fuzz/run_native.sh
+          working_dir: src
+        type: test
+    tags: [fuzz, fuzz-native]
+
   # Fuzz tests
   - name: fuzz-regression
     commands:
