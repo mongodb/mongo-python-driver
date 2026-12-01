@@ -206,14 +206,6 @@ tasks:
     tags: [coverage, pr]
 
   # Fuzz tests
-  - name: fuzz-python-regression
-    commands:
-      - func: run tests
-        vars:
-          TEST_NAME: fuzz
-          SUB_TEST_NAME: regression
-          UV_PYTHON: "3.13"
-    tags: [fuzz, fuzz-python, pr]
   - name: fuzz-native-regression
     commands:
       - command: subprocess.exec

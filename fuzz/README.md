@@ -44,9 +44,10 @@ them into the corpus, so every PR and mainline run replays them under ASan.
 A local replay against the uninstrumented targets is:
 
 ```bash
-uv run --group fuzz python fuzz/fuzz_decode.py fuzz/regression/* -atheris_runs=3
-uv run --group fuzz python fuzz/fuzz_decode_all.py fuzz/regression/* -atheris_runs=3
-uv run --group fuzz python fuzz/fuzz_is_valid.py fuzz/regression/* -atheris_runs=3
+runs="$(ls fuzz/regression | wc -l)"
+uv run --group fuzz python fuzz/fuzz_decode.py fuzz/regression/* -atheris_runs="$runs"
+uv run --group fuzz python fuzz/fuzz_decode_all.py fuzz/regression/* -atheris_runs="$runs"
+uv run --group fuzz python fuzz/fuzz_is_valid.py fuzz/regression/* -atheris_runs="$runs"
 ```
 
 When a target finds a bug, create a new ticket, add the reproducer as a new
@@ -153,12 +154,11 @@ same as the sanitizer tests (PYTHON-6048). Like the weekly capture run,
 the corpus seeds from the spec seed corpus plus the committed `corpus/`
 and `regression/` units, replaying every known reproducer under ASan.
 
-Five Evergreen tasks run these scripts in one Fuzzing variant. On every
-PR it replays the reproducers through the atheris targets
-(`fuzz-python-regression`) and the whole corpus natively
-(`fuzz-native-regression`, `FUZZ_MAX_TIME=0`: each unit runs once,
-without mutation). On mainline it runs the full time-boxed flows
-(`fuzz-python-full`, `fuzz-native-full`). The `fuzz-corpus-capture`
+Four Evergreen tasks run these scripts in one Fuzzing variant. On every
+PR it replays the whole corpus natively (`fuzz-native-regression`,
+`FUZZ_MAX_TIME=0`: each unit runs once, without mutation). On mainline
+it runs the full time-boxed flows (`fuzz-python-full`,
+`fuzz-native-full`). The `fuzz-corpus-capture`
 task runs weekly, fuzzing natively into `fuzz-scratch/corpus` and
 replaying the coverage-increasing inputs under ASan before opening the
 automated [Fuzz Corpus] PR. Crash artifacts under `fuzz-scratch/` upload

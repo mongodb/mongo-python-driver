@@ -400,7 +400,6 @@ def create_fuzz_variants():
     return [
         create_variant(
             [
-                "fuzz-python-regression",
                 "fuzz-native-regression",
                 "fuzz-python-full",
                 "fuzz-native-full",
@@ -724,18 +723,11 @@ def create_no_orchestration_tasks():
 
 
 def create_fuzz_tasks():
-    # Deterministic replay of the committed reproducers through the atheris
-    # targets (PYTHON-4232).
-    tags = ["fuzz", "fuzz-python", "pr"]
-    test_vars = dict(TEST_NAME="fuzz", SUB_TEST_NAME="regression", UV_PYTHON="3.13")
-    test_func = FunctionCall(func="run tests", vars=test_vars)
-    tasks = [EvgTask(name="fuzz-python-regression", tags=tags, commands=[test_func])]
-
-    # Native replay of the whole corpus (PYTHON-6169): FUZZ_MAX_TIME=0
-    # makes libFuzzer run each unit once and exit.
+    # Native replay of the whole corpus on every PR (PYTHON-6169):
+    # FUZZ_MAX_TIME=0 makes libFuzzer run each unit once and exit.
     build_cmd = get_subprocess_exec(args=["fuzz/build_native.sh"])
     install_cmd = get_subprocess_exec(args=[".evergreen/scripts/install-dependencies.sh"])
-    tasks.append(
+    tasks = [
         EvgTask(
             name="fuzz-native-regression",
             tags=["fuzz", "fuzz-native", "pr"],
@@ -745,7 +737,7 @@ def create_fuzz_tasks():
                 get_subprocess_exec(args=["fuzz/run_native.sh"], env=dict(FUZZ_MAX_TIME="0")),
             ],
         )
-    )
+    ]
 
     # Time-boxed atheris fuzzing on mainline, for crash discovery.
     tags = ["fuzz", "fuzz-python"]

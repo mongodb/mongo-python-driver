@@ -443,9 +443,9 @@ def test_non_standard_cov_tasks_have_no_cov_companions():
 def test_fuzz_task_wiring():
     """Test the fuzz task wiring.
 
-    Five flows in one Fuzzing variant. A task's "pr" tag keeps it out of
-    mainline builds and selects it into PR patch builds, so the replays
-    gate PRs and the full flows run only on mainline.
+    Four flows in one Fuzzing variant. A task's "pr" tag keeps it out of
+    mainline builds and selects it into PR patch builds, so the native
+    replay gates PRs and the full flows run only on mainline.
     """
     tasks = {task.name: task for task in all_tasks() if "fuzz" in (task.tags or [])}
     assert sorted(tasks) == [
@@ -453,21 +453,18 @@ def test_fuzz_task_wiring():
         "fuzz-native-full",
         "fuzz-native-regression",
         "fuzz-python-full",
-        "fuzz-python-regression",
     ]
     assert sorted(task.name for task in tasks.values() if "pr" in (task.tags or [])) == [
         "fuzz-native-regression",
-        "fuzz-python-regression",
     ]
     variants = generate_config.create_fuzz_variants()
     assert len(variants) == 1
     fuzzing = variants[0]
     assert not fuzzing.tags
     assert fuzzing.batchtime == generate_config_utils.BATCHTIME_DAY
-    # All five flows share the variant. The capture ref carries its own
+    # All four flows share the variant. The capture ref carries its own
     # weekly batchtime, which overrides the variant's daily one.
     assert [ref.name for ref in fuzzing.tasks] == [
-        "fuzz-python-regression",
         "fuzz-native-regression",
         "fuzz-python-full",
         "fuzz-native-full",
@@ -480,9 +477,8 @@ def test_fuzz_task_wiring():
     # The fuzz family runs on the large rhel8.7 distro, like the other
     # drivers' fuzz jobs.
     assert fuzzing.run_on == ["rhel8.7-large"]
-    # The python flows go through the "run tests" function: the regression
-    # replay for PRs, time-boxed discovery for mainline.
-    assert tasks["fuzz-python-regression"].commands[-1].func == "run tests"
+    # The python flow goes through the "run tests" function: time-boxed
+    # discovery on mainline.
     assert tasks["fuzz-python-full"].commands[-1].func == "run tests"
     native_regression_run = tasks["fuzz-native-regression"].commands[-1]
     assert native_regression_run.params["args"] == ["fuzz/run_native.sh"]

@@ -203,7 +203,6 @@ buildvariants:
   # Fuzz tests
   - name: fuzzing-rhel8
     tasks:
-      - name: fuzz-python-regression
       - name: fuzz-native-regression
       - name: fuzz-python-full
       - name: fuzz-native-full
