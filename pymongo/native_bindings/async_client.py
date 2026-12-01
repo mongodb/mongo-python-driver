@@ -1,0 +1,389 @@
+# Copyright 2024-present MongoDB, Inc.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+# https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Native asynchronous MongoDB client implementation using FFI bindings.
+
+This module provides an AsyncMongoClient-like interface that uses the native
+driver library for all operations. Unsupported operations raise
+UnsupportedOperationError.
+"""
+
+from __future__ import annotations
+
+from typing import Any, AsyncIterator, Dict, List, Mapping, Optional, Sequence, Union
+
+import bson
+from bson import ObjectId
+from bson.codec_options import CodecOptions, DEFAULT_CODEC_OPTIONS
+
+from pymongo.results import InsertOneResult, InsertManyResult
+from pymongo.native_bindings._client import NativeClient
+from pymongo.native_bindings._callbacks import AsyncCallbackBridge
+from pymongo.native_bindings._ffi import ffi, cast_to_int
+from pymongo.native_bindings.sync_client import (
+    UnsupportedOperationError,
+    _insert_one_cb,
+    _insert_many_cb,
+    _find_cb,
+    _command_cb,
+    _void_cb,
+    _get_more_cb,
+    _convert_insert_one,
+    _convert_find,
+    _convert_command,
+    _build_native_client_kwargs,
+)
+
+# Rust-backed batch encode/decode hot paths, shared with the sync client
+# (PYTHON-6301).
+import _rbson
+
+
+class NativeAsyncMongoClient:
+    """Native asynchronous MongoDB client using FFI bindings."""
+
+    def __init__(self, host: str = "localhost", port: int = 27017, **kwargs: Any):
+        # If host already has port or is a connection string, use as-is
+        if "://" in host or ":" in host:
+            hosts = host
+        else:
+            hosts = f"{host}:{port}"
+
+        self._native = NativeClient(hosts, **_build_native_client_kwargs(kwargs))
+        self._codec_options = kwargs.get("codec_options", DEFAULT_CODEC_OPTIONS)
+    
+    def close(self) -> None:
+        self._native.close()
+    
+    async def __aenter__(self) -> "NativeAsyncMongoClient":
+        return self
+    
+    async def __aexit__(self, exc_type, exc_val, exc_tb) -> None:
+        self.close()
+    
+    def __getitem__(self, name: str) -> "NativeAsyncDatabase":
+        return self.get_database(name)
+    
+    def get_database(self, name: str, codec_options: Optional[CodecOptions] = None) -> "NativeAsyncDatabase":
+        return NativeAsyncDatabase(self, name, codec_options or self._codec_options)
+
+    def start_session(
+        self,
+        causal_consistency: bool = True,
+        snapshot: bool = False,
+        default_transaction_options: Optional[Dict[str, Any]] = None,
+    ) -> "NativeAsyncSession":
+        """Start a new client session."""
+        handle = self._native.session_start(
+            causal_consistency=causal_consistency,
+            snapshot=snapshot,
+            default_transaction_options=default_transaction_options,
+        )
+        return NativeAsyncSession(self, handle)
+
+
+class NativeAsyncDatabase:
+    """Native asynchronous database handle."""
+    
+    def __init__(self, client: NativeAsyncMongoClient, name: str, codec_options: CodecOptions):
+        self._client = client
+        self._name = name
+        self._codec_options = codec_options
+    
+    @property
+    def name(self) -> str:
+        return self._name
+    
+    @property
+    def client(self) -> NativeAsyncMongoClient:
+        return self._client
+    
+    def __getitem__(self, name: str) -> "NativeAsyncCollection":
+        return self.get_collection(name)
+    
+    def get_collection(self, name: str, codec_options: Optional[CodecOptions] = None) -> "NativeAsyncCollection":
+        return NativeAsyncCollection(self, name, codec_options or self._codec_options)
+    
+    async def command(self, command: Union[str, Mapping[str, Any]], **kwargs: Any) -> Dict[str, Any]:
+        """Run a database command."""
+        cmd_doc = {command: 1, **kwargs} if isinstance(command, str) else {**command, **kwargs}
+        cmd_bytes = bson.encode(cmd_doc, codec_options=self._codec_options)
+        bridge = AsyncCallbackBridge(lambda r: _convert_command(r, self._codec_options))
+        self._client._native.run_command(self._name, cmd_bytes, _command_cb, bridge.handle)
+        return await bridge.future
+    
+    async def drop(self) -> None:
+        """Drop this database."""
+        bridge = AsyncCallbackBridge(lambda r: None)
+        self._client._native.drop_database(self._name, _void_cb, bridge.handle)
+        await bridge.future
+
+
+class NativeAsyncCollection:
+    """Native asynchronous collection handle."""
+    
+    def __init__(self, database: NativeAsyncDatabase, name: str, codec_options: CodecOptions):
+        self._database = database
+        self._name = name
+        self._codec_options = codec_options
+    
+    @property
+    def name(self) -> str:
+        return self._name
+    
+    @property
+    def database(self) -> NativeAsyncDatabase:
+        return self._database
+    
+    @property
+    def full_name(self) -> str:
+        return f"{self._database.name}.{self._name}"
+    
+    async def insert_one(self, document: Mapping[str, Any], bypass_document_validation: bool = False,
+                         session: Optional["NativeAsyncSession"] = None, **kwargs) -> InsertOneResult:
+        """Insert a single document."""
+        doc = dict(document)
+        if "_id" not in doc:
+            doc["_id"] = ObjectId()
+        doc_bytes = bson.encode(doc, codec_options=self._codec_options)
+        session_handle = session._handle if session else None
+        bridge = AsyncCallbackBridge(lambda r: _convert_insert_one(r, self._codec_options))
+        self._database._client._native.insert_one(
+            self._database.name, self._name, doc_bytes, _insert_one_cb, bridge.handle,
+            bypass_document_validation=bypass_document_validation, session=session_handle,
+        )
+        inserted_id = await bridge.future
+        return InsertOneResult(inserted_id or doc["_id"], acknowledged=True)
+
+    async def insert_many(self, documents: Sequence[Mapping[str, Any]], ordered: bool = True,
+                          bypass_document_validation: bool = False,
+                          session: Optional["NativeAsyncSession"] = None, **kwargs) -> InsertManyResult:
+        """Insert multiple documents."""
+        # Add _ids if not present (must happen in Python to track inserted_ids)
+        id_list = []
+        for doc in documents:
+            if "_id" not in doc:
+                doc["_id"] = ObjectId()
+            id_list.append(doc["_id"])
+
+        # Encode to BSON into one contiguous buffer; derive per-document
+        # addresses from the returned offsets (PYTHON-6301).
+        buffer, offsets = _rbson._encode_docs_contiguous(documents, self._codec_options)
+        base = int(ffi.cast("uintptr_t", ffi.from_buffer("const uint8_t[]", buffer)))
+        pointer_list = [base + off for off in offsets]
+
+        session_handle = session._handle if session else None
+        bridge = AsyncCallbackBridge(lambda r: None)  # We already have the IDs
+        self._database._client._native.insert_many(
+            self._database.name, self._name, buffer, pointer_list, _insert_many_cb, bridge.handle, bridge._refs,
+            ordered=ordered, bypass_document_validation=bypass_document_validation, session=session_handle,
+        )
+        await bridge.future
+        return InsertManyResult(list(id_list), acknowledged=True)
+
+    async def find_one(self, filter: Optional[Mapping[str, Any]] = None,
+                       session: Optional["NativeAsyncSession"] = None, **kwargs) -> Optional[Dict[str, Any]]:
+        """Find a single document."""
+        async for doc in self.find(filter, limit=1, session=session, **kwargs):
+            return doc
+        return None
+
+    def find(self, filter: Optional[Mapping[str, Any]] = None, projection: Optional[Mapping[str, Any]] = None,
+             skip: int = 0, limit: int = 0, sort: Optional[List] = None, batch_size: int = -1,
+             session: Optional["NativeAsyncSession"] = None, **kwargs) -> "NativeAsyncCursor":
+        """Find documents matching a filter."""
+        filter_bytes = bson.encode(filter or {}, codec_options=self._codec_options)
+        proj_bytes = bson.encode(projection, codec_options=self._codec_options) if projection else None
+        sort_bytes = bson.encode(dict(sort) if isinstance(sort, list) else sort, codec_options=self._codec_options) if sort else None
+        session_handle = session._handle if session else None
+
+        return NativeAsyncCursor(
+            self._database._client._native, self._database.name, self._name,
+            filter_bytes, proj_bytes, sort_bytes, skip, limit, batch_size, self._codec_options, session_handle,
+        )
+
+    async def drop(self, session: Optional["NativeAsyncSession"] = None) -> None:
+        """Drop this collection."""
+        session_handle = session._handle if session else None
+        bridge = AsyncCallbackBridge(lambda r: None)
+        self._database._client._native.drop_collection(self._database.name, self._name, _void_cb, bridge.handle,
+                                                        session=session_handle)
+        await bridge.future
+
+    # Unsupported operations
+    async def update_one(self, *args, **kwargs):
+        raise UnsupportedOperationError("update_one not yet supported in native FFI")
+
+    async def update_many(self, *args, **kwargs):
+        raise UnsupportedOperationError("update_many not yet supported in native FFI")
+
+    async def delete_one(self, *args, **kwargs):
+        raise UnsupportedOperationError("delete_one not yet supported in native FFI")
+
+    async def delete_many(self, *args, **kwargs):
+        raise UnsupportedOperationError("delete_many not yet supported in native FFI")
+
+    async def aggregate(self, *args, **kwargs):
+        raise UnsupportedOperationError("aggregate not yet supported in native FFI")
+
+
+class NativeAsyncCursor:
+    """Native asynchronous cursor for iterating find results."""
+
+    def __init__(self, native_client: NativeClient, db_name: str, coll_name: str,
+                 filter_bytes: bytes, proj_bytes: Optional[bytes], sort_bytes: Optional[bytes],
+                 skip: int, limit: int, batch_size: int, codec_options: CodecOptions, session_handle=None):
+        self._native = native_client
+        self._db_name = db_name
+        self._coll_name = coll_name
+        self._filter_bytes = filter_bytes
+        self._proj_bytes = proj_bytes
+        self._sort_bytes = sort_bytes
+        self._skip = skip
+        self._limit = limit
+        self._batch_size = batch_size
+        self._codec_options = codec_options
+        self._session = session_handle
+        self._cursor = None
+        self._exhausted = False
+        self._buffer: List[Dict[str, Any]] = []
+        self._index = 0
+        self._started = False
+        self._closed = False
+
+    async def _start(self) -> None:
+        """Execute the find query."""
+        if self._started:
+            return
+        self._started = True
+
+        bridge = AsyncCallbackBridge(lambda r: _convert_find(r, self._codec_options))
+        self._native.find(
+            self._db_name, self._coll_name, self._filter_bytes, _find_cb, bridge.handle,
+            projection=self._proj_bytes, sort=self._sort_bytes, skip=self._skip, limit=self._limit,
+            batch_size=self._batch_size, session=self._session,
+        )
+        self._cursor, self._exhausted, first_batch = await bridge.future
+        self._buffer = first_batch
+        self._index = 0
+
+    def __aiter__(self) -> "NativeAsyncCursor":
+        return self
+
+    async def __anext__(self) -> Dict[str, Any]:
+        if not self._started:
+            await self._start()
+
+        if self._index < len(self._buffer):
+            doc = self._buffer[self._index]
+            self._buffer[self._index] = None  # Allow GC
+            self._index += 1
+            return doc
+
+        if self._exhausted or self._closed:
+            raise StopAsyncIteration
+
+        await self._fetch_batch()
+
+        if self._index < len(self._buffer):
+            doc = self._buffer[self._index]
+            self._buffer[self._index] = None  # Allow GC
+            self._index += 1
+            return doc
+        raise StopAsyncIteration
+
+    async def _fetch_batch(self) -> None:
+        """Fetch the next batch from the server."""
+        if self._exhausted or self._closed or self._cursor is None or self._cursor == ffi.NULL:
+            return
+
+        codec_opts = self._codec_options
+
+        def convert(result):
+            exhausted, batch = result
+            if batch.data == ffi.NULL or batch.len == 0:
+                return exhausted, []
+
+            # Batch decode on the native side (PYTHON-6301).
+            data_ptr = cast_to_int(batch.data)
+            docs = _rbson._decode_all_from_ptrs(data_ptr, batch.len, codec_opts)
+            return exhausted, docs
+
+        bridge = AsyncCallbackBridge(convert)
+        self._native.cursor_get_more(self._cursor, _get_more_cb, bridge.handle, session=self._session)
+        self._exhausted, new_docs = await bridge.future
+        self._buffer = new_docs
+        self._index = 0
+
+    async def close(self) -> None:
+        """Close the cursor."""
+        if not self._closed and self._cursor is not None and self._cursor != ffi.NULL:
+            self._native.cursor_close(self._cursor)
+            self._closed = True
+
+    async def to_list(self) -> List[Dict[str, Any]]:
+        """Return all remaining documents as a list."""
+        return [doc async for doc in self]
+
+
+# =============================================================================
+# NativeAsyncSession
+# =============================================================================
+
+class NativeAsyncSession:
+    """Native asynchronous client session for transactions."""
+
+    def __init__(self, client: NativeAsyncMongoClient, handle):
+        self._client = client
+        self._handle = handle
+        self._ended = False
+
+    async def __aenter__(self) -> "NativeAsyncSession":
+        return self
+
+    async def __aexit__(self, exc_type, exc_val, exc_tb) -> None:
+        self.end_session()
+
+    @property
+    def session_id(self):
+        return self._handle
+
+    def end_session(self) -> None:
+        """End the session."""
+        if not self._ended and self._handle is not None:
+            self._client._native.session_end(self._handle)
+            self._ended = True
+
+    async def start_transaction(self, options: Optional[Dict[str, Any]] = None) -> None:
+        """Start a new transaction."""
+        from pymongo.native_bindings.sync_client import _txn_cb
+        bridge = AsyncCallbackBridge(lambda r: None)
+        self._client._native.session_start_transaction(
+            self._handle, _txn_cb, bridge.handle, options=options
+        )
+        await bridge.future
+
+    async def commit_transaction(self) -> None:
+        """Commit the current transaction."""
+        from pymongo.native_bindings.sync_client import _txn_cb
+        bridge = AsyncCallbackBridge(lambda r: None)
+        self._client._native.session_commit_transaction(self._handle, _txn_cb, bridge.handle)
+        await bridge.future
+
+    async def abort_transaction(self) -> None:
+        """Abort the current transaction."""
+        from pymongo.native_bindings.sync_client import _txn_cb
+        bridge = AsyncCallbackBridge(lambda r: None)
+        self._client._native.session_abort_transaction(self._handle, _txn_cb, bridge.handle)
+        await bridge.future
