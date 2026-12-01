@@ -12,6 +12,12 @@ cd "$ROOT"
 
 PYVER="${FUZZ_NATIVE_PYTHON:-3.13}"
 
+# Task commands run in fresh shells: source the bootstrap's env.sh to find
+# uv. Guarded: a local run without Evergreen setup skips it.
+if [ -f .evergreen/scripts/env.sh ]; then
+    . .evergreen/scripts/env.sh
+fi
+
 if [ "$(uname -s)" != "Linux" ] || [ "$(uname -m)" != "x86_64" ]; then
     echo "ERROR: native fuzzing requires Linux x86_64 (atheris wheel constraint)." >&2
     exit 1
@@ -30,8 +36,10 @@ if ! command -v uv > /dev/null 2>&1; then
     exit 1
 fi
 
-# Sync the venv: atheris plus a regular (non-instrumented) pymongo install.
-uv sync --group fuzz --python "$PYVER"
+# Sync the venv: atheris plus a non-editable pymongo install. Non-editable
+# keeps the cleanup below from leaving the targets on the pure-Python
+# fallback (PYTHON-6169).
+uv sync --no-editable --group fuzz --python "$PYVER"
 
 # setuptools for the direct build_ext invocation below (uv venvs omit it).
 uv pip install --python ".venv/bin/python" setuptools
@@ -93,6 +101,15 @@ fi
 # plain `import bson` from the repo root (the targets load the site-packages
 # copies). Left in place on an early exit above, where they help debugging.
 rm -f bson/*.so pymongo/*.so
+
+# Smoke from a neutral cwd: with the in-tree copies gone, only the venv's
+# site-packages copy can satisfy `bson.has_c()` (PYTHON-6169).
+if ! (cd /tmp && FUZZ_NATIVE=1 LD_PRELOAD="$ATHERIS_DIR/asan_with_fuzzer.so" \
+        ASAN_OPTIONS="detect_leaks=0" \
+        "$ROOT/.venv/bin/python" -c "import bson; assert bson.has_c()"); then
+    echo "ERROR: post-cleanup import did not load the instrumented extension." >&2
+    exit 1
+fi
 
 echo "Instrumented build installed: $SO"
 echo "Preload runtime: $ATHERIS_DIR/asan_with_fuzzer.so"

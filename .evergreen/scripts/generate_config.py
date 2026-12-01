@@ -777,9 +777,11 @@ def create_fuzz_tasks():
 def create_fuzz_native_tasks():
     # Native ASan-instrumented fuzzing (PYTHON-6169). Plain subprocess.exec:
     # the "run tests" function would reinstall pymongo without sanitizer
-    # flags and clobber the instrumented build.
+    # flags and clobber the instrumented build. install-dependencies.sh
+    # bootstraps uv for the fresh command shell without installing the project.
     tags = ["fuzz", "fuzz-native"]
     commands = [
+        get_subprocess_exec(args=[".evergreen/scripts/install-dependencies.sh"]),
         get_subprocess_exec(args=["fuzz/build_native.sh"]),
         get_subprocess_exec(args=["fuzz/run_native.sh"]),
     ]
@@ -1203,6 +1205,26 @@ def create_upload_mo_artifacts_func():
     )
     cmds = [get_assume_role(), archive_cmd, s3_dumps, s3_logs]
     return "upload mo artifacts", cmds
+
+
+def create_upload_fuzz_artifacts_func():
+    # Retain libFuzzer crash-* reproducers (PYTHON-6169): they land in
+    # src/fuzz-scratch/ and no other post-task upload collects them. Outside
+    # fuzz tasks the include matches nothing, so optional keeps the upload
+    # a no-op.
+    archive_cmd = archive_targz_pack(
+        target="fuzz-native-artifacts.tgz", source_dir="./", include=["./src/fuzz-scratch/**"]
+    )
+    display_name = "Fuzz Artifacts - Execution"
+    remote_file = (
+        "${build_variant}/${revision}/${version_id}/${build_id}/fuzz/"
+        "${task_id}-${execution}-fuzz-native-artifacts.tar.gz"
+    )
+    s3_artifacts = get_s3_put(
+        local_file="fuzz-native-artifacts.tgz", remote_file=remote_file, display_name=display_name
+    )
+    cmds = [get_assume_role(), archive_cmd, s3_artifacts]
+    return "upload fuzz artifacts", cmds
 
 
 def create_fetch_source_func():

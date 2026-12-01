@@ -160,11 +160,15 @@ hidden NUL sentinel, which hides over-reads from ASan (the PYTHON-6110
 masking). Leak detection is off (`ASAN_OPTIONS=detect_leaks=0`), the
 same as the sanitizer tests (PYTHON-6048). Like the weekly capture run,
 the corpus seeds from the spec seed corpus plus the committed `corpus/`
-units.
+and `regression/` units, replaying every known reproducer under ASan.
 
-The `fuzz-native` Evergreen task runs both scripts daily on RHEL8 with
-pinned CPython 3.13; it runs in the nightly `Fuzz RHEL8` variant alongside
-the other fuzz tasks.
+The `fuzz-native` Evergreen task bootstraps the environment and runs both
+scripts daily in the nightly `Fuzz RHEL8` variant with pinned CPython
+3.13. Crash artifacts under `fuzz-scratch/` upload as task artifacts, so
+an ASan finding keeps its reproducer. `build_native.sh` installs pymongo
+non-editably so the targets load the instrumented venv copy after the
+in-tree cleanup. A developer's `.venv` stays non-editable until the next
+plain `uv sync`.
 
 ## Files
 

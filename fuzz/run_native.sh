@@ -40,10 +40,10 @@ ZIP="$SCRATCH/native-corpus-seed.zip"
 "$PYTHON" fuzz/build_corpus.py "$ZIP" --data-dir test/bson_corpus
 "$PYTHON" -m zipfile -e "$ZIP" "$CORPUS"
 rm "$ZIP"
-# Seed from the committed corpus of previously captured inputs too, so
-# native fuzzing starts from the spec seeds plus prior discoveries
-# (setup_tests.py seeds the nightly and weekly runs the same way).
-for unit in "$ROOT"/fuzz/corpus/*; do
+# Seed from the committed corpus and the regression reproducers too: the
+# spec seeds, prior discoveries, and a deterministic ASan replay of every
+# known bug (setup_tests.py seeds the other runs the same way).
+for unit in "$ROOT"/fuzz/corpus/* "$ROOT"/fuzz/regression/*; do
     if [ -f "$unit" ]; then
         cp "$unit" "$CORPUS/"
     fi

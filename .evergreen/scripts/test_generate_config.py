@@ -807,8 +807,8 @@ def test_fuzz_native_task_wiring():
     """Run the daily fuzz-native task's scripts with plain subprocess.exec.
 
     The "run tests" function would reinstall pymongo without sanitizer
-    flags and clobber the instrumented build. The task runs in the nightly
-    Fuzz RHEL8 variant alongside the other fuzz tasks.
+    flags and clobber the instrumented build. install-dependencies.sh
+    bootstraps uv, which a fresh command shell does not inherit.
     """
     tasks = [task for task in all_tasks() if "fuzz-native" in (task.tags or [])]
     assert len(tasks) == 1
@@ -817,7 +817,11 @@ def test_fuzz_native_task_wiring():
     # Plain subprocess.exec only: no FunctionCall ("run tests") anywhere.
     assert all(getattr(cmd, "func", None) is None for cmd in task.commands)
     args = [cmd.params["args"] for cmd in task.commands]
-    assert args == [["fuzz/build_native.sh"], ["fuzz/run_native.sh"]]
+    assert args == [
+        [".evergreen/scripts/install-dependencies.sh"],
+        ["fuzz/build_native.sh"],
+        ["fuzz/run_native.sh"],
+    ]
     # The get_subprocess_exec defaults: bash, from the src dir.
     assert all(cmd.params["binary"] == "bash" for cmd in task.commands)
     assert all(cmd.params["working_dir"] == "src" for cmd in task.commands)
@@ -833,3 +837,31 @@ def test_fuzz_native_task_wiring():
         ".fuzz-regression",
         ".fuzz-native",
     ]
+
+
+def test_upload_fuzz_artifacts_func():
+    """The fuzz artifacts upload archives crash reproducers and is optional.
+
+    crash-* artifacts land in src/fuzz-scratch/ and no other post-task
+    upload collects them (PYTHON-6169).
+    """
+    name, cmds = generate_config.create_upload_fuzz_artifacts_func()
+    assert name == "upload fuzz artifacts"
+    archive = [cmd for cmd in cmds if cmd.command == "archive.targz_pack"]
+    assert len(archive) == 1
+    assert archive[0].params["include"] == ["./src/fuzz-scratch/**"]
+    puts = [cmd for cmd in cmds if cmd.command == "s3.put"]
+    assert len(puts) == 1
+    assert puts[0].params["optional"] == "true"
+    assert puts[0].params["local_file"] == "fuzz-native-artifacts.tgz"
+    # Wired into post hooks before cleanup, so it runs on task failure too.
+    config = Path(__file__).parents[2].joinpath(".evergreen/config.yml").read_text()
+    post = config.split("post:", 1)[1].split("tasks:", 1)[0]
+    assert '- func: "upload fuzz artifacts"' in post
+    assert post.index("upload fuzz artifacts") < post.index("cleanup")
+
+
+def test_run_native_seeds_regression():
+    """The native runner replays fuzz/regression/ reproducers under ASan."""
+    script = Path(__file__).parents[2].joinpath("fuzz/run_native.sh").read_text()
+    assert "fuzz/regression" in script

@@ -212,6 +212,13 @@ tasks:
         params:
           binary: bash
           args:
+            - .evergreen/scripts/install-dependencies.sh
+          working_dir: src
+        type: test
+      - command: subprocess.exec
+        params:
+          binary: bash
+          args:
             - fuzz/build_native.sh
           working_dir: src
         type: test
