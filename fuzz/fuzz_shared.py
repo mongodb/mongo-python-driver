@@ -74,11 +74,15 @@ def input_views(data: bytes) -> Iterator[object]:
     PYTHON-6169) it also yields a sentinel-free array.array copy: bytes
     ends in CPython's hidden NUL sentinel, which hides an over-read past
     the buffer from ASan (the PYTHON-6110 masking). The array copy has no
-    sentinel, so the same over-read triggers ASan's redzone check.
+    sentinel and is exact-sized (a bare array.array(bytes) overallocates),
+    so the same over-read triggers ASan's redzone check.
     """
     yield data
     if os.environ.get("FUZZ_NATIVE") == "1":
-        yield array.array("B", data)
+        # array.array(bytes) overallocates its buffer, leaving short
+        # over-reads inside addressable memory. A full slice of it
+        # allocates exactly len(data), putting the redzone right after.
+        yield array.array("B", data)[:]
 
 
 def main(test_one_input) -> None:

@@ -38,7 +38,9 @@ def test_input_views_native_adds_sentinel_free_array(monkeypatch, data):
     """Also decode through a sentinel-free array under FUZZ_NATIVE=1.
 
     bytes ends in CPython's hidden NUL sentinel, which hides over-reads
-    from ASan (the PYTHON-6110 masking). The array copy has none.
+    from ASan (the PYTHON-6110 masking). The array copy has none and is
+    exact-sized: an overallocating buffer would leave short over-reads
+    inside addressable memory, invisible to ASan.
     """
     monkeypatch.setenv("FUZZ_NATIVE", "1")
     views = list(fuzz_shared.input_views(data))
@@ -47,6 +49,10 @@ def test_input_views_native_adds_sentinel_free_array(monkeypatch, data):
     assert type(views[1]) is array.array
     assert views[1].typecode == "B"
     assert views[1].tobytes() == data
+    # Exact allocation: array.array(bytes) overallocates its buffer, which
+    # masks short over-reads from ASan.
+    empty = sys.getsizeof(array.array("B"))
+    assert sys.getsizeof(views[1]) == empty + len(data)
 
 
 def test_array_view_decodes_like_bytes():
