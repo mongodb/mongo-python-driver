@@ -110,9 +110,9 @@ def fuzz_targets(monkeypatch):
 def test_targets_handle_every_view(fuzz_targets, monkeypatch, data):
     """Run every target's TestOneInput over both views.
 
-    Under FUZZ_NATIVE=1 each input is decoded through the raw bytes and
-    the sentinel-free array copy. is_valid() raises TypeError for the
-    array view, which aborts the target in native mode.
+    decode and decode_all see both views; fuzz_is_valid keeps is_valid()
+    on the raw bytes (it raises TypeError for other buffers) and runs
+    only decode() over both views.
     """
     monkeypatch.setenv("FUZZ_NATIVE", "1")
     fuzz_decode, fuzz_decode_all, fuzz_is_valid = fuzz_targets

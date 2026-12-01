@@ -59,11 +59,10 @@ SITE_PACKAGES=$(ls -d .venv/lib/python3.*/site-packages)
 cp -f bson/*.so "$SITE_PACKAGES/bson/"
 cp -f pymongo/*.so "$SITE_PACKAGES/pymongo/"
 
-# Verify the instrumented build landed. The smoke import below (under the
-# preloaded runtime) is the authoritative check. The nm symbol check is a
-# diagnostic only. clang's -shared -fsanitize=address embeds the ASan
-# runtime, which can hide __asan symbols from nm output depending on linker
-# mode (PYTHON-6169).
+# The smoke import only proves the extension loads under the preloaded
+# runtime; the nm symbol check is the instrumentation proof, demoted to a
+# warning because -shared -fsanitize=address can hide __asan symbols from
+# nm depending on linker mode. run_native.sh hard-fails on the same grep.
 SO=$(ls "$SITE_PACKAGES"/bson/_cbson*.so)
 
 ATHERIS_DIR=$(.venv/bin/python -c 'import atheris; print(atheris.path())')
@@ -89,6 +88,11 @@ if ! nm "$SO" 2>/dev/null | grep -E "__asan|__sanitizer_cov|check_load_add|check
     nm "$SO" 2>&1 | head -40 >&2 || true
     readelf -d "$SO" 2>&1 | head -15 >&2 || true
 fi
+
+# Remove the in-tree copies: an instrumented extension here would break a
+# plain `import bson` from the repo root (the targets load the site-packages
+# copies). Left in place on an early exit above, where they help debugging.
+rm -f bson/*.so pymongo/*.so
 
 echo "Instrumented build installed: $SO"
 echo "Preload runtime: $ATHERIS_DIR/asan_with_fuzzer.so"
