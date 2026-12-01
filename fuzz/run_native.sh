@@ -3,15 +3,18 @@
 # libFuzzer (PYTHON-6169). Expects fuzz/build_native.sh to have run.
 #
 # Optional argument: the corpus directory (default fuzz-scratch/
-# native-corpus; the weekly capture passes fuzz-scratch/corpus, which
-# capture_corpus.py harvests).
+# native-corpus, rebuilt from seeds each run; an explicit directory is
+# kept, with the seeds added to it). The weekly capture passes
+# fuzz-scratch/corpus, which capture_corpus.py harvests.
 #
 # FUZZ_MAX_TIME seconds per target, default 300. 0 replays every corpus
 # unit once without mutating (the PR flow). Run from the repository root:
 #   bash fuzz/run_native.sh
 set -euo pipefail
 
-ROOT=$(git rev-parse --show-toplevel)
+# Canonical root: the containment check below compares real paths, so a
+# symlinked checkout must resolve first.
+ROOT=$(cd "$(git rev-parse --show-toplevel)" && pwd -P)
 cd "$ROOT"
 
 PYTHON=".venv/bin/python"
@@ -23,14 +26,6 @@ MAX_TIME="${FUZZ_MAX_TIME:-300}"
 case "$CORPUS" in
     /*) ;;
     *) CORPUS="$ROOT/$CORPUS" ;;
-esac
-# rm -rf below requires the corpus to stay inside the repository.
-case "$CORPUS" in
-    "$ROOT"/*) ;;
-    *)
-        echo "ERROR: corpus directory must live inside the repository." >&2
-        exit 1
-        ;;
 esac
 
 if [ ! -x "$PYTHON" ]; then
@@ -49,10 +44,35 @@ if ! nm "$SO" 2>/dev/null | grep -E "__asan|__sanitizer_cov|check_load_add|check
     exit 1
 fi
 
+# Canonicalize the corpus path (symlinks and ..) before any deletion: the
+# containment check must see where the path really resolves (PYTHON-6169).
+CORPUS=$("$PYTHON" -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$CORPUS")
+case "$CORPUS" in
+    "$ROOT"/*) ;;
+    *)
+        echo "ERROR: corpus directory must live inside the repository." >&2
+        exit 1
+        ;;
+esac
+# Managed seed sources: copying the seeds into them would collide with
+# themselves.
+case "$CORPUS" in
+    "$ROOT"/fuzz/corpus | "$ROOT"/fuzz/regression)
+        echo "ERROR: pass a corpus directory, not a seed source." >&2
+        exit 1
+        ;;
+esac
+
 # Build the seed corpus from the vendored spec data. build_corpus.py forces
 # the pure-Python implementation, so it is safe under an instrumented venv.
-rm -rf "$CORPUS"
-mkdir -p "$CORPUS"
+# The default corpus is rebuilt from seeds every run; an explicit corpus is
+# preserved, with the seeds added to it, so replaying never deletes locally
+# discovered inputs.
+mkdir -p "$CORPUS" "$SCRATCH"
+if [ "$#" -eq 0 ]; then
+    rm -rf "$CORPUS"
+    mkdir -p "$CORPUS"
+fi
 ZIP="$SCRATCH/native-corpus-seed.zip"
 "$PYTHON" fuzz/build_corpus.py "$ZIP" --data-dir test/bson_corpus
 "$PYTHON" -m zipfile -e "$ZIP" "$CORPUS"
@@ -89,8 +109,7 @@ export ASAN_OPTIONS="detect_leaks=0"
 ATHERIS_RUNTIME="$($PYTHON -c 'import atheris; print(atheris.path())')/asan_with_fuzzer.so"
 export LD_PRELOAD="$ATHERIS_RUNTIME"
 
-# Write libFuzzer crash artifacts under the scratch dir, which exists after
-# the corpus extraction.
+# Write libFuzzer crash artifacts under the scratch dir.
 for target in fuzz_decode fuzz_decode_all fuzz_is_valid; do
     if [ "$MAX_TIME" -gt 0 ]; then
         "$PYTHON" "fuzz/$target.py" "$CORPUS" \
