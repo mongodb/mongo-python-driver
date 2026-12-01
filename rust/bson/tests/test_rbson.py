@@ -1418,3 +1418,37 @@ def test_raw_bson_document_signed_byte_view():
     raw = encode_c({"a": 1})
     view = memoryview(raw).cast("b")
     assert_same_encode({"a": RawBSONDocument(view)})
+
+
+# --- batch encode for the native_bindings prototype (PYTHON-6301) ------------
+
+
+def test_encode_docs_contiguous_matches_cbson():
+    import itertools
+
+    docs = [{"_id": i, "x": "y" * i, "nested": {"a": [i, i + 1]}} for i in range(50)]
+    buf, offsets = _rbson._encode_docs_contiguous(docs, OPTIONS)
+    per_doc = [_cbson._dict_to_bson(d, False, OPTIONS, True) for d in docs]
+    expected = b"".join(per_doc)
+    assert bytes(buf) == expected
+    assert offsets == [0] + list(itertools.accumulate(len(d) for d in per_doc))[:-1]
+
+
+def test_decode_all_round_trips_contiguous_buffer():
+    docs = [{"_id": i, "v": [i, {"k": "x"}]} for i in range(20)]
+    buf, offsets = _rbson._encode_docs_contiguous(docs, OPTIONS)
+    decoded = _rbson._decode_all(buf, OPTIONS)
+    raw = bytes(buf)
+    # Document i spans offsets[i] .. offsets[i+1] (or the buffer end for
+    # the last document).
+    bounds = list(offsets) + [len(raw)]
+    expected = []
+    for i, off in enumerate(offsets):
+        size = int.from_bytes(raw[off : off + 4], "little")
+        assert off + size == bounds[i + 1]
+        expected.append(_cbson._bson_to_dict(raw[off : off + size], OPTIONS))
+    assert decoded == expected
+
+
+def test_noop_callable():
+    assert _rbson._noop() is None

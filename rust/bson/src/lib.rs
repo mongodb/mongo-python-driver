@@ -466,6 +466,31 @@ fn _array_of_documents_to_buffer<'py>(
     })
 }
 
+/// Encodes a sequence of documents into one contiguous buffer.
+/// Returns (buffer, offsets): offsets[i] is the byte offset of documents[i].
+/// Matches the prototype's `_cnative._encode_docs_contiguous`: check_keys
+/// is false and top_level is true on every document (PYTHON-6301).
+#[pyfunction]
+fn _encode_docs_contiguous<'py>(
+    py: Python<'py>,
+    documents: &Bound<'py, PyAny>,
+    codec_options: &Bound<'py, PyAny>,
+) -> PyResult<(Bound<'py, PyBytes>, Bound<'py, PyList>)> {
+    let options = CodecOptionsData::parse(codec_options)?;
+    let mut buf = Buffer::new();
+    let offsets = PyList::empty(py);
+    for doc in documents.try_iter()? {
+        let doc = doc?;
+        offsets.append(buf.len())?;
+        encode::write_dict(py, &mut buf, &doc, false, &options, true)?;
+    }
+    Ok((PyBytes::new(py, &buf.into_vec()), offsets))
+}
+
+/// No-op, used by the FFI overhead microbenchmark (PYTHON-6301).
+#[pyfunction]
+fn _noop() {}
+
 #[pymodule(gil_used = true)]
 fn _rbson(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(_dict_to_bson, module)?)?;
@@ -474,5 +499,7 @@ fn _rbson(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(_element_to_dict, module)?)?;
     module.add_function(wrap_pyfunction!(_raw_to_dict, module)?)?;
     module.add_function(wrap_pyfunction!(_array_of_documents_to_buffer, module)?)?;
+    module.add_function(wrap_pyfunction!(_encode_docs_contiguous, module)?)?;
+    module.add_function(wrap_pyfunction!(_noop, module)?)?;
     Ok(())
 }
