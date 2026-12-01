@@ -29,6 +29,7 @@ from bson.codec_options import CodecOptions, DEFAULT_CODEC_OPTIONS
 from bson.raw_bson import RawBSONDocument
 
 from pymongo.results import InsertOneResult, InsertManyResult
+from pymongo.operations import DeleteOne, InsertOne, ReplaceOne, UpdateOne
 from pymongo.native_bindings._client import NativeClient
 from pymongo.native_bindings._callbacks import SyncCallbackBridge
 from pymongo.native_bindings._ffi import ffi, cast_to_int
@@ -141,6 +142,30 @@ def _void_cb(userdata, error_ptr):
     bridge.on_complete(None, error_ptr)
 
 
+@ffi.callback('void(void*, const UpdateResult*, const Error*)')
+def _update_cb(userdata, result_ptr, error_ptr):
+    bridge = ffi.from_handle(userdata)
+    bridge.on_complete(result_ptr, error_ptr)
+
+
+@ffi.callback('void(void*, const DeleteResult*, const Error*)')
+def _delete_cb(userdata, result_ptr, error_ptr):
+    bridge = ffi.from_handle(userdata)
+    bridge.on_complete(result_ptr, error_ptr)
+
+
+@ffi.callback('void(void*, uint64_t, const Error*)')
+def _count_cb(userdata, count, error_ptr):
+    bridge = ffi.from_handle(userdata)
+    bridge.on_complete(count, error_ptr)
+
+
+@ffi.callback('void(void*, const DistinctResult*, const Error*)')
+def _distinct_cb(userdata, result_ptr, error_ptr):
+    bridge = ffi.from_handle(userdata)
+    bridge.on_complete(result_ptr, error_ptr)
+
+
 # =============================================================================
 # Result Converters
 # =============================================================================
@@ -166,14 +191,7 @@ def _convert_insert_many(result_ptr, codec_options: CodecOptions) -> Dict[int, A
     ids = {}
     for i in range(result_ptr.inserted_ids_len):
         item = result_ptr.inserted_ids[i]
-        bv = item.id
-        if bv.bson_type == 0x07:
-            ids[item.index] = ObjectId(ffi.buffer(bv.data, bv.len)[:])
-        else:
-            data = ffi.buffer(bv.data, bv.len)[:]
-            elem = bytes([bv.bson_type]) + b"v\x00" + data
-            doc = (4 + len(elem) + 1).to_bytes(4, "little") + elem + b"\x00"
-            ids[item.index] = bson.decode(doc, codec_options=codec_options).get("v")
+        ids[item.index] = _bson_value_to_python(item.id, codec_options)
     return ids
 
 
@@ -198,6 +216,58 @@ def _convert_command(result_ptr, codec_options: CodecOptions) -> Dict[str, Any]:
     if result_ptr == ffi.NULL:
         return {}
     return bson.decode(ffi.buffer(result_ptr.data, result_ptr.len)[:], codec_options=codec_options)
+
+
+def _bson_value_to_python(bv, codec_options: CodecOptions) -> Any:
+    """Convert an FFI OwnedBsonValue to a Python value."""
+    if bv.bson_type == 0:
+        return None
+    if bv.bson_type == 0x07:
+        return ObjectId(ffi.buffer(bv.data, bv.len)[:])
+    # Wrap the raw value in a one-element document and decode it.
+    data = ffi.buffer(bv.data, bv.len)[:]
+    elem = bytes([bv.bson_type]) + b"v\x00" + data
+    doc = (4 + len(elem) + 1).to_bytes(4, "little") + elem + b"\x00"
+    return bson.decode(doc, codec_options=codec_options).get("v")
+
+
+def _convert_update(result_ptr, codec_options: CodecOptions):
+    """Convert FFI UpdateResult to a pymongo UpdateResult."""
+    from pymongo.results import UpdateResult
+
+    if result_ptr == ffi.NULL:
+        return UpdateResult({"n": 0, "nModified": 0}, True)
+    upserted_id = _bson_value_to_python(result_ptr.upserted_id, codec_options)
+    raw = {
+        "n": result_ptr.matched_count,
+        "nModified": result_ptr.modified_count,
+    }
+    if upserted_id is not None:
+        raw["upserted"] = upserted_id
+    return UpdateResult(raw, True)
+
+
+def _convert_delete(result_ptr, codec_options: CodecOptions):
+    """Convert FFI DeleteResult to a pymongo DeleteResult."""
+    from pymongo.results import DeleteResult
+
+    if result_ptr == ffi.NULL:
+        return DeleteResult({"n": 0}, True)
+    return DeleteResult({"n": result_ptr.deleted_count}, True)
+
+
+def _convert_count(result_ptr) -> int:
+    """Convert FFI CountCallback's uint64 to int."""
+    return int(result_ptr)
+
+
+def _convert_distinct(result_ptr, codec_options: CodecOptions) -> list:
+    """Convert FFI DistinctResult to a list of values."""
+    values = []
+    for i in range(result_ptr.len):
+        bv = result_ptr.values[i]
+        values.append(_bson_value_to_python(bv, codec_options))
+    return values
 
 
 # =============================================================================
@@ -573,29 +643,273 @@ class NativeSyncCollection:
         bridge.wait()
 
     # -------------------------------------------------------------------------
-    # Unsupported Operations
+    # Update / Delete / Aggregate / Count / Distinct
     # -------------------------------------------------------------------------
 
-    def update_one(self, *args, **kwargs):
-        raise UnsupportedOperationError("update_one not yet supported in native FFI")
+    def update_one(
+        self,
+        filter: Optional[Mapping[str, Any]] = None,
+        update: Optional[Union[Mapping[str, Any], List]] = None,
+        upsert: bool = False,
+        bypass_document_validation: bool = False,
+        session: Optional["NativeSyncSession"] = None,
+        **kwargs: Any,
+    ):
+        """Update a single document matching the filter."""
+        return self._update(filter, update, many=False, upsert=upsert,
+                            bypass_document_validation=bypass_document_validation,
+                            session=session)
 
-    def update_many(self, *args, **kwargs):
-        raise UnsupportedOperationError("update_many not yet supported in native FFI")
+    def update_many(
+        self,
+        filter: Optional[Mapping[str, Any]] = None,
+        update: Optional[Union[Mapping[str, Any], List]] = None,
+        upsert: bool = False,
+        bypass_document_validation: bool = False,
+        session: Optional["NativeSyncSession"] = None,
+        **kwargs: Any,
+    ):
+        """Update all documents matching the filter."""
+        return self._update(filter, update, many=True, upsert=upsert,
+                            bypass_document_validation=bypass_document_validation,
+                            session=session)
 
-    def delete_one(self, *args, **kwargs):
-        raise UnsupportedOperationError("delete_one not yet supported in native FFI")
+    def _update(
+        self,
+        filter_doc,
+        update,
+        many: bool,
+        upsert: bool,
+        bypass_document_validation: bool,
+        session,
+    ):
+        if isinstance(update, list):
+            update_doc = None
+            pipeline = [bson.encode(stage, codec_options=self._codec_options) for stage in update]
+        else:
+            update_doc = bson.encode(update or {}, codec_options=self._codec_options)
+            pipeline = []
 
-    def delete_many(self, *args, **kwargs):
-        raise UnsupportedOperationError("delete_many not yet supported in native FFI")
+        filter_bytes = bson.encode(filter_doc or {}, codec_options=self._codec_options)
+        session_handle = session._handle if session else None
+        keepalive: list = []
 
-    def aggregate(self, *args, **kwargs):
-        raise UnsupportedOperationError("aggregate not yet supported in native FFI")
+        bridge = SyncCallbackBridge(lambda r: _convert_update(r, self._codec_options))
+        self._database._client._native.update(
+            self._database.name,
+            self._name,
+            filter_bytes,
+            update_doc,
+            pipeline,
+            _update_cb,
+            bridge.handle,
+            many=many,
+            upsert=upsert,
+            bypass_document_validation=bypass_document_validation,
+            session=session_handle,
+            keepalive=keepalive,
+        )
+        result = bridge.wait()
+        return result
 
-    def count_documents(self, *args, **kwargs):
-        raise UnsupportedOperationError("count_documents not yet supported in native FFI")
+    def replace_one(
+        self,
+        filter: Optional[Mapping[str, Any]] = None,
+        replacement: Optional[Mapping[str, Any]] = None,
+        upsert: bool = False,
+        bypass_document_validation: bool = False,
+        session: Optional["NativeSyncSession"] = None,
+        **kwargs: Any,
+    ):
+        """Replace a single document matching the filter."""
+        filter_bytes = bson.encode(filter or {}, codec_options=self._codec_options)
+        replacement_bytes = bson.encode(replacement or {}, codec_options=self._codec_options)
+        session_handle = session._handle if session else None
 
-    def distinct(self, *args, **kwargs):
-        raise UnsupportedOperationError("distinct not yet supported in native FFI")
+        bridge = SyncCallbackBridge(lambda r: _convert_update(r, self._codec_options))
+        self._database._client._native.replace_one(
+            self._database.name,
+            self._name,
+            filter_bytes,
+            replacement_bytes,
+            _update_cb,
+            bridge.handle,
+            upsert=upsert,
+            bypass_document_validation=bypass_document_validation,
+            session=session_handle,
+        )
+        return bridge.wait()
+
+    def delete_one(
+        self,
+        filter: Optional[Mapping[str, Any]] = None,
+        session: Optional["NativeSyncSession"] = None,
+        **kwargs: Any,
+    ):
+        """Delete a single document matching the filter."""
+        return self._delete(filter, many=False, session=session)
+
+    def delete_many(
+        self,
+        filter: Optional[Mapping[str, Any]] = None,
+        session: Optional["NativeSyncSession"] = None,
+        **kwargs: Any,
+    ):
+        """Delete all documents matching the filter."""
+        return self._delete(filter, many=True, session=session)
+
+    def _delete(self, filter_doc, many: bool, session):
+        filter_bytes = bson.encode(filter_doc or {}, codec_options=self._codec_options)
+        session_handle = session._handle if session else None
+
+        bridge = SyncCallbackBridge(lambda r: _convert_delete(r, self._codec_options))
+        self._database._client._native.delete(
+            self._database.name,
+            self._name,
+            filter_bytes,
+            _delete_cb,
+            bridge.handle,
+            many=many,
+            session=session_handle,
+        )
+        return bridge.wait()
+
+    def aggregate(
+        self,
+        pipeline: List,
+        session: Optional["NativeSyncSession"] = None,
+        **kwargs: Any,
+    ) -> "NativeSyncCursor":
+        """Run an aggregation pipeline against this collection."""
+        pipeline_bytes = [
+            bson.encode(stage, codec_options=self._codec_options) for stage in pipeline
+        ]
+        session_handle = session._handle if session else None
+        keepalive: list = []
+
+        bridge = SyncCallbackBridge(lambda r: _convert_find(r, self._codec_options))
+        self._database._client._native.aggregate(
+            self._database.name,
+            self._name,
+            pipeline_bytes,
+            _find_cb,
+            bridge.handle,
+            session=session_handle,
+            keepalive=keepalive,
+        )
+        cursor_handle, exhausted, first_batch = bridge.wait()
+        return NativeSyncCursor(
+            self._database._client._native,
+            cursor_handle,
+            exhausted,
+            first_batch,
+            self._codec_options,
+            session_handle,
+        )
+
+    def count_documents(
+        self,
+        filter: Optional[Mapping[str, Any]] = None,
+        session: Optional["NativeSyncSession"] = None,
+        **kwargs: Any,
+    ) -> int:
+        """Count documents matching the filter."""
+        filter_bytes = (
+            bson.encode(filter, codec_options=self._codec_options) if filter else None
+        )
+        session_handle = session._handle if session else None
+
+        bridge = SyncCallbackBridge(_convert_count)
+        self._database._client._native.count_documents(
+            self._database.name,
+            self._name,
+            filter_bytes,
+            _count_cb,
+            bridge.handle,
+            session=session_handle,
+        )
+        return bridge.wait()
+
+    def distinct(
+        self,
+        key: str,
+        filter: Optional[Mapping[str, Any]] = None,
+        session: Optional["NativeSyncSession"] = None,
+        **kwargs: Any,
+    ) -> list:
+        """Find the distinct values of a field."""
+        filter_bytes = (
+            bson.encode(filter, codec_options=self._codec_options) if filter else None
+        )
+        session_handle = session._handle if session else None
+
+        bridge = SyncCallbackBridge(lambda r: _convert_distinct(r, self._codec_options))
+        self._database._client._native.distinct(
+            self._database.name,
+            self._name,
+            key,
+            filter_bytes,
+            _distinct_cb,
+            bridge.handle,
+            session=session_handle,
+        )
+        return bridge.wait()
+
+    def bulk_write(
+        self,
+        operations: Sequence,
+        ordered: bool = True,
+        bypass_document_validation: bool = False,
+        session: Optional["NativeSyncSession"] = None,
+        **kwargs: Any,
+    ):
+        """Bulk write by fanning out to the per-operation FFI entry points.
+
+        Supports InsertOne, UpdateOne, ReplaceOne, and DeleteOne models.
+        Ordered semantics: the first error stops the batch.
+        """
+        counts = {"nInserted": 0, "nMatched": 0, "nModified": 0, "nRemoved": 0, "nUpserted": 0}
+        for op in operations:
+            if isinstance(op, InsertOne):
+                self.insert_one(
+                    op._doc, bypass_document_validation=bypass_document_validation, session=session
+                )
+                counts["nInserted"] += 1
+            elif isinstance(op, UpdateOne):
+                result = self._update(
+                    op._filter,
+                    op._doc,
+                    many=False,
+                    upsert=bool(op._upsert),
+                    bypass_document_validation=bypass_document_validation,
+                    session=session,
+                )
+                counts["nMatched"] += result.matched_count
+                counts["nModified"] += result.modified_count
+                if result.upserted_id is not None:
+                    counts["nUpserted"] += 1
+            elif isinstance(op, ReplaceOne):
+                result = self.replace_one(
+                    op._filter,
+                    op._doc,
+                    upsert=bool(op._upsert),
+                    bypass_document_validation=bypass_document_validation,
+                    session=session,
+                )
+                counts["nMatched"] += result.matched_count
+                counts["nModified"] += result.modified_count
+                if result.upserted_id is not None:
+                    counts["nUpserted"] += 1
+            elif isinstance(op, DeleteOne):
+                result = self._delete(op._filter, many=False, session=session)
+                counts["nRemoved"] += result.deleted_count
+            else:
+                raise UnsupportedOperationError(
+                    f"{type(op).__name__} is not supported by native bulk_write"
+                )
+        from pymongo.results import BulkWriteResult
+
+        return BulkWriteResult(counts, acknowledged=True)
 
 
 # =============================================================================

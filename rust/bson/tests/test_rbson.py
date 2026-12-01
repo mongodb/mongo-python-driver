@@ -1452,3 +1452,29 @@ def test_decode_all_round_trips_contiguous_buffer():
 
 def test_noop_callable():
     assert _rbson._noop() is None
+
+
+def test_decode_all_from_ptrs_matches_cbson():
+    # Mirrors the prototype's _cnative._decode_batch: takes the address of
+    # an FFI BsonArray (array of per-document pointers) and decodes each
+    # document on the native side.
+    import cffi
+
+    docs = [{"_id": i, "v": [i, {"k": "x"}]} for i in range(20)]
+    buf, offsets = _rbson._encode_docs_contiguous(docs, OPTIONS)
+    raw = bytes(buf)
+    cffi_mod = cffi.FFI()
+    base = cffi_mod.from_buffer("const uint8_t[]", raw)
+    base_addr = int(cffi_mod.cast("uintptr_t", base))
+    ptr_array = cffi_mod.new(
+        "uint8_t*[]", [cffi_mod.cast("uint8_t*", base_addr + off) for off in offsets]
+    )
+    array_addr = int(cffi_mod.cast("uintptr_t", ptr_array))
+    decoded = _rbson._decode_all_from_ptrs(array_addr, len(docs), OPTIONS)
+    bounds = list(offsets) + [len(raw)]
+    expected = []
+    for i, off in enumerate(offsets):
+        size = int.from_bytes(raw[off : off + 4], "little")
+        assert off + size == bounds[i + 1]
+        expected.append(_cbson._bson_to_dict(raw[off : off + size], OPTIONS))
+    assert decoded == expected

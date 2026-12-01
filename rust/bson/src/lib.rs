@@ -246,6 +246,49 @@ fn _decode_all<'py>(
     })
 }
 
+/// Decodes documents from an FFI BsonArray: `ptr` is the address of an
+/// array of `count` per-document BSON pointers, as produced by
+/// `CursorResult.first_batch`. Mirrors the prototype's
+/// `_cnative._decode_batch(data_ptr, count, options)`: each document is
+/// decoded on the native side from its size prefix (PYTHON-6301).
+///
+/// # Safety
+///
+/// The pointer array and every document it points to must stay valid for
+/// the duration of this call; the caller pins them (they live behind the
+/// FFI callback's result for the decode window).
+#[pyfunction]
+fn _decode_all_from_ptrs<'py>(
+    py: Python<'py>,
+    ptr: usize,
+    count: usize,
+    codec_options: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let options = CodecOptionsData::parse(codec_options)?;
+    if ptr == 0 && count > 0 {
+        return Err(invalid_bson(py, "null pointer array"));
+    }
+    let ptrs = unsafe { std::slice::from_raw_parts(ptr as *const *const u8, count) };
+    let results = PyList::empty(py);
+    for &doc_ptr in ptrs {
+        if doc_ptr.is_null() {
+            return Err(invalid_bson(py, "null document pointer"));
+        }
+        // Read the document's size prefix, then decode the whole document.
+        let size_bytes = unsafe { std::slice::from_raw_parts(doc_ptr, 4) };
+        let size = u32::from_le_bytes(size_bytes.try_into().unwrap()) as usize;
+        if size < BSON_MIN_SIZE {
+            return Err(invalid_bson(py, "objsize too small"));
+        }
+        let data = unsafe { std::slice::from_raw_parts(doc_ptr, size) };
+        let input = decode::DecodeInput { data, owner: None };
+        let value = decode::elements_to_dict(py, &input, data, &options)
+            .map(|(value, _)| value)?;
+        results.append(value)?;
+    }
+    Ok(results.into_any())
+}
+
 /// Reads the 4-byte size prefix of the next document and validates it.
 fn read_size_prefix(py: Python<'_>, data: &[u8]) -> PyResult<usize> {
     if data.len() < BSON_MIN_SIZE {
@@ -496,6 +539,7 @@ fn _rbson(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(_dict_to_bson, module)?)?;
     module.add_function(wrap_pyfunction!(_bson_to_dict, module)?)?;
     module.add_function(wrap_pyfunction!(_decode_all, module)?)?;
+    module.add_function(wrap_pyfunction!(_decode_all_from_ptrs, module)?)?;
     module.add_function(wrap_pyfunction!(_element_to_dict, module)?)?;
     module.add_function(wrap_pyfunction!(_raw_to_dict, module)?)?;
     module.add_function(wrap_pyfunction!(_array_of_documents_to_buffer, module)?)?;

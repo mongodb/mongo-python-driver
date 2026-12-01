@@ -28,6 +28,7 @@ from bson import ObjectId
 from bson.codec_options import CodecOptions, DEFAULT_CODEC_OPTIONS
 
 from pymongo.results import InsertOneResult, InsertManyResult
+from pymongo.operations import DeleteOne, InsertOne, ReplaceOne, UpdateOne
 from pymongo.native_bindings._client import NativeClient
 from pymongo.native_bindings._callbacks import AsyncCallbackBridge
 from pymongo.native_bindings._ffi import ffi, cast_to_int
@@ -39,9 +40,17 @@ from pymongo.native_bindings.sync_client import (
     _command_cb,
     _void_cb,
     _get_more_cb,
+    _update_cb,
+    _delete_cb,
+    _count_cb,
+    _distinct_cb,
     _convert_insert_one,
     _convert_find,
     _convert_command,
+    _convert_update,
+    _convert_delete,
+    _convert_count,
+    _convert_distinct,
     _build_native_client_kwargs,
 )
 
@@ -63,14 +72,14 @@ class NativeAsyncMongoClient:
         self._native = NativeClient(hosts, **_build_native_client_kwargs(kwargs))
         self._codec_options = kwargs.get("codec_options", DEFAULT_CODEC_OPTIONS)
     
-    def close(self) -> None:
+    async def close(self) -> None:
         self._native.close()
-    
+
     async def __aenter__(self) -> "NativeAsyncMongoClient":
         return self
-    
+
     async def __aexit__(self, exc_type, exc_val, exc_tb) -> None:
-        self.close()
+        await self.close()
     
     def __getitem__(self, name: str) -> "NativeAsyncDatabase":
         return self.get_database(name)
@@ -221,21 +230,177 @@ class NativeAsyncCollection:
                                                         session=session_handle)
         await bridge.future
 
-    # Unsupported operations
-    async def update_one(self, *args, **kwargs):
-        raise UnsupportedOperationError("update_one not yet supported in native FFI")
+    # -------------------------------------------------------------------------
+    # Update / Delete / Aggregate / Count / Distinct
+    # -------------------------------------------------------------------------
 
-    async def update_many(self, *args, **kwargs):
-        raise UnsupportedOperationError("update_many not yet supported in native FFI")
+    async def update_one(self, filter=None, update=None, upsert: bool = False,
+                         bypass_document_validation: bool = False,
+                         session: Optional["NativeAsyncSession"] = None, **kwargs):
+        """Update a single document matching the filter."""
+        return await self._update(filter, update, many=False, upsert=upsert,
+                                  bypass_document_validation=bypass_document_validation,
+                                  session=session)
 
-    async def delete_one(self, *args, **kwargs):
-        raise UnsupportedOperationError("delete_one not yet supported in native FFI")
+    async def update_many(self, filter=None, update=None, upsert: bool = False,
+                          bypass_document_validation: bool = False,
+                          session: Optional["NativeAsyncSession"] = None, **kwargs):
+        """Update all documents matching the filter."""
+        return await self._update(filter, update, many=True, upsert=upsert,
+                                  bypass_document_validation=bypass_document_validation,
+                                  session=session)
 
-    async def delete_many(self, *args, **kwargs):
-        raise UnsupportedOperationError("delete_many not yet supported in native FFI")
+    async def _update(self, filter_doc, update, many, upsert, bypass_document_validation, session):
+        if isinstance(update, list):
+            update_doc = None
+            pipeline = [bson.encode(stage, codec_options=self._codec_options) for stage in update]
+        else:
+            update_doc = bson.encode(update or {}, codec_options=self._codec_options)
+            pipeline = []
 
-    async def aggregate(self, *args, **kwargs):
-        raise UnsupportedOperationError("aggregate not yet supported in native FFI")
+        filter_bytes = bson.encode(filter_doc or {}, codec_options=self._codec_options)
+        session_handle = session._handle if session else None
+        keepalive: list = []
+
+        bridge = AsyncCallbackBridge(lambda r: _convert_update(r, self._codec_options))
+        self._database._client._native.update(
+            self._database.name, self._name, filter_bytes, update_doc, pipeline,
+            _update_cb, bridge.handle, many=many, upsert=upsert,
+            bypass_document_validation=bypass_document_validation,
+            session=session_handle, keepalive=keepalive,
+        )
+        bridge._refs.extend(keepalive)
+        return await bridge.future
+
+    async def replace_one(self, filter=None, replacement=None, upsert: bool = False,
+                          bypass_document_validation: bool = False,
+                          session: Optional["NativeAsyncSession"] = None, **kwargs):
+        """Replace a single document matching the filter."""
+        filter_bytes = bson.encode(filter or {}, codec_options=self._codec_options)
+        replacement_bytes = bson.encode(replacement or {}, codec_options=self._codec_options)
+        session_handle = session._handle if session else None
+
+        bridge = AsyncCallbackBridge(lambda r: _convert_update(r, self._codec_options))
+        self._database._client._native.replace_one(
+            self._database.name, self._name, filter_bytes, replacement_bytes,
+            _update_cb, bridge.handle, upsert=upsert,
+            bypass_document_validation=bypass_document_validation, session=session_handle,
+        )
+        return await bridge.future
+
+    async def delete_one(self, filter=None, session: Optional["NativeAsyncSession"] = None, **kwargs):
+        """Delete a single document matching the filter."""
+        return await self._delete(filter, many=False, session=session)
+
+    async def delete_many(self, filter=None, session: Optional["NativeAsyncSession"] = None, **kwargs):
+        """Delete all documents matching the filter."""
+        return await self._delete(filter, many=True, session=session)
+
+    async def _delete(self, filter_doc, many, session):
+        filter_bytes = bson.encode(filter_doc or {}, codec_options=self._codec_options)
+        session_handle = session._handle if session else None
+
+        bridge = AsyncCallbackBridge(lambda r: _convert_delete(r, self._codec_options))
+        self._database._client._native.delete(
+            self._database.name, self._name, filter_bytes, _delete_cb, bridge.handle,
+            many=many, session=session_handle,
+        )
+        return await bridge.future
+
+    def aggregate(self, pipeline: List, session: Optional["NativeAsyncSession"] = None,
+                  **kwargs) -> "NativeAsyncCursor":
+        """Run an aggregation pipeline against this collection."""
+        pipeline_bytes = [
+            bson.encode(stage, codec_options=self._codec_options) for stage in pipeline
+        ]
+        session_handle = session._handle if session else None
+
+        return NativeAsyncCursor(
+            self._database._client._native, self._database.name, self._name,
+            None, None, None, 0, 0, -1, self._codec_options, session_handle,
+            aggregate_pipeline=pipeline_bytes,
+        )
+
+    async def count_documents(self, filter=None, session: Optional["NativeAsyncSession"] = None,
+                              **kwargs) -> int:
+        """Count documents matching the filter."""
+        filter_bytes = (
+            bson.encode(filter, codec_options=self._codec_options) if filter else None
+        )
+        session_handle = session._handle if session else None
+
+        bridge = AsyncCallbackBridge(_convert_count)
+        self._database._client._native.count_documents(
+            self._database.name, self._name, filter_bytes, _count_cb, bridge.handle,
+            session=session_handle,
+        )
+        return await bridge.future
+
+    async def distinct(self, key: str, filter=None, session: Optional["NativeAsyncSession"] = None,
+                       **kwargs) -> list:
+        """Find the distinct values of a field."""
+        filter_bytes = (
+            bson.encode(filter, codec_options=self._codec_options) if filter else None
+        )
+        session_handle = session._handle if session else None
+
+        bridge = AsyncCallbackBridge(lambda r: _convert_distinct(r, self._codec_options))
+        self._database._client._native.distinct(
+            self._database.name, self._name, key, filter_bytes, _distinct_cb, bridge.handle,
+            session=session_handle,
+        )
+        return await bridge.future
+
+    async def bulk_write(self, operations: Sequence, ordered: bool = True,
+                         bypass_document_validation: bool = False,
+                         session: Optional["NativeAsyncSession"] = None, **kwargs):
+        """Bulk write by fanning out to the per-operation FFI entry points.
+
+        Supports InsertOne, UpdateOne, ReplaceOne, and DeleteOne models.
+        Ordered semantics: the first error stops the batch.
+        """
+        counts = {"nInserted": 0, "nMatched": 0, "nModified": 0, "nRemoved": 0, "nUpserted": 0}
+        for op in operations:
+            if isinstance(op, InsertOne):
+                await self.insert_one(
+                    op._doc, bypass_document_validation=bypass_document_validation, session=session
+                )
+                counts["nInserted"] += 1
+            elif isinstance(op, UpdateOne):
+                result = await self._update(
+                    op._filter,
+                    op._doc,
+                    many=False,
+                    upsert=bool(op._upsert),
+                    bypass_document_validation=bypass_document_validation,
+                    session=session,
+                )
+                counts["nMatched"] += result.matched_count
+                counts["nModified"] += result.modified_count
+                if result.upserted_id is not None:
+                    counts["nUpserted"] += 1
+            elif isinstance(op, ReplaceOne):
+                result = await self.replace_one(
+                    op._filter,
+                    op._doc,
+                    upsert=bool(op._upsert),
+                    bypass_document_validation=bypass_document_validation,
+                    session=session,
+                )
+                counts["nMatched"] += result.matched_count
+                counts["nModified"] += result.modified_count
+                if result.upserted_id is not None:
+                    counts["nUpserted"] += 1
+            elif isinstance(op, DeleteOne):
+                result = await self._delete(op._filter, many=False, session=session)
+                counts["nRemoved"] += result.deleted_count
+            else:
+                raise UnsupportedOperationError(
+                    f"{type(op).__name__} is not supported by native bulk_write"
+                )
+        from pymongo.results import BulkWriteResult
+
+        return BulkWriteResult(counts, acknowledged=True)
 
 
 class NativeAsyncCursor:
@@ -243,7 +408,8 @@ class NativeAsyncCursor:
 
     def __init__(self, native_client: NativeClient, db_name: str, coll_name: str,
                  filter_bytes: bytes, proj_bytes: Optional[bytes], sort_bytes: Optional[bytes],
-                 skip: int, limit: int, batch_size: int, codec_options: CodecOptions, session_handle=None):
+                 skip: int, limit: int, batch_size: int, codec_options: CodecOptions, session_handle=None,
+                 aggregate_pipeline: Optional[List[bytes]] = None):
         self._native = native_client
         self._db_name = db_name
         self._coll_name = coll_name
@@ -255,6 +421,7 @@ class NativeAsyncCursor:
         self._batch_size = batch_size
         self._codec_options = codec_options
         self._session = session_handle
+        self._aggregate_pipeline = aggregate_pipeline
         self._cursor = None
         self._exhausted = False
         self._buffer: List[Dict[str, Any]] = []
@@ -263,17 +430,25 @@ class NativeAsyncCursor:
         self._closed = False
 
     async def _start(self) -> None:
-        """Execute the find query."""
+        """Execute the find query or aggregation."""
         if self._started:
             return
         self._started = True
 
         bridge = AsyncCallbackBridge(lambda r: _convert_find(r, self._codec_options))
-        self._native.find(
-            self._db_name, self._coll_name, self._filter_bytes, _find_cb, bridge.handle,
-            projection=self._proj_bytes, sort=self._sort_bytes, skip=self._skip, limit=self._limit,
-            batch_size=self._batch_size, session=self._session,
-        )
+        if self._aggregate_pipeline is not None:
+            keepalive: list = []
+            self._native.aggregate(
+                self._db_name, self._coll_name, self._aggregate_pipeline, _find_cb,
+                bridge.handle, session=self._session, keepalive=keepalive,
+            )
+            bridge._refs.extend(keepalive)
+        else:
+            self._native.find(
+                self._db_name, self._coll_name, self._filter_bytes, _find_cb, bridge.handle,
+                projection=self._proj_bytes, sort=self._sort_bytes, skip=self._skip, limit=self._limit,
+                batch_size=self._batch_size, session=self._session,
+            )
         self._cursor, self._exhausted, first_batch = await bridge.future
         self._buffer = first_batch
         self._index = 0

@@ -497,6 +497,275 @@ class NativeClient:
             userdata,
         )
 
+    def _make_ctx(self, session=None) -> Any:
+        ctx = ffi.new("OperationContext *")
+        ctx.session = session if session else ffi.NULL
+        ctx.read_preference = ffi.NULL
+        ctx.write_concern = ffi.NULL
+        ctx.read_concern = ffi.NULL
+        ctx.timeout_ms = -1
+        return ctx
+
+    def _bson_arg(self, data: Optional[bytes]) -> Any:
+        """Wrap BSON bytes in a Bson struct, or NULL for None."""
+        if data is None:
+            return ffi.NULL
+        bson_struct = ffi.new("Bson *")
+        bson_struct.data = ffi.from_buffer(data)
+        bson_struct.len = len(data)
+        return bson_struct
+
+    def update(
+        self,
+        db_name: str,
+        coll_name: str,
+        filter_doc: bytes,
+        update_doc: Optional[bytes],
+        update_pipeline: Optional[list],
+        callback: Callable,
+        userdata: Any,
+        *,
+        many: bool = False,
+        upsert: bool = False,
+        bypass_document_validation: bool = False,
+        session=None,
+        keepalive: Optional[list] = None,
+    ) -> None:
+        """Update documents (async via callback).
+
+        The caller must hold `keepalive` until the callback completes.
+        """
+        ctx = self._make_ctx(session)
+        filter_struct = self._bson_arg(filter_doc)
+        update_struct = self._bson_arg(update_doc)
+        keepalive = keepalive if keepalive is not None else []
+        if update_pipeline:
+            _, pipeline_struct, array_keepalive = self._bson_array_arg(update_pipeline)
+            keepalive.extend(array_keepalive)
+        else:
+            pipeline_struct = ffi.new("BsonArray *")
+            pipeline_struct.data = ffi.NULL
+            pipeline_struct.len = 0
+        keepalive.extend([ctx, filter_struct, update_struct, pipeline_struct])
+
+        opts = ffi.new("UpdateOneOptions *")
+        opts.upsert = 1 if upsert else -1
+        opts.bypass_document_validation = 1 if bypass_document_validation else -1
+        keepalive.append(opts)
+
+        db_bytes = ffi.new("char[]", db_name.encode("utf-8"))
+        coll_bytes = ffi.new("char[]", coll_name.encode("utf-8"))
+        keepalive.extend([db_bytes, coll_bytes])
+
+        fn = self._lib.mongo_update_many if many else self._lib.mongo_update_one
+        fn(
+            self._client,
+            ctx,
+            db_bytes,
+            coll_bytes,
+            filter_struct,
+            update_struct,
+            pipeline_struct[0],
+            opts,
+            callback,
+            userdata,
+        )
+
+    def replace_one(
+        self,
+        db_name: str,
+        coll_name: str,
+        filter_doc: bytes,
+        replacement: bytes,
+        callback: Callable,
+        userdata: Any,
+        *,
+        upsert: bool = False,
+        bypass_document_validation: bool = False,
+        session=None,
+        keepalive: Optional[list] = None,
+    ) -> None:
+        """Replace a single document (async via callback).
+
+        The caller must hold `keepalive` until the callback completes.
+        """
+        ctx = self._make_ctx(session)
+        filter_struct = self._bson_arg(filter_doc)
+        replacement_struct = self._bson_arg(replacement)
+
+        opts = ffi.new("ReplaceOneOptions *")
+        opts.upsert = 1 if upsert else -1
+        opts.bypass_document_validation = 1 if bypass_document_validation else -1
+
+        db_bytes = ffi.new("char[]", db_name.encode("utf-8"))
+        coll_bytes = ffi.new("char[]", coll_name.encode("utf-8"))
+
+        if keepalive is not None:
+            keepalive.extend([ctx, filter_struct, replacement_struct, opts, db_bytes, coll_bytes])
+
+        self._lib.mongo_replace_one(
+            self._client,
+            ctx,
+            db_bytes,
+            coll_bytes,
+            filter_struct,
+            replacement_struct,
+            opts,
+            callback,
+            userdata,
+        )
+
+    def delete(
+        self,
+        db_name: str,
+        coll_name: str,
+        filter_doc: bytes,
+        callback: Callable,
+        userdata: Any,
+        *,
+        many: bool = False,
+        session=None,
+    ) -> None:
+        """Delete documents (async via callback)."""
+        ctx = self._make_ctx(session)
+        filter_struct = self._bson_arg(filter_doc)
+
+        db_bytes = ffi.new("char[]", db_name.encode("utf-8"))
+        coll_bytes = ffi.new("char[]", coll_name.encode("utf-8"))
+
+        fn = self._lib.mongo_delete_many if many else self._lib.mongo_delete_one
+        fn(
+            self._client,
+            ctx,
+            db_bytes,
+            coll_bytes,
+            filter_struct,
+            ffi.NULL,  # DeleteOptions
+            callback,
+            userdata,
+        )
+
+    def count_documents(
+        self,
+        db_name: str,
+        coll_name: str,
+        filter_doc: Optional[bytes],
+        callback: Callable,
+        userdata: Any,
+        *,
+        session=None,
+    ) -> None:
+        """Count documents matching a filter (async via callback)."""
+        ctx = self._make_ctx(session)
+        filter_struct = self._bson_arg(filter_doc)
+
+        db_bytes = ffi.new("char[]", db_name.encode("utf-8"))
+        coll_bytes = ffi.new("char[]", coll_name.encode("utf-8"))
+
+        self._lib.mongo_count_documents(
+            self._client,
+            ctx,
+            db_bytes,
+            coll_bytes,
+            filter_struct,
+            ffi.NULL,  # CountOptions
+            callback,
+            userdata,
+        )
+
+    def distinct(
+        self,
+        db_name: str,
+        coll_name: str,
+        field_name: str,
+        filter_doc: Optional[bytes],
+        callback: Callable,
+        userdata: Any,
+        *,
+        session=None,
+    ) -> None:
+        """Find distinct values of a field (async via callback)."""
+        ctx = self._make_ctx(session)
+        filter_struct = self._bson_arg(filter_doc)
+
+        db_bytes = ffi.new("char[]", db_name.encode("utf-8"))
+        coll_bytes = ffi.new("char[]", coll_name.encode("utf-8"))
+        field_bytes = ffi.new("char[]", field_name.encode("utf-8"))
+
+        self._lib.mongo_distinct(
+            self._client,
+            ctx,
+            db_bytes,
+            coll_bytes,
+            field_bytes,
+            filter_struct,
+            ffi.NULL,  # DistinctOptions
+            callback,
+            userdata,
+        )
+
+    def aggregate(
+        self,
+        db_name: str,
+        coll_name: Optional[str],
+        pipeline: list,
+        callback: Callable,
+        userdata: Any,
+        *,
+        session=None,
+        keepalive: Optional[list] = None,
+    ) -> None:
+        """Run an aggregation pipeline (async via callback).
+
+        coll_name None aggregates on the database. The caller must hold
+        `keepalive` until the callback completes.
+        """
+        ctx = self._make_ctx(session)
+        _, pipeline_struct, array_keepalive = self._bson_array_arg(pipeline)
+
+        db_bytes = ffi.new("char[]", db_name.encode("utf-8"))
+        coll_bytes = ffi.new("char[]", coll_name.encode("utf-8")) if coll_name else ffi.NULL
+
+        if keepalive is not None:
+            keepalive.extend([ctx, pipeline_struct, db_bytes, *array_keepalive])
+
+        if coll_name:
+            self._lib.mongo_aggregate_collection(
+                self._client,
+                ctx,
+                db_bytes,
+                coll_bytes,
+                pipeline_struct[0],
+                ffi.NULL,  # AggregateOptions
+                callback,
+                userdata,
+            )
+        else:
+            self._lib.mongo_aggregate_database(
+                self._client,
+                ctx,
+                db_bytes,
+                pipeline_struct[0],
+                ffi.NULL,  # AggregateOptions
+                callback,
+                userdata,
+            )
+
+    def _bson_array_arg(self, documents: list) -> tuple:
+        """Build a BsonArray from a list of BSON-encoded documents.
+
+        Returns (pointer_list, BsonArray struct, keepalive list). The
+        keepalive list must outlive the FFI call window: the driver reads
+        the pointers asynchronously.
+        """
+        encoded = [ffi.new("uint8_t[]", doc) for doc in documents]
+        ptr_array = ffi.new("uint8_t*[]", [ffi.cast("uint8_t*", e) for e in encoded])
+        arr = ffi.new("BsonArray *")
+        arr.data = ptr_array
+        arr.len = len(documents)
+        keepalive = [*encoded, ptr_array]
+        return [ffi.cast("uint8_t*", e) for e in encoded], arr, keepalive
+
     def cursor_get_more(
         self,
         cursor,
