@@ -39,18 +39,9 @@ The Evergreen fuzz tasks pin Linux CPython 3.13 and are unaffected.
 
 ### Regression inputs (deterministic)
 
-`regression/` holds reproducers for known bugs. Running the targets
-over them runs on Evergreen as the `fuzz-regression` sub-test on every PR:
-
-```bash
-just setup-tests fuzz regression
-just run-tests
-```
-
-On every PR, the `fuzz-regression` task runs the committed reproducers and the full generated seed
-corpus.
-
-Or without the justfile:
+`regression/` holds reproducers for known bugs. The native runs seed
+them into the corpus, so every PR and daily run replays them under ASan.
+A local replay against the uninstrumented targets is:
 
 ```bash
 uv run --group fuzz python fuzz/fuzz_decode.py fuzz/regression/* -atheris_runs=3
@@ -150,6 +141,7 @@ packages are installed:
 ```bash
 bash fuzz/build_native.sh                # instrumented build into the project venv
 FUZZ_MAX_TIME=60 bash fuzz/run_native.sh # time-boxed run over the seed corpus
+FUZZ_MAX_TIME=0 bash fuzz/run_native.sh fuzz-scratch/corpus # replay a corpus, no mutation
 ```
 
 The runner sets `FUZZ_NATIVE=1` (the targets skip atheris's own
@@ -162,13 +154,19 @@ same as the sanitizer tests (PYTHON-6048). Like the weekly capture run,
 the corpus seeds from the spec seed corpus plus the committed `corpus/`
 and `regression/` units, replaying every known reproducer under ASan.
 
-The `fuzz-native` Evergreen task bootstraps the environment and runs both
-scripts daily in the nightly `Fuzz RHEL8` variant with pinned CPython
-3.13. Crash artifacts under `fuzz-scratch/` upload as task artifacts, so
-an ASan finding keeps its reproducer. `build_native.sh` installs pymongo
-non-editably so the targets load the instrumented venv copy after the
-in-tree cleanup. A developer's `.venv` stays non-editable until the next
-plain `uv sync`.
+Five Evergreen tasks run these scripts in one Fuzzing variant. On every
+PR it replays the reproducers through the atheris targets
+(`fuzz-python-regression`) and the whole corpus natively
+(`fuzz-native-regression`, `FUZZ_MAX_TIME=0`: each unit runs once,
+without mutation). On mainline it runs the full time-boxed flows daily
+(`fuzz-python-full`, `fuzz-native-full`). The `fuzz-corpus-capture`
+task runs weekly, fuzzing natively into `fuzz-scratch/corpus` and
+replaying the coverage-increasing inputs under ASan before opening the
+automated [Fuzz Corpus] PR. Crash artifacts under `fuzz-scratch/` upload
+as task artifacts, so an ASan finding keeps its reproducer.
+`build_native.sh` installs pymongo non-editably so the targets load the
+instrumented venv copy after the in-tree cleanup. A developer's `.venv`
+stays non-editable until the next plain `uv sync`.
 
 ## Files
 

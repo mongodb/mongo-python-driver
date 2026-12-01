@@ -2,9 +2,12 @@
 # Run the BSON fuzz targets against an ASan-instrumented build under
 # libFuzzer (PYTHON-6169). Expects fuzz/build_native.sh to have run.
 #
-# Time-boxed per target (FUZZ_MAX_TIME seconds, default 300) against the
-# generated seed corpus plus the committed fuzz/corpus/ units. Run from
-# the repository root:
+# Optional argument: the corpus directory (default fuzz-scratch/
+# native-corpus; the weekly capture passes fuzz-scratch/corpus, which
+# capture_corpus.py harvests).
+#
+# FUZZ_MAX_TIME seconds per target, default 300. 0 replays every corpus
+# unit once without mutating (the PR flow). Run from the repository root:
 #   bash fuzz/run_native.sh
 set -euo pipefail
 
@@ -13,8 +16,22 @@ cd "$ROOT"
 
 PYTHON=".venv/bin/python"
 SCRATCH="$ROOT/fuzz-scratch"
-CORPUS="$SCRATCH/native-corpus"
+CORPUS="${1:-$SCRATCH/native-corpus}"
 MAX_TIME="${FUZZ_MAX_TIME:-300}"
+
+# Relative arguments resolve against the repository root, the script's cwd.
+case "$CORPUS" in
+    /*) ;;
+    *) CORPUS="$ROOT/$CORPUS" ;;
+esac
+# rm -rf below requires the corpus to stay inside the repository.
+case "$CORPUS" in
+    "$ROOT"/*) ;;
+    *)
+        echo "ERROR: corpus directory must live inside the repository." >&2
+        exit 1
+        ;;
+esac
 
 if [ ! -x "$PYTHON" ]; then
     echo "ERROR: $PYTHON not found. Run fuzz/build_native.sh first." >&2
@@ -53,6 +70,14 @@ if [ -z "$(ls -A "$CORPUS")" ]; then
     exit 1
 fi
 
+# Baseline manifest: capture_corpus.py treats these digests as
+# already-known, so only units discovered during the run get captured
+# (setup_tests.py writes the same manifest for the atheris runs).
+MANIFEST="$(dirname "$CORPUS")/baseline.txt"
+for unit in "$CORPUS"/*; do
+    sha256sum "$unit"
+done | awk '{print $1}' > "$MANIFEST"
+
 # FUZZ_NATIVE=1: the targets read it and skip atheris's own libFuzzer,
 # which comes preloaded below. PYTHONMALLOC=malloc: ASan needs per-object
 # redzones and pymalloc has none, so the array.array over-reads are
@@ -67,7 +92,15 @@ export LD_PRELOAD="$ATHERIS_RUNTIME"
 # Write libFuzzer crash artifacts under the scratch dir, which exists after
 # the corpus extraction.
 for target in fuzz_decode fuzz_decode_all fuzz_is_valid; do
-    "$PYTHON" "fuzz/$target.py" "$CORPUS" \
-        "-artifact_prefix=$SCRATCH/" \
-        "-max_total_time=$MAX_TIME" -max_len=1048576 -print_final_stats=1
+    if [ "$MAX_TIME" -gt 0 ]; then
+        "$PYTHON" "fuzz/$target.py" "$CORPUS" \
+            "-artifact_prefix=$SCRATCH/" \
+            "-max_total_time=$MAX_TIME" -max_len=1048576 -print_final_stats=1
+    else
+        # Replay-only (FUZZ_MAX_TIME=0, the PR flow): pass every corpus
+        # unit as a file argument, so libFuzzer runs each exactly once
+        # and exits.
+        "$PYTHON" "fuzz/$target.py" "$CORPUS"/* \
+            "-artifact_prefix=$SCRATCH/"
+    fi
 done

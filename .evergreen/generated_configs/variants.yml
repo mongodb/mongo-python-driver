@@ -201,29 +201,18 @@ buildvariants:
       AUTH: auth
 
   # Fuzz tests
-  - name: fuzz-regression-rhel8
+  - name: fuzzing-rhel8
     tasks:
-      - name: .fuzz-regression
-    display_name: Fuzz Regression RHEL8
-    run_on:
-      - rhel8.7-large
-    tags: [pr]
-  - name: fuzz-rhel8
-    tasks:
-      - name: .fuzz-nightly
-      - name: .fuzz-regression
-      - name: .fuzz-native
-    display_name: Fuzz RHEL8
+      - name: fuzz-python-regression
+      - name: fuzz-native-regression
+      - name: fuzz-python-full
+      - name: fuzz-native-full
+      - name: fuzz-corpus-capture
+        batchtime: 10080
+    display_name: Fuzzing RHEL8
     run_on:
       - rhel8.7-large
     batchtime: 1440
-  - name: fuzz-capture-rhel8
-    tasks:
-      - name: .fuzz-weekly
-    display_name: Fuzz Capture RHEL8
-    run_on:
-      - rhel8.7-large
-    batchtime: 10080
 
   # Green framework tests
   - name: green-gevent-rhel8

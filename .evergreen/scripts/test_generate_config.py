@@ -443,56 +443,69 @@ def test_non_standard_cov_tasks_have_no_cov_companions():
 def test_fuzz_task_wiring():
     """Test the fuzz task wiring.
 
-    Three fuzz flows: the pr-tagged regression variant runs the reproducers
-    on every PR; the nightly variant fuzzes for crash discovery and runs
-    the native ASan fuzzing (PYTHON-6169); the weekly variant also captures
-    the corpus. The non-pr variants carry no "pr" tag, so PR patch builds
-    never select them, while their default patchability keeps them manually
-    runnable (`evergreen patch --variant fuzz-rhel8 --task fuzz`).
+    Five flows in one Fuzzing variant. A task's "pr" tag keeps it out of
+    mainline builds and selects it into PR patch builds, so the replays
+    gate PRs and the full flows run only on mainline.
     """
     tasks = {task.name: task for task in all_tasks() if "fuzz" in (task.tags or [])}
-    assert sorted(task.name for task in tasks.values() if "pr" in (task.tags or [])) == [
-        "fuzz-regression"
+    assert sorted(tasks) == [
+        "fuzz-corpus-capture",
+        "fuzz-native-full",
+        "fuzz-native-regression",
+        "fuzz-python-full",
+        "fuzz-python-regression",
     ]
-    assert sorted(task.name for task in tasks.values() if "pr" not in (task.tags or [])) == [
-        "fuzz",
-        "fuzz-capture",
-        "fuzz-native",
+    assert sorted(task.name for task in tasks.values() if "pr" in (task.tags or [])) == [
+        "fuzz-native-regression",
+        "fuzz-python-regression",
     ]
     variants = generate_config.create_fuzz_variants()
-    assert len(variants) == 3
-    regression, nightly, capture_variant = variants
-    assert variant_selects(regression, tasks["fuzz-regression"])
-    assert "pr" in (regression.tags or [])
-    # The nightly variant runs the whole daily fuzz family, so one patch
-    # build covers it: crash-discovery fuzzing, the regression replay, and
-    # the native ASan fuzzing (PYTHON-6169).
-    assert variant_selects(nightly, tasks["fuzz"])
-    assert variant_selects(nightly, tasks["fuzz-native"])
-    assert not variant_selects(nightly, tasks["fuzz-capture"])
-    assert nightly.batchtime == generate_config_utils.BATCHTIME_DAY
-    assert variant_selects(capture_variant, tasks["fuzz-capture"])
-    assert capture_variant.batchtime == generate_config_utils.BATCHTIME_WEEK
+    assert len(variants) == 1
+    fuzzing = variants[0]
+    assert not fuzzing.tags
+    assert fuzzing.batchtime == generate_config_utils.BATCHTIME_DAY
+    # All five flows share the variant. The capture ref carries its own
+    # weekly batchtime, which overrides the variant's daily one.
+    assert [ref.name for ref in fuzzing.tasks] == [
+        "fuzz-python-regression",
+        "fuzz-native-regression",
+        "fuzz-python-full",
+        "fuzz-native-full",
+        "fuzz-corpus-capture",
+    ]
+    capture_ref = fuzzing.tasks[-1]
+    assert capture_ref.batchtime == generate_config_utils.BATCHTIME_WEEK
+    for name, task in tasks.items():
+        assert variant_selects(fuzzing, task), name
     # The fuzz family runs on the large rhel8.7 distro, like the other
     # drivers' fuzz jobs.
-    for variant in (regression, nightly, capture_variant):
-        assert variant.run_on == ["rhel8.7-large"]
-    # Webhook PR patch builds only select pr-tagged variants.
-    assert not nightly.tags
-    assert not capture_variant.tags
-    # The nightly fuzz task is crash discovery only: its last command is
-    # the "run tests" FunctionCall, with no capture command.
-    assert tasks["fuzz"].commands[-1].func == "run tests"
+    assert fuzzing.run_on == ["rhel8.7-large"]
+    # The python flows go through the "run tests" function: the regression
+    # replay for PRs, time-boxed discovery for mainline.
+    assert tasks["fuzz-python-regression"].commands[-1].func == "run tests"
+    assert tasks["fuzz-python-full"].commands[-1].func == "run tests"
+    native_regression_run = tasks["fuzz-native-regression"].commands[-1]
+    assert native_regression_run.params["args"] == ["fuzz/run_native.sh"]
+    assert native_regression_run.params["env"] == {"FUZZ_MAX_TIME": "0"}
+    native_full_run = tasks["fuzz-native-full"].commands[-1]
+    assert native_full_run.params["args"] == ["fuzz/run_native.sh"]
+    assert "env" not in native_full_run.params
     # The capture subprocess bootstraps the comment-bot github app, whose
     # secrets live in AWS Secrets Manager: it needs the assumed-role
     # credentials (as resync_specs and backport-pr also pass them).
-    capture = tasks["fuzz-capture"].commands[-1]
+    capture = tasks["fuzz-corpus-capture"].commands[-1]
     env_vars = capture.params["include_expansions_in_env"]
     for var in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"):
         assert var in env_vars, f"capture subprocess missing {var}"
     # The capture no longer keys off is_patch: manual patch runs must
     # capture too, and the weekly variant never runs in a PR build.
     assert "is_patch" not in env_vars
+    # The capture fuzzes natively into the corpus capture_corpus.py harvests.
+    capture_commands = tasks["fuzz-corpus-capture"].commands
+    assert capture_commands[0].params["args"] == [".evergreen/scripts/install-dependencies.sh"]
+    assert capture_commands[1].params["args"] == ["fuzz/build_native.sh"]
+    assert capture_commands[2].params["args"] == ["fuzz/run_native.sh", "fuzz-scratch/corpus"]
+    assert capture_commands[3] is capture
 
 
 def test_load_balancer_marker_selection(monkeypatch):
@@ -804,39 +817,29 @@ def test_sanitizer_task_wiring():
 
 
 def test_fuzz_native_task_wiring():
-    """Run the daily fuzz-native task's scripts with plain subprocess.exec.
+    """Run the native fuzz tasks' scripts with plain subprocess.exec.
 
     The "run tests" function would reinstall pymongo without sanitizer
     flags and clobber the instrumented build. install-dependencies.sh
     bootstraps uv, which a fresh command shell does not inherit.
     """
-    tasks = [task for task in all_tasks() if "fuzz-native" in (task.tags or [])]
-    assert len(tasks) == 1
-    task = tasks[0]
-    assert "pr" not in task.tags
-    # Plain subprocess.exec only: no FunctionCall ("run tests") anywhere.
-    assert all(getattr(cmd, "func", None) is None for cmd in task.commands)
-    args = [cmd.params["args"] for cmd in task.commands]
-    assert args == [
-        [".evergreen/scripts/install-dependencies.sh"],
-        ["fuzz/build_native.sh"],
-        ["fuzz/run_native.sh"],
-    ]
-    # The get_subprocess_exec defaults: bash, from the src dir.
-    assert all(cmd.params["binary"] == "bash" for cmd in task.commands)
-    assert all(cmd.params["working_dir"] == "src" for cmd in task.commands)
-    variants = [v for v in all_variants() if variant_selects(v, task)]
-    assert len(variants) == 1
-    variant = variants[0]
-    assert variant.batchtime == generate_config_utils.BATCHTIME_DAY
-    assert variant.run_on == ["rhel8.7-large"]
-    # All the fuzz tasks share one nightly variant, so one patch build
-    # covers the whole family.
-    assert [ref.name for ref in variant.tasks] == [
-        ".fuzz-nightly",
-        ".fuzz-regression",
-        ".fuzz-native",
-    ]
+    tasks = {task.name: task for task in all_tasks() if "fuzz-native" in (task.tags or [])}
+    assert sorted(tasks) == ["fuzz-native-full", "fuzz-native-regression"]
+    for name, task in tasks.items():
+        # Plain subprocess.exec only: no FunctionCall ("run tests") anywhere.
+        assert all(getattr(cmd, "func", None) is None for cmd in task.commands), name
+        args = [cmd.params["args"] for cmd in task.commands]
+        assert args == [
+            [".evergreen/scripts/install-dependencies.sh"],
+            ["fuzz/build_native.sh"],
+            ["fuzz/run_native.sh"],
+        ], name
+        # The get_subprocess_exec defaults: bash, from the src dir.
+        assert all(cmd.params["binary"] == "bash" for cmd in task.commands), name
+        assert all(cmd.params["working_dir"] == "src" for cmd in task.commands), name
+    # The pr tag keeps the replay off mainline and in PR patch builds.
+    assert "pr" in tasks["fuzz-native-regression"].tags
+    assert "pr" not in tasks["fuzz-native-full"].tags
 
 
 def test_upload_fuzz_artifacts_func():

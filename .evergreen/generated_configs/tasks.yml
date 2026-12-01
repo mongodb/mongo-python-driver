@@ -205,8 +205,50 @@ tasks:
     depends_on: [{ name: .server-version, variant: .coverage_tag, status: "*", patch_optional: true }]
     tags: [coverage, pr]
 
-  # Fuzz native tests
-  - name: fuzz-native
+  # Fuzz tests
+  - name: fuzz-python-regression
+    commands:
+      - func: run tests
+        vars:
+          TEST_NAME: fuzz
+          SUB_TEST_NAME: regression
+          UV_PYTHON: "3.13"
+    tags: [fuzz, fuzz-python, pr]
+  - name: fuzz-native-regression
+    commands:
+      - command: subprocess.exec
+        params:
+          binary: bash
+          args:
+            - .evergreen/scripts/install-dependencies.sh
+          working_dir: src
+        type: test
+      - command: subprocess.exec
+        params:
+          binary: bash
+          args:
+            - fuzz/build_native.sh
+          working_dir: src
+        type: test
+      - command: subprocess.exec
+        params:
+          binary: bash
+          args:
+            - fuzz/run_native.sh
+          working_dir: src
+          env:
+            FUZZ_MAX_TIME: "0"
+        type: test
+    tags: [fuzz, fuzz-native, pr]
+  - name: fuzz-python-full
+    commands:
+      - func: run tests
+        vars:
+          TEST_NAME: fuzz
+          SUB_TEST_NAME: fuzz
+          UV_PYTHON: "3.13"
+    tags: [fuzz, fuzz-python]
+  - name: fuzz-native-full
     commands:
       - command: subprocess.exec
         params:
@@ -230,31 +272,30 @@ tasks:
           working_dir: src
         type: test
     tags: [fuzz, fuzz-native]
-
-  # Fuzz tests
-  - name: fuzz-regression
+  - name: fuzz-corpus-capture
     commands:
-      - func: run tests
-        vars:
-          TEST_NAME: fuzz
-          SUB_TEST_NAME: regression
-          UV_PYTHON: "3.13"
-    tags: [fuzz, fuzz-regression, pr]
-  - name: fuzz
-    commands:
-      - func: run tests
-        vars:
-          TEST_NAME: fuzz
-          SUB_TEST_NAME: fuzz
-          UV_PYTHON: "3.13"
-    tags: [fuzz, fuzz-nightly]
-  - name: fuzz-capture
-    commands:
-      - func: run tests
-        vars:
-          TEST_NAME: fuzz
-          SUB_TEST_NAME: fuzz
-          UV_PYTHON: "3.13"
+      - command: subprocess.exec
+        params:
+          binary: bash
+          args:
+            - .evergreen/scripts/install-dependencies.sh
+          working_dir: src
+        type: test
+      - command: subprocess.exec
+        params:
+          binary: bash
+          args:
+            - fuzz/build_native.sh
+          working_dir: src
+        type: test
+      - command: subprocess.exec
+        params:
+          binary: bash
+          args:
+            - fuzz/run_native.sh
+            - fuzz-scratch/corpus
+          working_dir: src
+        type: test
       - command: subprocess.exec
         params:
           binary: bash
@@ -268,7 +309,7 @@ tasks:
             - AWS_SECRET_ACCESS_KEY
             - AWS_SESSION_TOKEN
         type: test
-    tags: [fuzz, fuzz-weekly]
+    tags: [fuzz, fuzz-corpus-capture]
 
   # Getdata tests
   - name: getdata
