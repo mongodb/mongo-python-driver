@@ -61,11 +61,15 @@ fi
 # packages that are not in uv.lock.
 uv sync ${UV_ARGS:-}
 
+# cffi is required by pymongo.native_bindings (and by the rbson
+# pointer-array tests) but is not part of the perf venv's dependency set.
+echo "=== Installing cffi and maturin ==="
+uv pip install cffi maturin
+
 echo "=== Building _rbson (Rust BSON codec) ==="
 # Target the building machine's CPU: cargo only discovers a crate-local
 # .cargo/config.toml from the invocation directory upward, which maturin
 # (run from the checkout root) would miss — set RUSTFLAGS.
-uv pip install maturin
 export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-C target-cpu=native"
 .venv/bin/maturin develop --release -m rust/bson/Cargo.toml
 
