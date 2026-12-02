@@ -59,6 +59,43 @@ from pymongo.native_bindings.sync_client import (
 import _rbson
 
 
+async def _apply_bulk_op(coll, op, counts, bypass_document_validation=False, session=None):
+    """Apply one bulk operation model against a native collection, updating counts."""
+    if isinstance(op, InsertOne):
+        await coll.insert_one(op._doc, bypass_document_validation=bypass_document_validation, session=session)
+        counts["nInserted"] += 1
+    elif isinstance(op, UpdateOne):
+        result = await coll._update(
+            op._filter,
+            op._doc,
+            many=False,
+            upsert=bool(op._upsert),
+            bypass_document_validation=bypass_document_validation,
+            session=session,
+        )
+        counts["nMatched"] += result.matched_count
+        counts["nModified"] += result.modified_count
+        if result.upserted_id is not None:
+            counts["nUpserted"] += 1
+    elif isinstance(op, ReplaceOne):
+        result = await coll.replace_one(
+            op._filter,
+            op._doc,
+            upsert=bool(op._upsert),
+            bypass_document_validation=bypass_document_validation,
+            session=session,
+        )
+        counts["nMatched"] += result.matched_count
+        counts["nModified"] += result.modified_count
+        if result.upserted_id is not None:
+            counts["nUpserted"] += 1
+    elif isinstance(op, DeleteOne):
+        result = await coll._delete(op._filter, many=False, session=session)
+        counts["nRemoved"] += result.deleted_count
+    else:
+        raise UnsupportedOperationError(f"{type(op).__name__} is not supported by native bulk_write")
+
+
 class NativeAsyncMongoClient:
     """Native asynchronous MongoDB client using FFI bindings."""
 
@@ -83,6 +120,54 @@ class NativeAsyncMongoClient:
     
     def __getitem__(self, name: str) -> "NativeAsyncDatabase":
         return self.get_database(name)
+
+    def __getattr__(self, name: str) -> "NativeAsyncDatabase":
+        """Attribute-style database access (``client.db_name``)."""
+        if name.startswith("_"):
+            raise AttributeError(name)
+        return self.get_database(name)
+
+    @property
+    def primary(self):
+        """Address of the primary as a (host, port) tuple.
+
+        The spike's replica set is single-node, so the seed is the primary.
+        """
+        first = self._native._hosts.split(",")[0]
+        host, _, port = first.rpartition(":")
+        return (host, int(port))
+
+    @property
+    def address(self):
+        """Address of the connected server as a (host, port) tuple."""
+        return self.primary
+
+    async def server_info(self) -> Dict[str, Any]:
+        """Build the server's buildInfo response (mirrors AsyncMongoClient.server_info)."""
+        return await self["admin"].command({"buildInfo": 1})
+
+    async def drop_database(self, name_or_db, session: Optional["NativeAsyncSession"] = None) -> None:
+        """Drop a database by name (or from a database object)."""
+        db_name = name_or_db.name if hasattr(name_or_db, "name") else name_or_db
+        session_handle = session._handle if session else None
+        bridge = AsyncCallbackBridge(lambda r: None)
+        self._native.drop_database(db_name, _void_cb, bridge.handle, session=session_handle)
+        await bridge.future
+
+    async def bulk_write(self, operations: Sequence, ordered: bool = True, **kwargs: Any):
+        """Client-level bulk write: each operation carries its namespace."""
+        from pymongo.results import BulkWriteResult
+
+        counts = {"nInserted": 0, "nMatched": 0, "nModified": 0, "nRemoved": 0, "nUpserted": 0}
+        for op in operations:
+            if not getattr(op, "_namespace", None):
+                raise UnsupportedOperationError(
+                    "client bulk_write operations must carry a namespace"
+                )
+            db_name, _, coll_name = op._namespace.partition(".")
+            coll = self[db_name].get_collection(coll_name)
+            await _apply_bulk_op(coll, op, counts, **kwargs)
+        return BulkWriteResult(counts, acknowledged=True)
     
     def get_database(self, name: str, codec_options: Optional[CodecOptions] = None) -> "NativeAsyncDatabase":
         return NativeAsyncDatabase(self, name, codec_options or self._codec_options)
@@ -120,13 +205,23 @@ class NativeAsyncDatabase:
     
     def __getitem__(self, name: str) -> "NativeAsyncCollection":
         return self.get_collection(name)
-    
+
+    def __getattr__(self, name: str) -> "NativeAsyncCollection":
+        """Attribute-style collection access (``db.collection_name``)."""
+        if name.startswith("_"):
+            raise AttributeError(name)
+        return self.get_collection(name)
+
     def get_collection(self, name: str, codec_options: Optional[CodecOptions] = None) -> "NativeAsyncCollection":
         return NativeAsyncCollection(self, name, codec_options or self._codec_options)
     
-    async def command(self, command: Union[str, Mapping[str, Any]], **kwargs: Any) -> Dict[str, Any]:
+    async def command(self, command: Union[str, Mapping[str, Any]], value: Any = None,
+                      **kwargs: Any) -> Dict[str, Any]:
         """Run a database command."""
-        cmd_doc = {command: 1, **kwargs} if isinstance(command, str) else {**command, **kwargs}
+        if isinstance(command, str):
+            cmd_doc = {command: value if value is not None else 1, **kwargs}
+        else:
+            cmd_doc = {**command, **kwargs}
         cmd_bytes = bson.encode(cmd_doc, codec_options=self._codec_options)
         bridge = AsyncCallbackBridge(lambda r: _convert_command(r, self._codec_options))
         self._client._native.run_command(self._name, cmd_bytes, _command_cb, bridge.handle)
@@ -137,6 +232,16 @@ class NativeAsyncDatabase:
         bridge = AsyncCallbackBridge(lambda r: None)
         self._client._native.drop_database(self._name, _void_cb, bridge.handle)
         await bridge.future
+
+    async def create_collection(self, name: str, **kwargs) -> "NativeAsyncCollection":
+        """Explicitly create a collection; returns the collection handle."""
+        await self.command({"create": name})
+        return self.get_collection(name)
+
+    async def drop_collection(self, name_or_coll, session: Optional["NativeAsyncSession"] = None) -> None:
+        """Drop a collection by name (or from a collection object)."""
+        coll_name = name_or_coll.name if hasattr(name_or_coll, "name") else name_or_coll
+        await self.get_collection(coll_name).drop(session=session)
 
 
 class NativeAsyncCollection:
@@ -229,6 +334,25 @@ class NativeAsyncCollection:
         self._database._client._native.drop_collection(self._database.name, self._name, _void_cb, bridge.handle,
                                                         session=session_handle)
         await bridge.future
+
+    async def create_index(self, keys, session: Optional["NativeAsyncSession"] = None, **kwargs: Any) -> str:
+        """Create a single index; returns the index name."""
+        from bson import SON
+
+        if isinstance(keys, str):
+            key_doc = SON([(keys, 1)])
+            name = f"{keys}_1"
+        else:
+            key_doc = SON(keys)
+            name = "_".join(f"{k}_{v}" for k, v in keys)
+        cmd_doc = SON(
+            [
+                ("createIndexes", self._name),
+                ("indexes", [SON([("key", key_doc), ("name", name)])]),
+            ]
+        )
+        await self._database.command(cmd_doc)
+        return name
 
     # -------------------------------------------------------------------------
     # Update / Delete / Aggregate / Count / Distinct
@@ -361,43 +485,7 @@ class NativeAsyncCollection:
         """
         counts = {"nInserted": 0, "nMatched": 0, "nModified": 0, "nRemoved": 0, "nUpserted": 0}
         for op in operations:
-            if isinstance(op, InsertOne):
-                await self.insert_one(
-                    op._doc, bypass_document_validation=bypass_document_validation, session=session
-                )
-                counts["nInserted"] += 1
-            elif isinstance(op, UpdateOne):
-                result = await self._update(
-                    op._filter,
-                    op._doc,
-                    many=False,
-                    upsert=bool(op._upsert),
-                    bypass_document_validation=bypass_document_validation,
-                    session=session,
-                )
-                counts["nMatched"] += result.matched_count
-                counts["nModified"] += result.modified_count
-                if result.upserted_id is not None:
-                    counts["nUpserted"] += 1
-            elif isinstance(op, ReplaceOne):
-                result = await self.replace_one(
-                    op._filter,
-                    op._doc,
-                    upsert=bool(op._upsert),
-                    bypass_document_validation=bypass_document_validation,
-                    session=session,
-                )
-                counts["nMatched"] += result.matched_count
-                counts["nModified"] += result.modified_count
-                if result.upserted_id is not None:
-                    counts["nUpserted"] += 1
-            elif isinstance(op, DeleteOne):
-                result = await self._delete(op._filter, many=False, session=session)
-                counts["nRemoved"] += result.deleted_count
-            else:
-                raise UnsupportedOperationError(
-                    f"{type(op).__name__} is not supported by native bulk_write"
-                )
+            await _apply_bulk_op(self, op, counts, bypass_document_validation=bypass_document_validation, session=session)
         from pymongo.results import BulkWriteResult
 
         return BulkWriteResult(counts, acknowledged=True)
