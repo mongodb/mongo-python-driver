@@ -497,6 +497,117 @@ class NativeClient:
         finally:
             self._lib.mongo_owned_bson_value_free(out_id)
 
+    def find_one_sync(
+        self,
+        db_name: str,
+        coll_name: str,
+        filter_doc: bytes,
+        *,
+        projection: bytes | None = None,
+        sort: bytes | None = None,
+        session=None,
+    ) -> bytes | None:
+        """Find a single document and block the calling thread (PYTHON-6301).
+
+        Synchronous no-callback counterpart of iterating ``find(limit=1)``
+        via :meth:`find`: one round trip, the server exhausts the cursor
+        in the first response, and the Python side never touches cursor
+        machinery or the bridge. See :meth:`run_command_sync` for the
+        rationale.
+
+        Args:
+            db_name: Database name.
+            coll_name: Collection name.
+            filter_doc: BSON-encoded filter document.
+            projection: Optional BSON-encoded projection.
+            sort: Optional BSON-encoded sort specification.
+            session: Optional client session handle.
+
+        Returns:
+            The raw BSON document bytes, or None if no document matched.
+
+        Raises:
+            PyMongoError: If the operation fails.
+        """
+        filter_struct = ffi.new("Bson *")
+        filter_struct.data = ffi.from_buffer(filter_doc)
+        filter_struct.len = len(filter_doc)
+
+        ctx = ffi.new("OperationContext *")
+        ctx.session = session or ffi.NULL
+        ctx.read_preference = ffi.NULL
+        ctx.write_concern = ffi.NULL
+        ctx.read_concern = ffi.NULL
+        ctx.timeout_ms = -1
+
+        # Same option surface as find(), with limit forced to 1 so the
+        # server exhausts the cursor in the first response.
+        opts = ffi.new("FindOptions *")
+        opts.allow_disk_use = -1
+        opts.allow_partial_results = -1
+        opts.batch_size = -1
+        opts.comment = ffi.NULL
+        opts.cursor_type = -1
+        opts.hint_name = ffi.NULL
+        opts.hint_keys = ffi.NULL
+        opts.limit = 1
+        opts.max = ffi.NULL
+        opts.max_await_time_ms = -1
+        opts.max_time_ms = -1
+        opts.min = ffi.NULL
+        opts.no_cursor_timeout = -1
+        opts.return_key = -1
+        opts.show_record_id = -1
+        opts.skip = 0
+        opts.sort = ffi.NULL
+        opts.collation = ffi.NULL
+        opts.let_vars = ffi.NULL
+        opts.projection = ffi.NULL
+
+        keepalive = []
+        if projection:
+            proj_struct = ffi.new("Bson *")
+            proj_struct.data = ffi.from_buffer(projection)
+            proj_struct.len = len(projection)
+            opts.projection = proj_struct
+            keepalive.append(proj_struct)
+
+        if sort:
+            sort_struct = ffi.new("Bson *")
+            sort_struct.data = ffi.from_buffer(sort)
+            sort_struct.len = len(sort)
+            opts.sort = sort_struct
+            keepalive.append(sort_struct)
+
+        db_bytes = ffi.new("char[]", db_name.encode("utf-8"))
+        coll_bytes = ffi.new("char[]", coll_name.encode("utf-8"))
+
+        out_data = ffi.new("const uint8_t **")
+        out_len = ffi.new("size_t *")
+        out_error = ffi.new("Error **")
+
+        rc = self._lib.mongo_find_one_sync(
+            self._client,
+            ctx,
+            db_bytes,
+            coll_bytes,
+            filter_struct,
+            opts,
+            out_data,
+            out_len,
+            out_error,
+        )
+        if rc != 0:
+            exc = convert_error(out_error[0])
+            self._lib.error_free(out_error[0])
+            raise exc
+        try:
+            if out_len[0] == 0:
+                return None
+            return bytes(ffi.buffer(out_data[0], out_len[0]))
+        finally:
+            self._lib.mongo_result_buffer_free(out_data[0], out_len[0])
+
     def insert_many(
         self,
         db_name: str,

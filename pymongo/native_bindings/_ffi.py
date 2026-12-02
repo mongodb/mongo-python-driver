@@ -651,6 +651,18 @@ ffi.cdef("""
 
     void mongo_owned_bson_value_free(OwnedBsonValue *value);
 
+    int mongo_find_one_sync(
+        MongoClient *client,
+        const OperationContext *ctx,
+        const char *db_name,
+        const char *coll_name,
+        const Bson *filter,
+        const FindOptions *opts,
+        const uint8_t **out_data,
+        size_t *out_len,
+        Error **out_error
+    );
+
     /* Database/Collection operations */
     void mongo_drop_database(
         MongoClient *client,

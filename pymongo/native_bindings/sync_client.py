@@ -654,6 +654,39 @@ class NativeSyncCollection:
         Returns:
             The document, or None if not found.
         """
+        # Fast path: the synchronous no-callback entry point (PYTHON-6301)
+        # covers the common filter/projection/sort cases in one round trip
+        # with no cursor machinery and no bridge.
+        if set(kwargs) <= {"projection", "sort"}:
+            filter_doc = filter or {}
+            filter_bytes = bson.encode(filter_doc, codec_options=self._codec_options)
+
+            projection_bytes = None
+            if kwargs.get("projection"):
+                projection_bytes = bson.encode(
+                    kwargs["projection"], codec_options=self._codec_options
+                )
+
+            sort_bytes = None
+            if kwargs.get("sort"):
+                sort_spec = kwargs["sort"]
+                sort_doc = dict(sort_spec) if isinstance(sort_spec, list) else sort_spec
+                sort_bytes = bson.encode(sort_doc, codec_options=self._codec_options)
+
+            session_handle = session._handle if session else None
+            raw = self._database._client._native.find_one_sync(
+                self._database.name,
+                self._name,
+                filter_bytes,
+                projection=projection_bytes,
+                sort=sort_bytes,
+                session=session_handle,
+            )
+            if raw is None:
+                return None
+            return bson.decode(raw, codec_options=self._codec_options)
+
+        # Fallback: exotic options go through the cursor path.
         for doc in self.find(filter, limit=1, session=session, **kwargs):
             return doc
         return None

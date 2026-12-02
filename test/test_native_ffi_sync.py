@@ -525,6 +525,35 @@ class TestSyncFFIEntryPoints(unittest.TestCase):
         finally:
             client.close()
 
+    def test_find_one_sync_found_missing_projection_sort(self):
+        client = NativeSyncMongoClient(HOST, PORT)
+        try:
+            coll = client["test_native_ffi"]["find_one_sync"]
+            coll.drop()
+            docs = [{"_id": ObjectId(), "key": i, "value": i * 10} for i in range(3)]
+            for doc in docs:
+                coll.insert_one(doc)
+
+            # Found: by _id (the FindOneByID benchmark shape).
+            found = coll.find_one({"_id": docs[1]["_id"]})
+            self.assertEqual(found, docs[1])
+
+            # Missing: returns None.
+            self.assertIsNone(coll.find_one({"_id": ObjectId()}))
+
+            # Projection: only _id and value come back.
+            projected = coll.find_one({"_id": docs[0]["_id"]}, projection={"value": 1})
+            self.assertEqual(projected, {"_id": docs[0]["_id"], "value": 0})
+
+            # Sort: last key first.
+            sorted_doc = coll.find_one({}, sort=[("key", -1)])
+            self.assertEqual(sorted_doc["key"], 2)
+
+            # Null filter matches something.
+            self.assertIsNotNone(coll.find_one())
+        finally:
+            client.close()
+
 
 if __name__ == "__main__":
     unittest.main()
