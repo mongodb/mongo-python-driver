@@ -38,7 +38,7 @@ _CAPTURING_MODULES = (
 
 
 def select_impl() -> str:
-    """Applies the BSON_IMPL selection and returns the active impl name."""
+    """Apply the BSON_IMPL selection and return the active impl name."""
     impl = os.environ.get("BSON_IMPL", "c").strip().lower()
     if impl not in _IMPLS:
         raise ValueError(f"BSON_IMPL must be one of {_IMPLS}, got {impl!r}")

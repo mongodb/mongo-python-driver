@@ -19,10 +19,11 @@ IsolatedAsyncioTestCase. Hand-written (no test/asynchronous/ mirror) so
 ``just synchro`` ignores them. Skips unless libmongodb is available.
 """
 
+from __future__ import annotations
+
 import unittest
 
 from bson import ObjectId
-
 from pymongo.native_bindings import (
     NativeAsyncMongoClient,
     UnsupportedOperationError,
@@ -236,9 +237,7 @@ class TestNativeFFIAsyncSessions(unittest.IsolatedAsyncioTestCase):
             await session.start_transaction()
             await self.coll.insert_one({"name": "Alice"}, session=session)
             await self.coll.insert_one({"name": "Bob"}, session=session)
-            self.assertIsNotNone(
-                await self.coll.find_one({"name": "Alice"}, session=session)
-            )
+            self.assertIsNotNone(await self.coll.find_one({"name": "Alice"}, session=session))
             await session.commit_transaction()
         docs = await self.coll.find().to_list()
         self.assertEqual(len(docs), 2)

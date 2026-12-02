@@ -22,7 +22,7 @@ def load(path: str) -> list[dict[str, Any]]:
 
 
 def metrics_by_name(results: list[dict[str, Any]]) -> dict[str, float]:
-    """Maps test name → megabytes_per_sec (one entry per test today)."""
+    """Map test name → megabytes_per_sec (one entry per test today)."""
     metrics: dict[str, float] = {}
     for entry in results:
         name = entry["info"]["test_name"]

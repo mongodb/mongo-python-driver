@@ -23,10 +23,13 @@ from __future__ import annotations
 
 import asyncio
 import threading
-from typing import Any, Callable, Optional, TypeVar, Generic
+from typing import TYPE_CHECKING, Any, Generic, TypeVar
 
 from pymongo.native_bindings._errors import convert_error
 from pymongo.native_bindings._ffi import ffi
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 T = TypeVar("T")
 
@@ -54,7 +57,7 @@ class AsyncCallbackBridge(Generic[T]):
         # Store references to FFI data that must stay alive until callback
         self._refs: list = []
 
-    def keep_alive(self, *refs) -> "AsyncCallbackBridge[T]":
+    def keep_alive(self, *refs) -> AsyncCallbackBridge[T]:
         """Keep references alive until the callback fires.
 
         Args:
@@ -65,30 +68,30 @@ class AsyncCallbackBridge(Generic[T]):
         """
         self._refs.extend(refs)
         return self
-    
+
     @property
     def handle(self):
         """Get the FFI handle to pass as userdata."""
         return self._handle
-    
+
     @property
     def future(self) -> asyncio.Future[T]:
         """Get the Future to await."""
         return self._future
-    
+
     def _set_result(self, result: T) -> None:
         """Thread-safe result setter."""
         if not self._future.done():
             self._loop.call_soon_threadsafe(self._future.set_result, result)
-    
+
     def _set_exception(self, exc: BaseException) -> None:
         """Thread-safe exception setter."""
         if not self._future.done():
             self._loop.call_soon_threadsafe(self._future.set_exception, exc)
-    
+
     def on_complete(self, result_ptr, error_ptr) -> None:
         """Called by the FFI callback when operation completes.
-        
+
         Args:
             result_ptr: Pointer to the result struct (or NULL on error).
             error_ptr: Pointer to the error struct (or NULL on success).
@@ -120,15 +123,15 @@ class SyncCallbackBridge(Generic[T]):
             result_converter: Function to convert the FFI result to Python type.
         """
         self._event = threading.Event()
-        self._result: Optional[T] = None
-        self._error: Optional[BaseException] = None
+        self._result: T | None = None
+        self._error: BaseException | None = None
         self._result_converter = result_converter
         # Must keep a strong reference to prevent GC
         self._handle = ffi.new_handle(self)
         # Store references to FFI data that must stay alive until callback
         self._refs: list = []
 
-    def keep_alive(self, *refs) -> "SyncCallbackBridge[T]":
+    def keep_alive(self, *refs) -> SyncCallbackBridge[T]:
         """Keep references alive until the callback fires.
 
         Args:
@@ -139,36 +142,36 @@ class SyncCallbackBridge(Generic[T]):
         """
         self._refs.extend(refs)
         return self
-    
+
     @property
     def handle(self):
         """Get the FFI handle to pass as userdata."""
         return self._handle
-    
-    def wait(self, timeout: Optional[float] = None) -> T:
+
+    def wait(self, timeout: float | None = None) -> T:
         """Block until the operation completes and return the result.
-        
+
         Args:
             timeout: Maximum time to wait in seconds, or None for no timeout.
-            
+
         Returns:
             The converted result.
-            
+
         Raises:
             PyMongoError: If the operation failed.
             TimeoutError: If the wait timed out.
         """
         if not self._event.wait(timeout):
             raise TimeoutError("Operation timed out waiting for callback")
-        
+
         if self._error is not None:
             raise self._error
-        
+
         return self._result  # type: ignore
-    
+
     def on_complete(self, result_ptr, error_ptr) -> None:
         """Called by the FFI callback when operation completes.
-        
+
         Args:
             result_ptr: Pointer to the result struct (or NULL on error).
             error_ptr: Pointer to the error struct (or NULL on success).
@@ -180,6 +183,5 @@ class SyncCallbackBridge(Generic[T]):
                 self._result = self._result_converter(result_ptr)
             except Exception as e:
                 self._error = e
-        
-        self._event.set()
 
+        self._event.set()

@@ -28,43 +28,44 @@ Low-level API:
 - SyncCallbackBridge: Wraps callbacks in threading.Event
 """
 
-from pymongo.native_bindings._loader import is_available, get_library_path
-from pymongo.native_bindings._client import NativeClient
+from __future__ import annotations
+
 from pymongo.native_bindings._callbacks import AsyncCallbackBridge, SyncCallbackBridge
+from pymongo.native_bindings._client import NativeClient
+from pymongo.native_bindings._loader import get_library_path, is_available
+from pymongo.native_bindings.async_client import (
+    NativeAsyncCollection,
+    NativeAsyncCursor,
+    NativeAsyncDatabase,
+    NativeAsyncMongoClient,
+    NativeAsyncSession,
+)
 from pymongo.native_bindings.sync_client import (
-    NativeSyncMongoClient,
-    NativeSyncDatabase,
     NativeSyncCollection,
     NativeSyncCursor,
+    NativeSyncDatabase,
+    NativeSyncMongoClient,
     NativeSyncSession,
     UnsupportedOperationError,
 )
-from pymongo.native_bindings.async_client import (
-    NativeAsyncMongoClient,
-    NativeAsyncDatabase,
-    NativeAsyncCollection,
-    NativeAsyncCursor,
-    NativeAsyncSession,
-)
 
 __all__ = [
-    # High-level API
-    "NativeSyncMongoClient",
-    "NativeSyncDatabase",
-    "NativeSyncCollection",
-    "NativeSyncCursor",
-    "NativeSyncSession",
-    "NativeAsyncMongoClient",
-    "NativeAsyncDatabase",
+    "AsyncCallbackBridge",
     "NativeAsyncCollection",
     "NativeAsyncCursor",
+    "NativeAsyncDatabase",
+    "NativeAsyncMongoClient",
     "NativeAsyncSession",
+    "NativeClient",
+    "NativeSyncCollection",
+    "NativeSyncCursor",
+    "NativeSyncDatabase",
+    # High-level API
+    "NativeSyncMongoClient",
+    "NativeSyncSession",
+    "SyncCallbackBridge",
     "UnsupportedOperationError",
+    "get_library_path",
     # Low-level API
     "is_available",
-    "get_library_path",
-    "NativeClient",
-    "AsyncCallbackBridge",
-    "SyncCallbackBridge",
 ]
-

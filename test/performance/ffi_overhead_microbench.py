@@ -30,8 +30,9 @@ def _bench(label: str, fn, iterations: int) -> float:
 
 
 def main() -> None:
-    from pymongo.native_bindings._ffi import ffi, get_lib
     import _rbson
+
+    from pymongo.native_bindings._ffi import ffi, get_lib
 
     lib = get_lib()
 
@@ -43,7 +44,11 @@ def main() -> None:
 
     print(f"iterating {ITERATIONS:,} times per measurement, best of 5")
     noop = _bench("cffi mongo_noop           ", lib.mongo_noop, ITERATIONS)
-    callback_ns = _bench("cffi mongo_noop_callback  ", lambda: lib.mongo_noop_callback(callback, ffi.NULL), ITERATIONS)
+    callback_ns = _bench(
+        "cffi mongo_noop_callback  ",
+        lambda: lib.mongo_noop_callback(callback, ffi.NULL),
+        ITERATIONS,
+    )
     pyo3 = _bench("pyo3 _rbson._noop         ", _rbson._noop, ITERATIONS)
 
     print()

@@ -20,10 +20,11 @@ These tests are hand-written (not mirrored under test/asynchronous/) so
 ``just synchro`` ignores them. They skip unless libmongodb is available.
 """
 
+from __future__ import annotations
+
 import unittest
 
 from bson import ObjectId
-
 from pymongo.native_bindings import (
     NativeSyncMongoClient,
     NativeSyncSession,

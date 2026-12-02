@@ -20,18 +20,15 @@ def select_native() -> bool:
             "PYMONGO_NATIVE=1 requires the Rust codec; unset BSON_IMPL or set BSON_IMPL=rust"
         )
     os.environ["BSON_IMPL"] = "rust"
-    from test.performance import bson_impl_select  # applies the codec selection
-
     from pymongo.native_bindings import (
         NativeAsyncMongoClient,
         NativeSyncMongoClient,
         is_available,
     )
+    from test.performance import bson_impl_select  # applies the codec selection
 
     if not is_available():
-        raise RuntimeError(
-            "PYMONGO_NATIVE=1 but libmongodb was not found; set LIBMONGODB_PATH"
-        )
+        raise RuntimeError("PYMONGO_NATIVE=1 but libmongodb was not found; set LIBMONGODB_PATH")
     import pymongo
 
     pymongo.MongoClient = NativeSyncMongoClient  # type: ignore[misc]

@@ -21,30 +21,30 @@ or SyncCallbackBridge to integrate with async/await or blocking patterns.
 
 from __future__ import annotations
 
-from typing import Any, Callable, Dict, Optional, TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Dict
 
-from pymongo.native_bindings._ffi import ffi, get_lib
 from pymongo.native_bindings._errors import convert_error
+from pymongo.native_bindings._ffi import ffi, get_lib
 from pymongo.native_bindings._marshalling import BsonMarshaller
 
 if TYPE_CHECKING:
-    from bson.codec_options import CodecOptions
+    from collections.abc import Callable
 
 
 class NativeClient:
     """Low-level native MongoDB client wrapper.
-    
+
     This client is callback-based and does not use async/await directly.
     Operations accept a callback that is invoked when the operation completes.
     """
-    
+
     def __init__(
         self,
         hosts: str,
         *,
         # Connection settings
-        app_name: Optional[str] = None,
-        compressors: Optional[str] = None,  # Comma-separated: "zstd,snappy,zlib"
+        app_name: str | None = None,
+        compressors: str | None = None,  # Comma-separated: "zstd,snappy,zlib"
         direct_connection: bool = False,
         load_balanced: bool = False,
         max_pool_size: int = -1,
@@ -55,25 +55,25 @@ class NativeClient:
         server_selection_timeout_ms: int = -1,
         local_threshold_ms: int = -1,
         heartbeat_frequency_ms: int = -1,
-        replica_set: Optional[str] = None,
+        replica_set: str | None = None,
         read_preference_mode: int = 0,  # 0 = primary
-        srv_service_name: Optional[str] = None,
+        srv_service_name: str | None = None,
         srv_max_hosts: int = -1,
         # Auth settings
-        username: Optional[str] = None,
-        password: Optional[str] = None,
-        auth_source: Optional[str] = None,
-        auth_mechanism: Optional[str] = None,
+        username: str | None = None,
+        password: str | None = None,
+        auth_source: str | None = None,
+        auth_mechanism: str | None = None,
         # TLS settings
         tls: bool = False,
         tls_allow_invalid_certificates: bool = False,
         tls_allow_invalid_hostnames: bool = False,
-        tls_ca_file: Optional[str] = None,
-        tls_cert_file: Optional[str] = None,
-        tls_certificate_key_file: Optional[str] = None,
+        tls_ca_file: str | None = None,
+        tls_cert_file: str | None = None,
+        tls_certificate_key_file: str | None = None,
     ):
         """Create a new native client.
-        
+
         Args:
             hosts: Comma-separated host:port pairs (e.g., "localhost:27017").
             app_name: Application name for server logs.
@@ -82,16 +82,17 @@ class NativeClient:
         """
         self._lib = get_lib()
         self._marshaller = BsonMarshaller()
-        
+
         # Helper to create C strings (cffi needs ffi.new for strings)
-        def cstr(s: Optional[str]):
+        def cstr(s: str | None):
             if s is None:
                 return ffi.NULL
             return ffi.new("char[]", s.encode("utf-8"))
 
         # Keep references to C strings alive for duration of client creation
         self._cstrings = []
-        def keep_cstr(s: Optional[str]):
+
+        def keep_cstr(s: str | None):
             cs = cstr(s)
             if cs != ffi.NULL:
                 self._cstrings.append(cs)
@@ -130,29 +131,31 @@ class NativeClient:
         tls_settings = ffi.NULL
         if tls or tls_ca_file or tls_cert_file or tls_certificate_key_file:
             tls_settings = ffi.new("TlsSettings *")
-            tls_settings.enabled = tls or bool(tls_ca_file) or bool(tls_cert_file) or bool(tls_certificate_key_file)
+            tls_settings.enabled = (
+                tls or bool(tls_ca_file) or bool(tls_cert_file) or bool(tls_certificate_key_file)
+            )
             tls_settings.allow_invalid_certificates = tls_allow_invalid_certificates
             tls_settings.allow_invalid_hostnames = tls_allow_invalid_hostnames
             tls_settings.ca_file = keep_cstr(tls_ca_file)
             tls_settings.cert_file = keep_cstr(tls_cert_file)
             tls_settings.cert_key_file = keep_cstr(tls_certificate_key_file)
-        
+
         # Create the client. The command event handler stays NULL: command
         # monitoring is not wired up in the native stack (PYTHON-6301).
         error_out = ffi.new("Error **")
         self._client = self._lib.mongo_client_new(conn, auth, tls_settings, ffi.NULL, error_out)
-        
+
         if self._client == ffi.NULL:
             if error_out[0] != ffi.NULL:
                 exc = convert_error(error_out[0])
                 self._lib.error_free(error_out[0])
                 raise exc
             raise RuntimeError("Failed to create native client")
-        
+
         # Store settings for reference
         self._hosts = hosts
         self._closed = False
-    
+
     def close(self) -> None:
         """Close the client and release resources."""
         if not self._closed and self._client != ffi.NULL:
@@ -168,10 +171,10 @@ class NativeClient:
                 time.sleep(0.005)
             self._closed = True
             self._client = ffi.NULL
-    
+
     def __del__(self):
         self.close()
-    
+
     def __enter__(self):
         return self
 
@@ -210,7 +213,7 @@ class NativeClient:
         bson_struct.len = len(document)
 
         ctx = ffi.new("OperationContext *")
-        ctx.session = session if session else ffi.NULL
+        ctx.session = session or ffi.NULL
         ctx.read_preference = ffi.NULL
         ctx.write_concern = ffi.NULL
         ctx.read_concern = ffi.NULL
@@ -241,8 +244,8 @@ class NativeClient:
         callback: Callable,
         userdata: Any,
         *,
-        projection: Optional[bytes] = None,
-        sort: Optional[bytes] = None,
+        projection: bytes | None = None,
+        sort: bytes | None = None,
         limit: int = 0,
         skip: int = 0,
         batch_size: int = -1,
@@ -268,7 +271,7 @@ class NativeClient:
         filter_struct.len = len(filter_doc)
 
         ctx = ffi.new("OperationContext *")
-        ctx.session = session if session else ffi.NULL
+        ctx.session = session or ffi.NULL
         ctx.read_preference = ffi.NULL
         ctx.write_concern = ffi.NULL
         ctx.read_concern = ffi.NULL
@@ -346,7 +349,7 @@ class NativeClient:
         cmd_struct.len = len(command)
 
         ctx = ffi.new("OperationContext *")
-        ctx.session = session if session else ffi.NULL
+        ctx.session = session or ffi.NULL
         ctx.read_preference = ffi.NULL
         ctx.write_concern = ffi.NULL
         ctx.read_concern = ffi.NULL
@@ -400,7 +403,7 @@ class NativeClient:
         docs_struct.len = len(pointer_list)
 
         ctx = ffi.new("OperationContext *")
-        ctx.session = session if session else ffi.NULL
+        ctx.session = session or ffi.NULL
         ctx.read_preference = ffi.NULL
         ctx.write_concern = ffi.NULL
         ctx.read_concern = ffi.NULL
@@ -446,7 +449,7 @@ class NativeClient:
             session: Optional client session handle.
         """
         ctx = ffi.new("OperationContext *")
-        ctx.session = session if session else ffi.NULL
+        ctx.session = session or ffi.NULL
         ctx.read_preference = ffi.NULL
         ctx.write_concern = ffi.NULL
         ctx.read_concern = ffi.NULL
@@ -481,7 +484,7 @@ class NativeClient:
             session: Optional client session handle.
         """
         ctx = ffi.new("OperationContext *")
-        ctx.session = session if session else ffi.NULL
+        ctx.session = session or ffi.NULL
         ctx.read_preference = ffi.NULL
         ctx.write_concern = ffi.NULL
         ctx.read_concern = ffi.NULL
@@ -499,14 +502,14 @@ class NativeClient:
 
     def _make_ctx(self, session=None) -> Any:
         ctx = ffi.new("OperationContext *")
-        ctx.session = session if session else ffi.NULL
+        ctx.session = session or ffi.NULL
         ctx.read_preference = ffi.NULL
         ctx.write_concern = ffi.NULL
         ctx.read_concern = ffi.NULL
         ctx.timeout_ms = -1
         return ctx
 
-    def _bson_arg(self, data: Optional[bytes]) -> Any:
+    def _bson_arg(self, data: bytes | None) -> Any:
         """Wrap BSON bytes in a Bson struct, or NULL for None."""
         if data is None:
             return ffi.NULL
@@ -520,8 +523,8 @@ class NativeClient:
         db_name: str,
         coll_name: str,
         filter_doc: bytes,
-        update_doc: Optional[bytes],
-        update_pipeline: Optional[list],
+        update_doc: bytes | None,
+        update_pipeline: list | None,
         callback: Callable,
         userdata: Any,
         *,
@@ -529,7 +532,7 @@ class NativeClient:
         upsert: bool = False,
         bypass_document_validation: bool = False,
         session=None,
-        keepalive: Optional[list] = None,
+        keepalive: list | None = None,
     ) -> None:
         """Update documents (async via callback).
 
@@ -583,7 +586,7 @@ class NativeClient:
         upsert: bool = False,
         bypass_document_validation: bool = False,
         session=None,
-        keepalive: Optional[list] = None,
+        keepalive: list | None = None,
     ) -> None:
         """Replace a single document (async via callback).
 
@@ -649,7 +652,7 @@ class NativeClient:
         self,
         db_name: str,
         coll_name: str,
-        filter_doc: Optional[bytes],
+        filter_doc: bytes | None,
         callback: Callable,
         userdata: Any,
         *,
@@ -678,7 +681,7 @@ class NativeClient:
         db_name: str,
         coll_name: str,
         field_name: str,
-        filter_doc: Optional[bytes],
+        filter_doc: bytes | None,
         callback: Callable,
         userdata: Any,
         *,
@@ -707,13 +710,13 @@ class NativeClient:
     def aggregate(
         self,
         db_name: str,
-        coll_name: Optional[str],
+        coll_name: str | None,
         pipeline: list,
         callback: Callable,
         userdata: Any,
         *,
         session=None,
-        keepalive: Optional[list] = None,
+        keepalive: list | None = None,
     ) -> None:
         """Run an aggregation pipeline (async via callback).
 
@@ -785,7 +788,7 @@ class NativeClient:
         self._lib.mongo_cursor_get_more(
             self._client,
             cursor,
-            session if session else ffi.NULL,
+            session or ffi.NULL,
             userdata,
             callback,
         )
@@ -808,7 +811,7 @@ class NativeClient:
         *,
         causal_consistency: bool = True,
         snapshot: bool = False,
-        default_transaction_options: Optional[Dict[str, Any]] = None,
+        default_transaction_options: Dict[str, Any] | None = None,
     ):
         """Start a new client session.
 
@@ -838,7 +841,9 @@ class NativeClient:
 
             wc = default_transaction_options.get("write_concern")
             if wc:
-                txn_opts.write_concern_w = getattr(wc, "w", 0) if isinstance(getattr(wc, "w", None), int) else 0
+                txn_opts.write_concern_w = (
+                    getattr(wc, "w", 0) if isinstance(getattr(wc, "w", None), int) else 0
+                )
                 wtag = getattr(wc, "w", None)
                 if isinstance(wtag, str):
                     txn_opts.write_concern_w_tag = ffi.new("char[]", wtag.encode("utf-8"))
@@ -855,7 +860,9 @@ class NativeClient:
             rp = default_transaction_options.get("read_preference")
             txn_opts.read_preference_mode = rp.mode if rp else 0
 
-            txn_opts.max_commit_time_ms = default_transaction_options.get("max_commit_time_ms", -1) or -1
+            txn_opts.max_commit_time_ms = (
+                default_transaction_options.get("max_commit_time_ms", -1) or -1
+            )
 
             opts.default_transaction_options = txn_opts
         else:
@@ -887,7 +894,7 @@ class NativeClient:
         session,
         callback: Callable,
         userdata: Any,
-        options: Optional[Dict[str, Any]] = None,
+        options: Dict[str, Any] | None = None,
     ) -> None:
         """Start a transaction on a session (async via callback).
 
@@ -907,7 +914,9 @@ class NativeClient:
 
             wc = options.get("write_concern")
             if wc:
-                txn_opts.write_concern_w = getattr(wc, "w", 0) if isinstance(getattr(wc, "w", None), int) else 0
+                txn_opts.write_concern_w = (
+                    getattr(wc, "w", 0) if isinstance(getattr(wc, "w", None), int) else 0
+                )
                 wtag = getattr(wc, "w", None)
                 if isinstance(wtag, str):
                     txn_opts.write_concern_w_tag = ffi.new("char[]", wtag.encode("utf-8"))
@@ -978,4 +987,3 @@ class NativeClient:
             callback,
             userdata,
         )
-

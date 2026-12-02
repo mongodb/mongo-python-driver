@@ -393,7 +393,7 @@ def test_dbref():
 def test_regex():
     assert_same_encode({"a": Regex("a*", "i")})
     assert_same_encode({"a": Regex(b"a*", 0)})
-    assert_same_encode({"a": re.compile("a*", re.I)})
+    assert_same_encode({"a": re.compile("a*", re.IGNORECASE)})
     assert_same_encode({"a": re.compile("")})
 
 
@@ -1431,7 +1431,7 @@ def test_encode_docs_contiguous_matches_cbson():
     per_doc = [_cbson._dict_to_bson(d, False, OPTIONS, True) for d in docs]
     expected = b"".join(per_doc)
     assert bytes(buf) == expected
-    assert offsets == [0] + list(itertools.accumulate(len(d) for d in per_doc))[:-1]
+    assert offsets == [0, *list(itertools.accumulate(len(d) for d in per_doc))[:-1]]
 
 
 def test_decode_all_round_trips_contiguous_buffer():
@@ -1441,7 +1441,7 @@ def test_decode_all_round_trips_contiguous_buffer():
     raw = bytes(buf)
     # Document i spans offsets[i] .. offsets[i+1] (or the buffer end for
     # the last document).
-    bounds = list(offsets) + [len(raw)]
+    bounds = [*list(offsets), len(raw)]
     expected = []
     for i, off in enumerate(offsets):
         size = int.from_bytes(raw[off : off + 4], "little")
@@ -1471,7 +1471,7 @@ def test_decode_all_from_ptrs_matches_cbson():
     )
     array_addr = int(cffi_mod.cast("uintptr_t", ptr_array))
     decoded = _rbson._decode_all_from_ptrs(array_addr, len(docs), OPTIONS)
-    bounds = list(offsets) + [len(raw)]
+    bounds = [*list(offsets), len(raw)]
     expected = []
     for i, off in enumerate(offsets):
         size = int.from_bytes(raw[off : off + 4], "little")

@@ -286,6 +286,11 @@ pycodestyle.max-doc-length = 100
 "test/*.py" = ["PT", "E402", "PLW", "SIM", "E741", "PTH", "S", "B904", "E722", "T201",
     "RET", "ARG", "F405", "B028", "PGH001", "B018", "F403", "RUF015", "E731", "B007",
     "UP031", "F401", "B023", "F811", "DTZ002", "LOG"]
+# Ported from the jyemin/mongo-python-driver@native-driver prototype
+# (PYTHON-6301). Kept close to its source so the port stays diffable; the
+# style debt is not worth churning during the spike.
+"pymongo/native_bindings/*" = ["ARG001", "ARG005", "D401", "E501", "F841", "PLW0603",
+    "PTH113", "S112", "UP035", "W505"]
 # These generated mirrors of test/asynchronous/ carry a spec test method name whose
 # `# noqa: E501` is needed in the async source but unused here (the sync `def` line is
 # shorter once "async " is dropped).

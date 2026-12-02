@@ -21,28 +21,28 @@ UnsupportedOperationError.
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Union
-
-import bson
-from bson import ObjectId
-from bson.codec_options import CodecOptions, DEFAULT_CODEC_OPTIONS
-from bson.raw_bson import RawBSONDocument
-
-from pymongo.results import InsertOneResult, InsertManyResult
-from pymongo.operations import DeleteOne, InsertOne, ReplaceOne, UpdateOne
-from pymongo.native_bindings._client import NativeClient
-from pymongo.native_bindings._callbacks import SyncCallbackBridge
-from pymongo.native_bindings._ffi import ffi, cast_to_int
+from typing import TYPE_CHECKING, Any, Dict, List, Self
 
 # Rust-backed batch encode/decode hot paths (PYTHON-6301). The _rbson
 # codec provides the batch entry points the prototype got from
 # pymongo._cnative: _encode_docs_contiguous, _decode_all_from_ptrs.
 import _rbson
 
+import bson
+from bson import ObjectId
+from bson.codec_options import DEFAULT_CODEC_OPTIONS, CodecOptions
+from pymongo.native_bindings._callbacks import SyncCallbackBridge
+from pymongo.native_bindings._client import NativeClient
+from pymongo.native_bindings._ffi import cast_to_int, ffi
+from pymongo.operations import DeleteOne, InsertOne, ReplaceOne, UpdateOne
+from pymongo.results import InsertManyResult, InsertOneResult
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
 
 class UnsupportedOperationError(Exception):
     """Raised when an operation is not supported by the native driver FFI."""
-    pass
 
 
 def _read_preference_to_mode(rp) -> int:
@@ -52,7 +52,7 @@ def _read_preference_to_mode(rp) -> int:
     if isinstance(rp, int):
         return rp
     # Handle ReadPreference objects
-    if hasattr(rp, 'mode'):
+    if hasattr(rp, "mode"):
         return rp.mode
     # Handle string names
     mode_map = {
@@ -112,55 +112,56 @@ def _build_native_client_kwargs(kwargs: Dict[str, Any]) -> Dict[str, Any]:
 # FFI Callbacks - module level to avoid GC issues
 # =============================================================================
 
-@ffi.callback('void(void*, const InsertOneResult*, const Error*)')
+
+@ffi.callback("void(void*, const InsertOneResult*, const Error*)")
 def _insert_one_cb(userdata, result_ptr, error_ptr):
     bridge = ffi.from_handle(userdata)
     bridge.on_complete(result_ptr, error_ptr)
 
 
-@ffi.callback('void(void*, const InsertManyResult*, const Error*)')
+@ffi.callback("void(void*, const InsertManyResult*, const Error*)")
 def _insert_many_cb(userdata, result_ptr, error_ptr):
     bridge = ffi.from_handle(userdata)
     bridge.on_complete(result_ptr, error_ptr)
 
 
-@ffi.callback('void(void*, const CursorResult*, const Error*)')
+@ffi.callback("void(void*, const CursorResult*, const Error*)")
 def _find_cb(userdata, result_ptr, error_ptr):
     bridge = ffi.from_handle(userdata)
     bridge.on_complete(result_ptr, error_ptr)
 
 
-@ffi.callback('void(void*, const OwnedBson*, const Error*)')
+@ffi.callback("void(void*, const OwnedBson*, const Error*)")
 def _command_cb(userdata, result_ptr, error_ptr):
     bridge = ffi.from_handle(userdata)
     bridge.on_complete(result_ptr, error_ptr)
 
 
-@ffi.callback('void(void*, const Error*)')
+@ffi.callback("void(void*, const Error*)")
 def _void_cb(userdata, error_ptr):
     bridge = ffi.from_handle(userdata)
     bridge.on_complete(None, error_ptr)
 
 
-@ffi.callback('void(void*, const UpdateResult*, const Error*)')
+@ffi.callback("void(void*, const UpdateResult*, const Error*)")
 def _update_cb(userdata, result_ptr, error_ptr):
     bridge = ffi.from_handle(userdata)
     bridge.on_complete(result_ptr, error_ptr)
 
 
-@ffi.callback('void(void*, const DeleteResult*, const Error*)')
+@ffi.callback("void(void*, const DeleteResult*, const Error*)")
 def _delete_cb(userdata, result_ptr, error_ptr):
     bridge = ffi.from_handle(userdata)
     bridge.on_complete(result_ptr, error_ptr)
 
 
-@ffi.callback('void(void*, uint64_t, const Error*)')
+@ffi.callback("void(void*, uint64_t, const Error*)")
 def _count_cb(userdata, count, error_ptr):
     bridge = ffi.from_handle(userdata)
     bridge.on_complete(count, error_ptr)
 
 
-@ffi.callback('void(void*, const DistinctResult*, const Error*)')
+@ffi.callback("void(void*, const DistinctResult*, const Error*)")
 def _distinct_cb(userdata, result_ptr, error_ptr):
     bridge = ffi.from_handle(userdata)
     bridge.on_complete(result_ptr, error_ptr)
@@ -169,6 +170,7 @@ def _distinct_cb(userdata, result_ptr, error_ptr):
 # =============================================================================
 # Result Converters
 # =============================================================================
+
 
 def _convert_insert_one(result_ptr, codec_options: CodecOptions):
     """Convert FFI InsertOneResult to inserted_id."""
@@ -274,6 +276,7 @@ def _convert_distinct(result_ptr, codec_options: CodecOptions) -> list:
 # NativeSyncMongoClient
 # =============================================================================
 
+
 class NativeSyncMongoClient:
     """Native synchronous MongoDB client using FFI bindings.
 
@@ -315,17 +318,17 @@ class NativeSyncMongoClient:
         """Close the client and release resources."""
         self._native.close()
 
-    def __enter__(self) -> "NativeSyncMongoClient":
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb) -> None:
         self.close()
 
-    def __getitem__(self, name: str) -> "NativeSyncDatabase":
+    def __getitem__(self, name: str) -> NativeSyncDatabase:
         """Get a database by name. ``client["db"]`` is equivalent to ``client.get_database("db")``."""
         return self.get_database(name)
 
-    def __getattr__(self, name: str) -> "NativeSyncDatabase":
+    def __getattr__(self, name: str) -> NativeSyncDatabase:
         """Attribute-style database access (``client.db_name``)."""
         if name.startswith("_"):
             raise AttributeError(name)
@@ -350,7 +353,7 @@ class NativeSyncMongoClient:
         """Build the server's buildInfo response (mirrors MongoClient.server_info)."""
         return self["admin"].command({"buildInfo": 1})
 
-    def drop_database(self, name_or_db, session: Optional["NativeSyncSession"] = None) -> None:
+    def drop_database(self, name_or_db, session: NativeSyncSession | None = None) -> None:
         """Drop a database by name (or from a database object)."""
         db_name = name_or_db.name if hasattr(name_or_db, "name") else name_or_db
         session_handle = session._handle if session else None
@@ -373,7 +376,9 @@ class NativeSyncMongoClient:
             _apply_bulk_op(coll, op, counts, **kwargs)
         return BulkWriteResult(counts, acknowledged=True)
 
-    def get_database(self, name: str, codec_options: Optional[CodecOptions] = None) -> "NativeSyncDatabase":
+    def get_database(
+        self, name: str, codec_options: CodecOptions | None = None
+    ) -> NativeSyncDatabase:
         """Get a database by name.
 
         Args:
@@ -386,8 +391,8 @@ class NativeSyncMongoClient:
         self,
         causal_consistency: bool = True,
         snapshot: bool = False,
-        default_transaction_options: Optional[Dict[str, Any]] = None,
-    ) -> "NativeSyncSession":
+        default_transaction_options: Dict[str, Any] | None = None,
+    ) -> NativeSyncSession:
         """Start a new client session.
 
         Args:
@@ -410,6 +415,7 @@ class NativeSyncMongoClient:
 # NativeSyncDatabase
 # =============================================================================
 
+
 class NativeSyncDatabase:
     """Native synchronous database handle."""
 
@@ -428,23 +434,25 @@ class NativeSyncDatabase:
         """The client that owns this database."""
         return self._client
 
-    def __getitem__(self, name: str) -> "NativeSyncCollection":
+    def __getitem__(self, name: str) -> NativeSyncCollection:
         """Get a collection by name."""
         return self.get_collection(name)
 
-    def __getattr__(self, name: str) -> "NativeSyncCollection":
+    def __getattr__(self, name: str) -> NativeSyncCollection:
         """Attribute-style collection access (``db.collection_name``)."""
         if name.startswith("_"):
             raise AttributeError(name)
         return self.get_collection(name)
 
-    def get_collection(self, name: str, codec_options: Optional[CodecOptions] = None) -> "NativeSyncCollection":
+    def get_collection(
+        self, name: str, codec_options: CodecOptions | None = None
+    ) -> NativeSyncCollection:
         """Get a collection by name."""
         return NativeSyncCollection(self, name, codec_options or self._codec_options)
 
     def command(
         self,
-        command: Union[str, Mapping[str, Any]],
+        command: str | Mapping[str, Any],
         value: Any = None,
         **kwargs: Any,
     ) -> Dict[str, Any]:
@@ -477,12 +485,12 @@ class NativeSyncDatabase:
         self._client._native.drop_database(self._name, _void_cb, bridge.handle)
         bridge.wait()
 
-    def create_collection(self, name: str, **kwargs) -> "NativeSyncCollection":
+    def create_collection(self, name: str, **kwargs) -> NativeSyncCollection:
         """Explicitly create a collection; returns the collection handle."""
         self.command({"create": name})
         return self.get_collection(name)
 
-    def drop_collection(self, name_or_coll, session: Optional["NativeSyncSession"] = None) -> None:
+    def drop_collection(self, name_or_coll, session: NativeSyncSession | None = None) -> None:
         """Drop a collection by name (or from a collection object)."""
         coll_name = name_or_coll.name if hasattr(name_or_coll, "name") else name_or_coll
         self.get_collection(coll_name).drop(session=session)
@@ -491,6 +499,7 @@ class NativeSyncDatabase:
 # =============================================================================
 # NativeSyncCollection
 # =============================================================================
+
 
 class NativeSyncCollection:
     """Native synchronous collection handle."""
@@ -523,7 +532,7 @@ class NativeSyncCollection:
         self,
         document: Mapping[str, Any],
         bypass_document_validation: bool = False,
-        session: Optional["NativeSyncSession"] = None,
+        session: NativeSyncSession | None = None,
         **kwargs: Any,
     ) -> InsertOneResult:
         """Insert a single document.
@@ -562,7 +571,7 @@ class NativeSyncCollection:
         documents: Sequence[Mapping[str, Any]],
         ordered: bool = True,
         bypass_document_validation: bool = False,
-        session: Optional["NativeSyncSession"] = None,
+        session: NativeSyncSession | None = None,
         **kwargs: Any,
     ) -> InsertManyResult:
         """Insert multiple documents.
@@ -614,10 +623,10 @@ class NativeSyncCollection:
 
     def find_one(
         self,
-        filter: Optional[Mapping[str, Any]] = None,
-        session: Optional["NativeSyncSession"] = None,
+        filter: Mapping[str, Any] | None = None,
+        session: NativeSyncSession | None = None,
         **kwargs: Any,
-    ) -> Optional[Dict[str, Any]]:
+    ) -> Dict[str, Any] | None:
         """Find a single document.
 
         Args:
@@ -634,15 +643,15 @@ class NativeSyncCollection:
 
     def find(
         self,
-        filter: Optional[Mapping[str, Any]] = None,
-        projection: Optional[Mapping[str, Any]] = None,
+        filter: Mapping[str, Any] | None = None,
+        projection: Mapping[str, Any] | None = None,
         skip: int = 0,
         limit: int = 0,
-        sort: Optional[List] = None,
+        sort: List | None = None,
         batch_size: int = -1,
-        session: Optional["NativeSyncSession"] = None,
+        session: NativeSyncSession | None = None,
         **kwargs: Any,
-    ) -> "NativeSyncCursor":
+    ) -> NativeSyncCursor:
         """Find documents matching a filter.
 
         Args:
@@ -700,7 +709,7 @@ class NativeSyncCollection:
     # Drop
     # -------------------------------------------------------------------------
 
-    def drop(self, session: Optional["NativeSyncSession"] = None) -> None:
+    def drop(self, session: NativeSyncSession | None = None) -> None:
         """Drop this collection.
 
         Args:
@@ -713,7 +722,7 @@ class NativeSyncCollection:
         )
         bridge.wait()
 
-    def create_index(self, keys, session: Optional["NativeSyncSession"] = None, **kwargs: Any) -> str:
+    def create_index(self, keys, session: NativeSyncSession | None = None, **kwargs: Any) -> str:
         """Create a single index; returns the index name.
 
         `keys` is a field name (ascending) or a list of (field, direction)
@@ -743,31 +752,41 @@ class NativeSyncCollection:
 
     def update_one(
         self,
-        filter: Optional[Mapping[str, Any]] = None,
-        update: Optional[Union[Mapping[str, Any], List]] = None,
+        filter: Mapping[str, Any] | None = None,
+        update: Mapping[str, Any] | List | None = None,
         upsert: bool = False,
         bypass_document_validation: bool = False,
-        session: Optional["NativeSyncSession"] = None,
+        session: NativeSyncSession | None = None,
         **kwargs: Any,
     ):
         """Update a single document matching the filter."""
-        return self._update(filter, update, many=False, upsert=upsert,
-                            bypass_document_validation=bypass_document_validation,
-                            session=session)
+        return self._update(
+            filter,
+            update,
+            many=False,
+            upsert=upsert,
+            bypass_document_validation=bypass_document_validation,
+            session=session,
+        )
 
     def update_many(
         self,
-        filter: Optional[Mapping[str, Any]] = None,
-        update: Optional[Union[Mapping[str, Any], List]] = None,
+        filter: Mapping[str, Any] | None = None,
+        update: Mapping[str, Any] | List | None = None,
         upsert: bool = False,
         bypass_document_validation: bool = False,
-        session: Optional["NativeSyncSession"] = None,
+        session: NativeSyncSession | None = None,
         **kwargs: Any,
     ):
         """Update all documents matching the filter."""
-        return self._update(filter, update, many=True, upsert=upsert,
-                            bypass_document_validation=bypass_document_validation,
-                            session=session)
+        return self._update(
+            filter,
+            update,
+            many=True,
+            upsert=upsert,
+            bypass_document_validation=bypass_document_validation,
+            session=session,
+        )
 
     def _update(
         self,
@@ -804,16 +823,15 @@ class NativeSyncCollection:
             session=session_handle,
             keepalive=keepalive,
         )
-        result = bridge.wait()
-        return result
+        return bridge.wait()
 
     def replace_one(
         self,
-        filter: Optional[Mapping[str, Any]] = None,
-        replacement: Optional[Mapping[str, Any]] = None,
+        filter: Mapping[str, Any] | None = None,
+        replacement: Mapping[str, Any] | None = None,
         upsert: bool = False,
         bypass_document_validation: bool = False,
-        session: Optional["NativeSyncSession"] = None,
+        session: NativeSyncSession | None = None,
         **kwargs: Any,
     ):
         """Replace a single document matching the filter."""
@@ -837,8 +855,8 @@ class NativeSyncCollection:
 
     def delete_one(
         self,
-        filter: Optional[Mapping[str, Any]] = None,
-        session: Optional["NativeSyncSession"] = None,
+        filter: Mapping[str, Any] | None = None,
+        session: NativeSyncSession | None = None,
         **kwargs: Any,
     ):
         """Delete a single document matching the filter."""
@@ -846,8 +864,8 @@ class NativeSyncCollection:
 
     def delete_many(
         self,
-        filter: Optional[Mapping[str, Any]] = None,
-        session: Optional["NativeSyncSession"] = None,
+        filter: Mapping[str, Any] | None = None,
+        session: NativeSyncSession | None = None,
         **kwargs: Any,
     ):
         """Delete all documents matching the filter."""
@@ -872,9 +890,9 @@ class NativeSyncCollection:
     def aggregate(
         self,
         pipeline: List,
-        session: Optional["NativeSyncSession"] = None,
+        session: NativeSyncSession | None = None,
         **kwargs: Any,
-    ) -> "NativeSyncCursor":
+    ) -> NativeSyncCursor:
         """Run an aggregation pipeline against this collection."""
         pipeline_bytes = [
             bson.encode(stage, codec_options=self._codec_options) for stage in pipeline
@@ -904,14 +922,12 @@ class NativeSyncCollection:
 
     def count_documents(
         self,
-        filter: Optional[Mapping[str, Any]] = None,
-        session: Optional["NativeSyncSession"] = None,
+        filter: Mapping[str, Any] | None = None,
+        session: NativeSyncSession | None = None,
         **kwargs: Any,
     ) -> int:
         """Count documents matching the filter."""
-        filter_bytes = (
-            bson.encode(filter, codec_options=self._codec_options) if filter else None
-        )
+        filter_bytes = bson.encode(filter, codec_options=self._codec_options) if filter else None
         session_handle = session._handle if session else None
 
         bridge = SyncCallbackBridge(_convert_count)
@@ -928,14 +944,12 @@ class NativeSyncCollection:
     def distinct(
         self,
         key: str,
-        filter: Optional[Mapping[str, Any]] = None,
-        session: Optional["NativeSyncSession"] = None,
+        filter: Mapping[str, Any] | None = None,
+        session: NativeSyncSession | None = None,
         **kwargs: Any,
     ) -> list:
         """Find the distinct values of a field."""
-        filter_bytes = (
-            bson.encode(filter, codec_options=self._codec_options) if filter else None
-        )
+        filter_bytes = bson.encode(filter, codec_options=self._codec_options) if filter else None
         session_handle = session._handle if session else None
 
         bridge = SyncCallbackBridge(lambda r: _convert_distinct(r, self._codec_options))
@@ -955,7 +969,7 @@ class NativeSyncCollection:
         operations: Sequence,
         ordered: bool = True,
         bypass_document_validation: bool = False,
-        session: Optional["NativeSyncSession"] = None,
+        session: NativeSyncSession | None = None,
         **kwargs: Any,
     ):
         """Bulk write by fanning out to the per-operation FFI entry points.
@@ -965,7 +979,13 @@ class NativeSyncCollection:
         """
         counts = {"nInserted": 0, "nMatched": 0, "nModified": 0, "nRemoved": 0, "nUpserted": 0}
         for op in operations:
-            _apply_bulk_op(self, op, counts, bypass_document_validation=bypass_document_validation, session=session)
+            _apply_bulk_op(
+                self,
+                op,
+                counts,
+                bypass_document_validation=bypass_document_validation,
+                session=session,
+            )
         from pymongo.results import BulkWriteResult
 
         return BulkWriteResult(counts, acknowledged=True)
@@ -975,10 +995,13 @@ class NativeSyncCollection:
 # Bulk write fan-out (shared by collection and client bulk_write)
 # =============================================================================
 
+
 def _apply_bulk_op(coll, op, counts, bypass_document_validation=False, session=None):
     """Apply one bulk operation model against a native collection, updating counts."""
     if isinstance(op, InsertOne):
-        coll.insert_one(op._doc, bypass_document_validation=bypass_document_validation, session=session)
+        coll.insert_one(
+            op._doc, bypass_document_validation=bypass_document_validation, session=session
+        )
         counts["nInserted"] += 1
     elif isinstance(op, UpdateOne):
         result = coll._update(
@@ -1009,14 +1032,17 @@ def _apply_bulk_op(coll, op, counts, bypass_document_validation=False, session=N
         result = coll._delete(op._filter, many=False, session=session)
         counts["nRemoved"] += result.deleted_count
     else:
-        raise UnsupportedOperationError(f"{type(op).__name__} is not supported by native bulk_write")
+        raise UnsupportedOperationError(
+            f"{type(op).__name__} is not supported by native bulk_write"
+        )
 
 
 # =============================================================================
 # NativeSyncCursor
 # =============================================================================
 
-@ffi.callback('void(void*, bool, BsonArray, const Error*)')
+
+@ffi.callback("void(void*, bool, BsonArray, const Error*)")
 def _get_more_cb(userdata, exhausted, data, error_ptr):
     bridge = ffi.from_handle(userdata)
     bridge.on_complete((exhausted, data), error_ptr)
@@ -1043,7 +1069,7 @@ class NativeSyncCursor:
         self._session = session_handle
         self._closed = False
 
-    def __iter__(self) -> "NativeSyncCursor":
+    def __iter__(self) -> NativeSyncCursor:
         return self
 
     def __next__(self) -> Dict[str, Any]:
@@ -1084,7 +1110,9 @@ class NativeSyncCursor:
             return exhausted, docs
 
         bridge = SyncCallbackBridge(convert)
-        self._native.cursor_get_more(self._cursor, _get_more_cb, bridge.handle, session=self._session)
+        self._native.cursor_get_more(
+            self._cursor, _get_more_cb, bridge.handle, session=self._session
+        )
         self._exhausted, new_docs = bridge.wait()
         # Replace buffer with new batch
         self._buffer = new_docs
@@ -1096,7 +1124,7 @@ class NativeSyncCursor:
             self._native.cursor_close(self._cursor)
             self._closed = True
 
-    def __enter__(self) -> "NativeSyncCursor":
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb) -> None:
@@ -1111,7 +1139,8 @@ class NativeSyncCursor:
 # NativeSyncSession
 # =============================================================================
 
-@ffi.callback('void(void*, const Error*)')
+
+@ffi.callback("void(void*, const Error*)")
 def _txn_cb(userdata, error_ptr):
     bridge = ffi.from_handle(userdata)
     bridge.on_complete(None, error_ptr)
@@ -1125,7 +1154,7 @@ class NativeSyncSession:
         self._handle = handle
         self._ended = False
 
-    def __enter__(self) -> "NativeSyncSession":
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb) -> None:
@@ -1142,7 +1171,7 @@ class NativeSyncSession:
             self._client._native.session_end(self._handle)
             self._ended = True
 
-    def start_transaction(self, options: Optional[Dict[str, Any]] = None) -> None:
+    def start_transaction(self, options: Dict[str, Any] | None = None) -> None:
         """Start a new transaction.
 
         Args:

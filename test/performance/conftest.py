@@ -1,15 +1,16 @@
 from __future__ import annotations
 
+import pytest
+
 # Selects the BSON codec implementation (BSON_IMPL=c|rust) before the perf
 # test modules run (side effect; see bson_impl_select.py).
-from test.performance import bson_impl_select  # noqa: F401
-
 # Selects the native Rust-FFI driver stack when PYMONGO_NATIVE=1, before the
 # perf modules import pymongo; must follow the codec selection (side effect;
 # see native_select.py).
-from test.performance import native_select  # noqa: F401
-
-import pytest
+from test.performance import (
+    bson_impl_select,
+    native_select,
+)
 
 # The native arm cannot run these benchmarks: GridFSBucket requires a real
 # pymongo Database, and the mp.Pool-based parallel benchmarks fork a process

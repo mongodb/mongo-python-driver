@@ -19,7 +19,6 @@ from __future__ import annotations
 import os
 import sys
 from pathlib import Path
-from typing import Optional
 
 # Library names per platform
 _LIB_NAMES = {
@@ -42,12 +41,24 @@ _SEARCH_PATHS = [
     # Homebrew on macOS
     lambda: f"/opt/homebrew/lib/{_get_lib_name()}",
     # Development: sibling mongo-rust-driver repo (release then debug)
-    lambda: str(Path(__file__).resolve().parent.parent.parent.parent / "mongo-rust-driver" / "target" / "release" / _get_lib_name()),
-    lambda: str(Path(__file__).resolve().parent.parent.parent.parent / "mongo-rust-driver" / "target" / "debug" / _get_lib_name()),
+    lambda: str(
+        Path(__file__).resolve().parent.parent.parent.parent
+        / "mongo-rust-driver"
+        / "target"
+        / "release"
+        / _get_lib_name()
+    ),
+    lambda: str(
+        Path(__file__).resolve().parent.parent.parent.parent
+        / "mongo-rust-driver"
+        / "target"
+        / "debug"
+        / _get_lib_name()
+    ),
 ]
 
-_lib_path: Optional[str] = None
-_lib_available: Optional[bool] = None
+_lib_path: str | None = None
+_lib_available: bool | None = None
 
 
 def _get_lib_name() -> str:
@@ -58,13 +69,13 @@ def _get_lib_name() -> str:
     return _LIB_NAMES.get(platform, "libmongocore.so")
 
 
-def get_library_path() -> Optional[str]:
+def get_library_path() -> str | None:
     """Find and return the path to the native library, or None if not found."""
     global _lib_path
-    
+
     if _lib_path is not None:
         return _lib_path
-    
+
     for path_fn in _SEARCH_PATHS:
         try:
             path = path_fn()
@@ -73,17 +84,16 @@ def get_library_path() -> Optional[str]:
                 return _lib_path
         except Exception:
             continue
-    
+
     return None
 
 
 def is_available() -> bool:
     """Check if the native library is available."""
     global _lib_available
-    
+
     if _lib_available is not None:
         return _lib_available
-    
+
     _lib_available = get_library_path() is not None
     return _lib_available
-

@@ -39,17 +39,17 @@ ffi.cdef("""
         const uint8_t *data;
         size_t len;
     } Bson;
-    
+
     typedef struct Bson OwnedBson;
-    
+
     typedef struct BsonValue {
         const uint8_t *data;
         size_t len;
         uint8_t bson_type;
     } BsonValue;
-    
+
     typedef struct BsonValue OwnedBsonValue;
-    
+
     typedef struct BsonArray {
         const uint8_t *const *data;
         size_t len;
@@ -57,7 +57,7 @@ ffi.cdef("""
 
     /* Error types */
     typedef uint8_t ErrorType;
-    
+
     typedef struct ServerError {
         int32_t code;
         const char *code_name;
@@ -66,7 +66,7 @@ ffi.cdef("""
         size_t labels_len;
         OwnedBson server_response;
     } ServerError;
-    
+
     typedef struct WriteError {
         uint32_t index;
         int32_t code;
@@ -74,7 +74,7 @@ ffi.cdef("""
         const char *message;
         OwnedBson details;
     } WriteError;
-    
+
     typedef struct WriteConcernError {
         int32_t code;
         const char *code_name;
@@ -83,21 +83,21 @@ ffi.cdef("""
         const char *const *labels;
         size_t labels_len;
     } WriteConcernError;
-    
+
     typedef struct InsertManyError {
         const WriteError *write_errors;
         size_t write_errors_len;
         const WriteConcernError *write_concern_error;
         OwnedBson inserted_ids;
     } InsertManyError;
-    
+
     typedef struct BulkWriteError {
         const WriteError *write_errors;
         size_t write_errors_len;
         const WriteConcernError *write_concern_error;
         const void *partial_result;
     } BulkWriteError;
-    
+
     typedef struct IoError { const char *message; } IoError;
     typedef struct ServerSelectionError { const char *message; int64_t timeout_ms; } ServerSelectionError;
     typedef struct TimeoutError { const char *message; int64_t timeout_ms; } TimeoutError;
@@ -108,7 +108,7 @@ ffi.cdef("""
     typedef struct InvalidResponseError { const char *message; } InvalidResponseError;
     typedef struct ChangeStreamError { const char *message; bool resumable; } ChangeStreamError;
     typedef struct ShutdownError { } ShutdownError;
-    
+
     typedef union ErrorUnion {
         const ServerError *server;
         const InsertManyError *insert_many;
@@ -124,7 +124,7 @@ ffi.cdef("""
         const ChangeStreamError *change_stream;
         const ShutdownError *shutdown;
     } ErrorUnion;
-    
+
     typedef struct Error {
         uint8_t error_type;
         ErrorUnion error;
@@ -722,9 +722,12 @@ def get_lib():
     global _lib
     if _lib is None:
         from pymongo.native_bindings._loader import get_library_path
+
         path = get_library_path()
         if path is None:
-            raise RuntimeError("Native library not found. Set LIBMONGODB_PATH environment variable.")
+            raise RuntimeError(
+                "Native library not found. Set LIBMONGODB_PATH environment variable."
+            )
         _lib = ffi.dlopen(path)
     return _lib
 
@@ -736,4 +739,3 @@ _uintptr_t = ffi.typeof("uintptr_t")
 def cast_to_int(ptr):
     """Cast a cffi pointer to an integer efficiently."""
     return int(ffi.cast(_uintptr_t, ptr))
-
