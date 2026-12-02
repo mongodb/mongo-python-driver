@@ -309,6 +309,15 @@ buildvariants:
     expansions:
       SUITE: async
 
+  # Native stack profile tests
+  - name: native-rust-stack-profile
+    patch_only: true
+    tasks:
+      - name: native-stack-profile
+    display_name: Native Rust Stack Profile
+    run_on:
+      - rhel90-dbx-perf-large
+
   # Native stack tests
   - name: native-rust-stack
     patch_only: true

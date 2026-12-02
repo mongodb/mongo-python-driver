@@ -1047,14 +1047,14 @@ def _bulk_write(coll_for_op, operations, counts, bypass_document_validation=Fals
     The FFI has no bulk_write entry point, but per-operation round trips
     would misrepresent the stack (ten thousand sequential inserts versus
     one batched command). Consecutive InsertOne models resolved to the
-    same collection therefore go through insert_many — the same batched
+    same namespace therefore go through insert_many — the same batched
     path as TestSmallDocBulkInsert's healthy number.
     """
     pending: list = []
-    pending_coll = None
+    pending_ns = None
 
     def flush() -> None:
-        nonlocal pending, pending_coll
+        nonlocal pending, pending_ns, pending_coll
         if pending:
             pending_coll.insert_many(
                 [op._doc for op in pending],
@@ -1063,14 +1063,20 @@ def _bulk_write(coll_for_op, operations, counts, bypass_document_validation=Fals
             )
             counts["nInserted"] += len(pending)
             pending = []
+            pending_ns = None
             pending_coll = None
 
     for op in operations:
         if isinstance(op, InsertOne):
             coll = coll_for_op(op)
-            if pending and (coll is not pending_coll):
+            # Batch on the RESOLVED namespace, not collection object
+            # identity: the client-level fan-out resolves a fresh
+            # collection object per operation.
+            ns = op._namespace or coll.full_name
+            if pending and ns != pending_ns:
                 flush()
             pending.append(op)
+            pending_ns = ns
             pending_coll = coll
         else:
             flush()

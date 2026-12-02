@@ -70,3 +70,6 @@ rust/**/target/
 /bson_comparison.md
 /perf_deepdec_c.txt
 /perf_deepdec_rust.txt
+
+# py-spy profile outputs (native_stack_profile.sh, uploaded from Evergreen)
+/profiles/

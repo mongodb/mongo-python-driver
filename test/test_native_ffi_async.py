@@ -25,11 +25,6 @@ import unittest
 
 from bson import ObjectId
 from pymongo.errors import BulkWriteError
-from pymongo.native_bindings import (
-    NativeAsyncMongoClient,
-    UnsupportedOperationError,
-    is_available,
-)
 from pymongo.operations import (
     DeleteOne,
     InsertOne,
@@ -37,10 +32,35 @@ from pymongo.operations import (
     UpdateOne,
 )
 
+try:
+    from pymongo.native_bindings import (
+        NativeAsyncMongoClient,
+        UnsupportedOperationError,
+        is_available,
+    )
+    from pymongo.native_bindings.async_client import _bulk_write as _async_bulk_write
+
+    _NATIVE_IMPORTS = True
+except ImportError:
+    # cffi is not installed: the native_bindings package cannot load.
+    # The whole file must still IMPORT so the default suite (no cffi,
+    # no libmongodb) collects it and skips.
+    _NATIVE_IMPORTS = False
+
 HOST, PORT = "localhost", 27017
 
 
-@unittest.skipIf(not is_available(), "libmongodb not available")
+def _stack_available() -> bool:
+    if not _NATIVE_IMPORTS:
+        return False
+    return is_available()
+
+
+def _new_counts():
+    return dict.fromkeys(("nInserted", "nMatched", "nModified", "nRemoved", "nUpserted"), 0)
+
+
+@unittest.skipIf(not _stack_available(), "libmongodb not available")
 class TestNativeFFIAsyncLifecycle(unittest.IsolatedAsyncioTestCase):
     async def test_connect_command_close(self):
         client = NativeAsyncMongoClient(HOST, PORT)
@@ -66,7 +86,7 @@ class TestNativeFFIAsyncLifecycle(unittest.IsolatedAsyncioTestCase):
             await other.close()
 
 
-@unittest.skipIf(not is_available(), "libmongodb not available")
+@unittest.skipIf(not _stack_available(), "libmongodb not available")
 class TestNativeFFIAsyncCRUD(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.client = NativeAsyncMongoClient(HOST, PORT)
@@ -193,7 +213,7 @@ class TestNativeFFIAsyncCRUD(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([d["x"] for d in docs], [8, 9])
 
 
-@unittest.skipIf(not is_available(), "libmongodb not available")
+@unittest.skipIf(not _stack_available(), "libmongodb not available")
 class TestNativeFFIAsyncCursors(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.client = NativeAsyncMongoClient(HOST, PORT)
@@ -229,7 +249,7 @@ class TestNativeFFIAsyncCursors(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(await self.coll.find().to_list()), 5)
 
 
-@unittest.skipIf(not is_available(), "libmongodb not available")
+@unittest.skipIf(not _stack_available(), "libmongodb not available")
 class TestNativeFFIAsyncSessions(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.client = NativeAsyncMongoClient(HOST, PORT)
@@ -272,6 +292,102 @@ class TestNativeFFIAsyncSessions(unittest.IsolatedAsyncioTestCase):
         docs = await self.coll.find().to_list()
         self.assertEqual(len(docs), 1)
         self.assertEqual(docs[0]["name"], "Initial")
+
+
+class _BulkResult:
+    """Stand-in for the result objects _apply_bulk_op reads counts from."""
+
+    def __init__(self, matched_count, modified_count, upserted_id):
+        self.matched_count = matched_count
+        self.modified_count = modified_count
+        self.upserted_id = upserted_id
+
+
+class _BulkStubAsyncCollection:
+    """Records bulk calls instead of talking to a server.
+
+    Full-name attribute shape matches NativeAsyncCollection (the batching
+    fan-out reads ``coll.full_name`` for collection-level operations).
+    """
+
+    def __init__(self, calls, ns):
+        self._calls = calls
+        self.full_name = ns
+
+    async def insert_many(self, docs, **kwargs):
+        self._calls.append(("insert_many", self.full_name, len(docs)))
+
+    async def replace_one(self, *args, **kwargs):
+        self._calls.append(("replace_one", self.full_name))
+        return _BulkResult(1, 1, None)
+
+
+@unittest.skipIf(not _NATIVE_IMPORTS, "pymongo.native_bindings unavailable (cffi not installed)")
+class TestBulkWriteBatchingAsync(unittest.IsolatedAsyncioTestCase):
+    """Unit tests for async _bulk_write's insert batching — no server needed.
+
+    Mirrors TestBulkWriteBatching in test_native_ffi_sync.py.
+    """
+
+    async def test_same_namespace_batches_into_one_insert_many(self):
+        calls = []
+
+        def coll_for_op(op):
+            # Client-level shape: a new object per operation.
+            return _BulkStubAsyncCollection(calls, op._namespace)
+
+        ops = [InsertOne(namespace="perftest.corpus", document={"i": i}) for i in range(50)]
+        counts = _new_counts()
+        await _async_bulk_write(coll_for_op, ops, counts)
+        self.assertEqual(calls, [("insert_many", "perftest.corpus", 50)])
+        self.assertEqual(counts["nInserted"], 50)
+        self.assertEqual(counts["nMatched"], 0)
+
+    async def test_collection_level_batches_into_one_insert_many(self):
+        calls = []
+        stub = _BulkStubAsyncCollection(calls, "perftest.corpus")
+        ops = [InsertOne(document={"i": i}) for i in range(50)]
+        counts = _new_counts()
+        await _async_bulk_write(lambda op: stub, ops, counts)
+        self.assertEqual(calls, [("insert_many", "perftest.corpus", 50)])
+        self.assertEqual(counts["nInserted"], 50)
+
+    async def test_distinct_namespaces_never_merge(self):
+        calls = []
+
+        def coll_for_op(op):
+            return _BulkStubAsyncCollection(calls, op._namespace)
+
+        ops = [InsertOne(namespace=f"perftest.coll{i % 2}", document={"i": i}) for i in range(10)]
+        counts = _new_counts()
+        await _async_bulk_write(coll_for_op, ops, counts)
+        inserts = [call for call in calls if call[0] == "insert_many"]
+        self.assertEqual(len(inserts), 10)
+        self.assertTrue(all(size == 1 for _, _, size in inserts))
+
+    async def test_non_insert_op_flushes_pending_inserts(self):
+        calls = []
+
+        def coll_for_op(op):
+            return _BulkStubAsyncCollection(calls, op._namespace or "perftest.corpus")
+
+        ops = [
+            InsertOne(document={"i": 0}),
+            ReplaceOne(filter={}, replacement={"r": 1}, upsert=True),
+            InsertOne(document={"i": 2}),
+        ]
+        counts = _new_counts()
+        await _async_bulk_write(coll_for_op, ops, counts)
+        self.assertEqual(
+            calls,
+            [
+                ("insert_many", "perftest.corpus", 1),
+                ("replace_one", "perftest.corpus"),
+                ("insert_many", "perftest.corpus", 1),
+            ],
+        )
+        self.assertEqual(counts["nInserted"], 2)
+        self.assertEqual(counts["nMatched"], 1)
 
 
 if __name__ == "__main__":

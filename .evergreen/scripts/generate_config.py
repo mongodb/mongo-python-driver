@@ -508,6 +508,20 @@ def create_native_stack_variants():
     return [create_variant(["native-stack-test"], "Native Rust Stack", host=host, patch_only=True)]
 
 
+def create_native_stack_profile_variants():
+    # Patch-only variant on the perf host: py-spy profiles of the
+    # PYTHON-6301 native stack's hot sync benchmarks in both arms, for
+    # attributing small per-operation deltas (the FindOneByID question) to
+    # the bridge handoff vs the Rust core. Same build path as the smoke
+    # task; profiles upload as a tarball.
+    host = HOSTS["perf"]
+    return [
+        create_variant(
+            ["native-stack-profile"], "Native Rust Stack Profile", host=host, patch_only=True
+        )
+    ]
+
+
 def create_native_stack_perf_variants():
     # Patch-only variants on the perf host: the full-length
     # (NUM_ITERATIONS=100) benchmark runs for the PYTHON-6301 native Rust
@@ -1081,9 +1095,13 @@ def create_native_stack_perf_tasks():
     hosts from the perf pool: each task runs its suite's four passes
     (base/native/native/base) at NUM_ITERATIONS=100 on one host — the
     swapped-order pairing must stay sequential on a single host, so the
-    suites are the parallel unit. Roughly two to three hours of wall clock
-    each — hence the explicit 4-hour exec timeout (the project default is
-    one).
+    suites are the parallel unit.
+
+    Per-suite exec budgets, scaled from the 10-iteration approximation
+    runs (16 min sync / 34 min async): sync lands around 2.5 hours at the
+    full-length defaults, async around 4.5-5.5 hours — over the shared
+    4-hour timeout, so async gets 8 hours (the runbook's stated timeout
+    in BENCHMARK_RESULTS.md) while sync keeps 4 as a fast-fail bound.
     """
     tasks = []
     for suite in ["sync", "async"]:
@@ -1124,7 +1142,9 @@ def create_native_stack_perf_tasks():
         task = EvgTask(
             name=f"native-stack-perf-{suite}",
             tags=["native-stack-perf"],
-            exec_timeout_secs=14400,
+            # async's full-length passes overshoot 4h (see the docstring's
+            # scaling note); sync stays at 4h as a fast-fail bound.
+            exec_timeout_secs=28800 if suite == "async" else 14400,
             commands=[server_func, perf_func, upload_func],
         )
         tasks.append(task)
@@ -1378,6 +1398,62 @@ def create_upload_bson_compare_artifacts_func():
         ),
     ]
     return "upload bson compare artifacts", [get_assume_role(), *puts]
+
+
+def create_native_stack_profile_tasks():
+    """py-spy profiles for the native stack's hot sync benchmarks.
+
+    Profiles TestFindOneByID, TestRunCommand, and
+    TestFindManyAndEmptyCursor in both arms (collapsed stacks +
+    speedscope), then prints a leaf-frame analysis into the task log and
+    uploads the profile tarball.
+    """
+    vars = dict(
+        VERSION="v8.0-perf",
+        SSL="nossl",
+        TOPOLOGY="replica_set",
+        UV_PYTHON=PERF_PYTHON_VERSION,
+        UV_PYTHON_PREFERENCE="only-managed",
+    )
+    server_func = FunctionCall(func="run server", vars=vars)
+    profile_func = get_subprocess_exec(
+        include_expansions_in_env=[
+            "UV_PYTHON",
+            "UV_PYTHON_PREFERENCE",
+            "FFI_REPO",
+            "FFI_BRANCH",
+            # Profiling-window knobs for a patch to override; the script
+            # defaults to its short 20-iteration window when unset.
+            "NUM_ITERATIONS",
+            "MIN_ITERATION_TIME",
+            "MAX_ITERATION_TIME",
+        ],
+        args=[".evergreen/scripts/native_stack_profile.sh"],
+    )
+    upload_func = FunctionCall(func="upload native stack profiles")
+    task = EvgTask(
+        name="native-stack-profile",
+        tags=["native-stack-profile"],
+        # Build time straddles an hour on a cold perf host (Rust
+        # toolchain + cargo caches); the profiling itself is minutes.
+        exec_timeout_secs=7200,
+        commands=[server_func, profile_func, upload_func],
+    )
+    return [task]
+
+
+def create_upload_native_stack_profiles_func():
+    """Upload the py-spy profile archive as a task file."""
+    remote_prefix = (
+        "${build_variant}/${revision}/${version_id}/${build_id}"
+        "/native-stack-profile/${task_id}-${execution}"
+    )
+    put = get_s3_put(
+        local_file="src/profiles/pyspy_profiles.tgz",
+        remote_file=f"{remote_prefix}-pyspy_profiles.tgz",
+        display_name="py-spy profiles",
+    )
+    return "upload native stack profiles", [get_assume_role(), put]
 
 
 def create_upload_native_stack_perf_artifacts_func():

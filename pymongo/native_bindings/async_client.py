@@ -106,14 +106,14 @@ async def _bulk_write(
     """Fan out bulk operations, batching consecutive inserts.
 
     The async twin of sync_client._bulk_write: consecutive InsertOne
-    models resolved to the same collection go through insert_many (one
+    models resolved to the same namespace go through insert_many (one
     batched round trip) rather than one round trip per operation.
     """
     pending: list = []
-    pending_coll = None
+    pending_ns = None
 
     async def flush() -> None:
-        nonlocal pending, pending_coll
+        nonlocal pending, pending_ns, pending_coll
         if pending:
             await pending_coll.insert_many(
                 [op._doc for op in pending],
@@ -122,14 +122,20 @@ async def _bulk_write(
             )
             counts["nInserted"] += len(pending)
             pending = []
+            pending_ns = None
             pending_coll = None
 
     for op in operations:
         if isinstance(op, InsertOne):
             coll = coll_for_op(op)
-            if pending and (coll is not pending_coll):
+            # Batch on the RESOLVED namespace, not collection object
+            # identity: the client-level fan-out resolves a fresh
+            # collection object per operation.
+            ns = op._namespace or coll.full_name
+            if pending and ns != pending_ns:
                 await flush()
             pending.append(op)
+            pending_ns = ns
             pending_coll = coll
         else:
             await flush()
