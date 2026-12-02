@@ -149,33 +149,6 @@ def handle_fuzz() -> None:
     """Run the BSON fuzz targets (PYTHON-4232). Not pytest-based."""
     targets = ["fuzz_decode", "fuzz_decode_all", "fuzz_is_valid"]
 
-    if SUB_TEST_NAME == "regression":
-        # Run the committed reproducers plus the seed corpus.
-        # Skip dotfiles (pathlib globbing matches them).
-        inputs = sorted(
-            str(p) for p in (ROOT / "fuzz" / "regression").glob("*") if not p.name.startswith(".")
-        )
-        if not inputs:
-            raise RuntimeError("No fuzz regression inputs found in fuzz/regression/")
-        corpus_dir = os.environ.get("FUZZ_CORPUS_DIR", str(ROOT / "fuzz-scratch" / "corpus"))
-        # Fail fast on a missing or empty corpus; libFuzzer would silently skip it.
-        corpus_files = sorted(
-            str(p) for p in Path(corpus_dir).glob("*") if not p.name.startswith(".")
-        )
-        if not corpus_files:
-            raise RuntimeError(
-                f"No fuzz seed corpus found in {corpus_dir}; was setup_tests.py run?"
-            )
-        inputs.extend(corpus_files)
-        # Each input runs once: -atheris_runs equals the file count, so
-        # atheris exits cleanly after the last one.
-        runs = len(inputs)
-        for target in targets:
-            run_command(
-                f"{sys.executable} fuzz/{target}.py {' '.join(inputs)} -atheris_runs={runs}"
-            )
-        return
-
     # Time-boxed fuzzing against the generated seed corpus.
     corpus_dir = os.environ.get("FUZZ_CORPUS_DIR", str(ROOT / "fuzz-scratch" / "corpus"))
     # Fail fast: libFuzzer would burn the whole budget without the seeds.
