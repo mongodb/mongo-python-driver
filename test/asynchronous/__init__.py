@@ -1302,7 +1302,7 @@ def print_running_clients():
     # Avoid false positives on the main test client.
     # XXX: Can be removed after PYTHON-1634 or PYTHON-1896.
     c = async_client_context.client
-    if c:
+    if c and hasattr(c, "_topology"):
         processed.add(c._topology._topology_id)
     # Call collect to manually cleanup any would-be gc'd clients to avoid
     # false positives.
