@@ -171,12 +171,6 @@ class NativeAsyncMongoClient:
                 "operations run sequentially and stop on the first error"
             )
 
-        if not ordered:
-            raise UnsupportedOperationError(
-                "unordered bulk_write is not supported by the native stack; "
-                "operations run sequentially and stop on the first error"
-            )
-
         from pymongo.results import BulkWriteResult
 
         counts = {"nInserted": 0, "nMatched": 0, "nModified": 0, "nRemoved": 0, "nUpserted": 0}
@@ -636,6 +630,11 @@ class NativeAsyncCollection:
         Supports InsertOne, UpdateOne, ReplaceOne, and DeleteOne models.
         Ordered semantics: the first error stops the batch.
         """
+        if not ordered:
+            raise UnsupportedOperationError(
+                "unordered bulk_write is not supported by the native stack; "
+                "operations run sequentially and stop on the first error"
+            )
         counts = {"nInserted": 0, "nMatched": 0, "nModified": 0, "nRemoved": 0, "nUpserted": 0}
         for op in operations:
             await _apply_bulk_op(

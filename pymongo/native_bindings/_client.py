@@ -165,6 +165,9 @@ class NativeClient:
     def close(self) -> None:
         """Close the client and release resources."""
         if not self._closed and self._client != ffi.NULL:
+            # Flag first: two concurrent closes must not both dispatch the
+            # destroy (PYTHON-6301).
+            self._closed = True
             # Destroy is asynchronous (the runtime shuts down before the
             # callback fires); block until it completes (PYTHON-6301).
             done = []
@@ -178,7 +181,6 @@ class NativeClient:
                 # Keep it alive: a GC'd cffi callback aborts the process
                 # when invoked (review finding 8).
                 _PENDING_CALLBACKS.append(on_destroy)
-            self._closed = True
             self._client = ffi.NULL
 
     def __del__(self):

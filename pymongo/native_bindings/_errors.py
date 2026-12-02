@@ -168,10 +168,14 @@ def convert_error(error_ptr) -> PyMongoError:
             "writeConcernErrors": [],
         }
         if write_concern_error != ffi.NULL:
-            details["writeConcernError"] = {
-                "code": write_concern_error.code,
-                "errmsg": _ffi_string(write_concern_error.message) or "",
-            }
+            # pymongo's BulkWriteError details use the plural list form
+            # (see BulkWriteError.timeout / ClientBulkWriteException).
+            details["writeConcernErrors"].append(
+                {
+                    "code": write_concern_error.code,
+                    "errmsg": _ffi_string(write_concern_error.message) or "",
+                }
+            )
         return BulkWriteError(details)
 
     else:

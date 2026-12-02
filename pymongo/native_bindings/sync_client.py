@@ -186,17 +186,6 @@ def _convert_insert_one(result_ptr, codec_options: CodecOptions):
     return bson.decode(doc, codec_options=codec_options).get("v")
 
 
-def _convert_insert_many(result_ptr, codec_options: CodecOptions) -> Dict[int, Any]:
-    """Convert FFI InsertManyResult to dict of inserted IDs."""
-    if result_ptr == ffi.NULL:
-        return {}
-    ids = {}
-    for i in range(result_ptr.inserted_ids_len):
-        item = result_ptr.inserted_ids[i]
-        ids[item.index] = _bson_value_to_python(item.id, codec_options)
-    return ids
-
-
 def _convert_find(result_ptr, codec_options: CodecOptions):
     """Convert FFI CursorResult to (cursor_handle, exhausted, docs)."""
     if result_ptr == ffi.NULL:
@@ -363,12 +352,6 @@ class NativeSyncMongoClient:
 
     def bulk_write(self, operations: Sequence, ordered: bool = True, **kwargs: Any):
         """Client-level bulk write: each operation carries its namespace."""
-        if not ordered:
-            raise UnsupportedOperationError(
-                "unordered bulk_write is not supported by the native stack; "
-                "operations run sequentially and stop on the first error"
-            )
-
         if not ordered:
             raise UnsupportedOperationError(
                 "unordered bulk_write is not supported by the native stack; "
@@ -990,6 +973,11 @@ class NativeSyncCollection:
         Supports InsertOne, UpdateOne, ReplaceOne, and DeleteOne models.
         Ordered semantics: the first error stops the batch.
         """
+        if not ordered:
+            raise UnsupportedOperationError(
+                "unordered bulk_write is not supported by the native stack; "
+                "operations run sequentially and stop on the first error"
+            )
         counts = {"nInserted": 0, "nMatched": 0, "nModified": 0, "nRemoved": 0, "nUpserted": 0}
         for op in operations:
             _apply_bulk_op(
