@@ -15,7 +15,10 @@ if TYPE_CHECKING:
 
 
 def load_pure_python_bson():
-    """Re-import bson with the C extension blocked, then restore sys.modules."""
+    """Re-import bson with the C extension blocked, then restore sys.modules.
+
+    Raises RuntimeError if the pure-Python implementation cannot be loaded.
+    """
     saved = {
         k: sys.modules.pop(k) for k in list(sys.modules) if k == "bson" or k.startswith("bson.")
     }

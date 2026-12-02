@@ -75,7 +75,8 @@ SO=$(ls "$SITE_PACKAGES"/bson/_cbson*.so)
 
 ATHERIS_DIR=$(.venv/bin/python -c 'import atheris; print(atheris.path())')
 if [ ! -f "$ATHERIS_DIR/asan_with_fuzzer.so" ]; then
-    echo "ERROR: $ATHERIS_DIR/asan_with_fuzzer.so is missing. atheris could not provide the runtime." >&2
+    echo "ERROR: $ATHERIS_DIR/asan_with_fuzzer.so is missing. atheris could" >&2
+    echo "not provide the runtime." >&2
     exit 1
 fi
 
@@ -87,7 +88,8 @@ if ! FUZZ_NATIVE=1 LD_PRELOAD="$ATHERIS_DIR/asan_with_fuzzer.so" \
     exit 1
 fi
 
-if ! nm "$SO" 2>/dev/null | grep -E "__asan|__sanitizer_cov|check_load_add|check_store_add" > /dev/null; then
+PATTERN="__asan|__sanitizer_cov|check_load_add|check_store_add"
+if ! nm "$SO" 2>/dev/null | grep -E "$PATTERN" > /dev/null; then
     echo "WARNING: $SO shows no ASan/sancov symbols with nm. The smoke import" >&2
     echo "passed, so the extension works, but instrumentation is unproven." >&2
     echo "--- diagnostics:" >&2

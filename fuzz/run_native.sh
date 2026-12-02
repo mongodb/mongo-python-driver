@@ -39,7 +39,8 @@ fi
 # checks (PYTHON-6169). grep without -q: with pipefail, grep -q's early exit
 # SIGPIPEs nm on a large symbol table and the pipeline fails even on a match.
 SO=$(ls .venv/lib/python3.*/site-packages/bson/_cbson*.so)
-if ! nm "$SO" 2>/dev/null | grep -E "__asan|__sanitizer_cov|check_load_add|check_store_add" > /dev/null; then
+PATTERN="__asan|__sanitizer_cov|check_load_add|check_store_add"
+if ! nm "$SO" 2>/dev/null | grep -E "$PATTERN" > /dev/null; then
     echo "ERROR: $SO is not ASan-instrumented. Run fuzz/build_native.sh first." >&2
     exit 1
 fi
