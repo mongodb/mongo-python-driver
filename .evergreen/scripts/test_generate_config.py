@@ -103,12 +103,7 @@ def test_generation_sanity():
 
 
 def test_variants_select_tasks():
-    """Check every variant selects at least one task.
-
-    Every suite-family task is selected by at least one variant: a family
-    restructured without variant wiring would silently never run
-    (PYTHON-6167).
-    """
+    """Check every variant selects at least one task."""
     tasks = all_tasks()
     for variant in all_variants():
         assert any(variant_selects(variant, task) for task in tasks), (
@@ -122,11 +117,7 @@ def test_variants_select_tasks():
 
 
 def test_suite_families():
-    """Check each per-suite family identifies its suite.
-
-    The name and TEST_NAME identify the suite, and no family task mixes
-    min-deps with coverage (PYTHON-6167).
-    """
+    """Check each per-suite family identifies its suite."""
     for family, suite in SUITE_FAMILIES.items():
         for task in [t for t in all_tasks() if family in (t.tags or [])]:
             where = f"{family} {task.name}"
@@ -139,12 +130,7 @@ def test_suite_families():
 
 
 def test_pr_tasks_pin_max_version():
-    """Task-level pins: pr tasks pin MAX_VERSION.
-
-    The "latest" nightly is unstable; the explicit 4.4 min-deps pin is the
-    exception. Variant-merged pins are checked by
-    test_pr_tasks_effectively_pin_max_version.
-    """
+    """Task-level pins: pr tasks pin MAX_VERSION, except the 4.4 min-deps pin."""
     offenders = [
         (task.name, task_vars(task).get("VERSION"))
         for task in pr_tasks()
@@ -157,11 +143,7 @@ def test_pr_tasks_pin_max_version():
 
 
 def test_suite_families_have_pr_pins():
-    """Run every suite family at least once on PR patches, with coverage.
-
-    A restructure cannot then silently drop a family from the patch build
-    or the codecov report (PYTHON-6167).
-    """
+    """Run every suite family at least once on PR patches, with coverage."""
     for family in SUITE_FAMILIES:
         pinned = [
             task
@@ -174,12 +156,7 @@ def test_suite_families_have_pr_pins():
 
 
 def test_pr_tasks_effectively_pin_max_version():
-    """Effective pins: every pr task that runs a server resolves to MAX_VERSION.
-
-    A pr task without its own VERSION var inherits the selecting variant's
-    version once variant expansions merge in. The explicit 4.4 min-deps
-    pin is the exception.
-    """
+    """Effective pins: pr server tasks resolve to MAX_VERSION, except the 4.4 pin."""
     tasks = [task for task in all_tasks() if "pr" in (task.tags or [])]
     offenders = []
     for variant in all_variants():
@@ -200,14 +177,7 @@ def test_pr_tasks_effectively_pin_max_version():
 
 
 def test_server_version_pr_tasks_selected_once():
-    """A pr server-version task must be selected only by its matching variant.
-
-    The expected family comes from create_server_version_variants(), not
-    from the selections: a variant missing its PR selector would otherwise
-    drop from both sides and the comparison would pass. Variants outside
-    the family must not select these tasks (the sanitizer variant pins
-    MAX_VERSION for its own mongod).
-    """
+    """A pr server-version task must be selected only by its matching variant."""
     sv_tasks = [task for task in pr_tasks() if "server-version" in (task.tags or [])]
     sv_variants = generate_config.create_server_version_variants()
     offenders = {}
@@ -227,11 +197,7 @@ def test_server_version_pr_tasks_selected_once():
 
 
 def test_pr_tasks_cover_version_boundaries():
-    """PRs test the server version boundaries.
-
-    The newest numbered server runs with every Python boundary, the min
-    server with its min-Python floor.
-    """
+    """PRs test the server version boundaries."""
     for version, pythons in (
         (
             generate_config_utils.MAX_VERSION,
@@ -252,11 +218,7 @@ def test_pr_tasks_cover_version_boundaries():
 
 
 def test_amazon2023_no_toolchain_variant_runs_on_prs():
-    """Keep the no-toolchain variant on PR patches.
-
-    The Amazon Linux host has no Python toolchain, so its no-toolchain
-    variant must keep running on PR patches (PYTHON-6167).
-    """
+    """Keep the no-toolchain variant on PR patches."""
     (variant,) = [v for v in all_variants() if "amazon2023" in v.name]
     assert "pr" in (variant.tags or [])
     selected = [task for task in all_tasks() if variant_selects(variant, task)]
@@ -265,10 +227,7 @@ def test_amazon2023_no_toolchain_variant_runs_on_prs():
 
 
 def test_server_version_rotated_tasks_keep_coverage():
-    """Per-commit coverage for this family rides the rotated boundary-Python tasks.
-
-    Not the pr tasks, which run only on MAX_VERSION.
-    """
+    """Per-commit coverage for this family rides the rotated boundary-Python tasks."""
     family = [task for task in all_tasks() if "server-version" in (task.tags or [])]
     cov = [task for task in family if task_vars(task).get("COVERAGE") == "1"]
     assert any("pr" not in (task.tags or []) for task in cov), (
@@ -291,11 +250,7 @@ def test_server_version_rotated_tasks_keep_coverage():
 
 
 def test_numpy_win32_tasks_run_on_windows_only():
-    """Keep the win32 numpy tasks on the windows variant.
-
-    They use the 32-bit toolchain (IS_WIN32) and must be selected only by
-    the windows variant (PYTHON-6167).
-    """
+    """Keep the win32 numpy tasks on the windows variant."""
     win32_tasks = [task for task in all_tasks() if "test-numpy-win32" in (task.tags or [])]
     assert win32_tasks, "no win32 numpy tasks"
     for task in win32_tasks:
@@ -314,11 +269,7 @@ def test_numpy_win32_tasks_run_on_windows_only():
 
 
 def test_run_tests_env_carries_crypt_shared():
-    """Check the run tests setup env carries TEST_CRYPT_SHARED.
-
-    setup_tests.py reads it to wire the crypt_shared lib directory
-    (PYTHON-6167).
-    """
+    """Check the run tests setup env carries TEST_CRYPT_SHARED."""
     _, cmds = generate_config.create_run_tests_func()
     setup_cmd = cmds[0]
     includes = setup_cmd.params["include_expansions_in_env"]
@@ -336,11 +287,7 @@ def test_pr_min_deps_tasks_also_run_coverage():
 
 
 def test_standard_family_pr_budget():
-    """Patch-build PR budget for test-standard pr tasks.
-
-    At most 5 (the pre-pin baseline), at most 3 on Python 3.14+ (the
-    ubuntu22 compression filter).
-    """
+    """Patch-build PR budget for test-standard pr tasks: at most 5, at most 3 on 3.14+."""
     tasks = [task for task in pr_tasks() if "test-standard" in (task.tags or [])]
     assert len(tasks) <= 5, f"too many test-standard PR tasks: {[t.name for t in tasks]}"
     newer = [
@@ -355,12 +302,7 @@ def test_standard_family_pr_budget():
 
 
 def test_pr_tasks_run_coverage():
-    """Pr tasks that pin a server version run with COVERAGE=1.
-
-    No-cov companions, infrastructure tasks (no VERSION), and the
-    encryption tasks (their suites exceed the coverage timeout on
-    macOS/Win64, PYTHON-6167) are exempt.
-    """
+    """Pr tasks that pin a server version run with COVERAGE=1."""
     offenders = [
         task.name
         for task in pr_tasks()
@@ -373,11 +315,7 @@ def test_pr_tasks_run_coverage():
 
 
 def test_rotated_tasks_keep_nightly_coverage():
-    """Batch coverage rides the rotation independently of the pr tasks.
-
-    Rotated "latest" tasks and max-Python auth-aws tasks keep COVERAGE=1
-    (min-deps excepted).
-    """
+    """Batch coverage rides the rotation independently of the pr tasks."""
     offenders = []
     for task in all_tasks():
         tags = task.tags or []
@@ -423,11 +361,7 @@ def test_rotated_tasks_keep_nightly_coverage():
 
 
 def test_non_standard_cov_tasks_have_no_cov_companions():
-    """Each non-standard coverage task also emits a no-cov companion.
-
-    The macOS/Win64 encryption variants (which filter .cov) have a task to
-    activate in patch builds.
-    """
+    """Each non-standard coverage task also emits a no-cov companion."""
     no_cov = {task.name for task in all_tasks() if "test-non-standard-no-cov" in (task.tags or [])}
     for task in all_tasks():
         if "test-non-standard-no-cov" in (task.tags or []):
@@ -502,11 +436,7 @@ def test_fuzz_task_wiring():
 
 
 def test_load_balancer_marker_selection(monkeypatch):
-    """The load balancer tasks select the load_balancer marker explicitly.
-
-    pytest_conf.py only grants the implicit default markers to unmarked
-    tests (PYTHON-6167).
-    """
+    """The load balancer tasks select the load_balancer marker explicitly."""
     import run_tests
 
     monkeypatch.setattr(run_tests, "TEST_NAME", "load_balancer")
@@ -520,11 +450,7 @@ def test_load_balancer_marker_selection(monkeypatch):
 
 
 def test_ensure_openssl3_escapes_persisted_values(monkeypatch, tmp_path):
-    """Reject DRIVERS_TOOLS paths carrying command substitution.
-
-    A hostile path must not execute at write time or when the persisted
-    env.sh is sourced (PYTHON-6167).
-    """
+    """Reject DRIVERS_TOOLS paths carrying command substitution."""
     import subprocess
 
     import setup_tests
@@ -571,11 +497,7 @@ def test_ensure_openssl3_escapes_persisted_values(monkeypatch, tmp_path):
 
 
 def test_crypt_shared_persisted_to_env(monkeypatch, tmp_path):
-    """Check the crypt_shared setup persists TEST_CRYPT_SHARED.
-
-    The encryption tests use it to decide whether to run their crypt_shared
-    cases (PYTHON-6167).
-    """
+    """Check the crypt_shared setup persists TEST_CRYPT_SHARED."""
     import setup_tests
     import utils
 
@@ -605,11 +527,7 @@ def test_crypt_shared_persisted_to_env(monkeypatch, tmp_path):
 
 
 def test_write_env_escapes_backslashes(monkeypatch, tmp_path):
-    """Check write_env escapes backslashes first.
-
-    Substitution payloads and trailing backslashes must round-trip
-    literally when the file is sourced (PYTHON-6167).
-    """
+    """Check write_env escapes backslashes first."""
     import subprocess
 
     import utils
@@ -642,11 +560,7 @@ def test_write_env_escapes_backslashes(monkeypatch, tmp_path):
 
 
 def test_read_env_unescapes_double_quoted_escapes(monkeypatch, tmp_path):
-    """Check read_env yields the value bash sourcing would.
-
-    Double-quoted escapes unescape, single-quoted values stay literal
-    (PYTHON-6167).
-    """
+    """Check read_env yields the value bash sourcing would."""
     import subprocess
 
     import utils
@@ -681,11 +595,7 @@ def test_read_env_unescapes_double_quoted_escapes(monkeypatch, tmp_path):
 
 
 def test_write_env_escapes_embedded_quotes(monkeypatch, tmp_path):
-    """Check write_env escapes embedded double quotes.
-
-    Dropping them would lose data: a value read with read_env must
-    round-trip when persisted (PYTHON-6167).
-    """
+    """Check write_env escapes embedded double quotes."""
     import subprocess
 
     import utils
@@ -718,10 +628,7 @@ def test_write_env_escapes_embedded_quotes(monkeypatch, tmp_path):
 
 
 def test_crypt_shared_escapes_backslashes(monkeypatch, tmp_path):
-    """Check the crypt_shared lib path persists literally.
-
-    The trailing LD_LIBRARY_PATH expansion stays live (PYTHON-6167).
-    """
+    """Check the crypt_shared lib path persists literally."""
     import subprocess
 
     import setup_tests
@@ -785,12 +692,7 @@ def test_sync_option_env_override(monkeypatch):
 
 
 def test_sanitizer_task_wiring():
-    """PYTHON-6048: one pr-tagged sanitizer task, selected by exactly one variant.
-
-    The variant pins MAX_VERSION and runs on a large host for ASan's
-    memory headroom. VERSION stays off the task so it is exempt from the
-    pr COVERAGE rule (coverage under ASan is not useful).
-    """
+    """One pr-tagged sanitizer task, selected by exactly one variant (PYTHON-6048)."""
     tasks = [task for task in all_tasks() if "sanitizer" in (task.tags or [])]
     assert len(tasks) == 1
     task = tasks[0]
@@ -810,12 +712,7 @@ def test_sanitizer_task_wiring():
 
 
 def test_fuzz_native_task_wiring():
-    """Run the native fuzz tasks' scripts with plain subprocess.exec.
-
-    The "run tests" function would reinstall pymongo without sanitizer
-    flags and clobber the instrumented build. install-dependencies.sh
-    bootstraps uv, which a fresh command shell does not inherit.
-    """
+    """Run the native fuzz tasks' scripts with plain subprocess.exec."""
     tasks = {task.name: task for task in all_tasks() if "fuzz-native" in (task.tags or [])}
     assert sorted(tasks) == ["fuzz-native-full", "fuzz-native-regression"]
     for name, task in tasks.items():
@@ -836,11 +733,7 @@ def test_fuzz_native_task_wiring():
 
 
 def test_upload_fuzz_artifacts_func():
-    """The fuzz artifacts upload archives crash reproducers and is optional.
-
-    crash-* artifacts land in src/fuzz-scratch/ and no other post-task
-    upload collects them (PYTHON-6169).
-    """
+    """The fuzz artifacts upload archives crash reproducers and is optional."""
     name, cmds = generate_config.create_upload_fuzz_artifacts_func()
     assert name == "upload fuzz artifacts"
     archive = [cmd for cmd in cmds if cmd.command == "archive.targz_pack"]

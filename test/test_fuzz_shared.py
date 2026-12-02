@@ -34,13 +34,7 @@ def test_input_views_bytes_by_default(monkeypatch, data):
 @pytest.mark.default
 @pytest.mark.parametrize("data", [b"", b"\x08\x00\x00\x00\x00", OVERREAD_INPUT])
 def test_input_views_native_adds_sentinel_free_array(monkeypatch, data):
-    """Also decode through a sentinel-free array under FUZZ_NATIVE=1.
-
-    bytes ends in CPython's hidden NUL sentinel, which hides over-reads
-    from ASan (the PYTHON-6110 masking). The array copy has none and is
-    exact-sized: an overallocating buffer would leave short over-reads
-    inside addressable memory, invisible to ASan.
-    """
+    """Also decode through a sentinel-free, exact-sized array under FUZZ_NATIVE=1."""
     monkeypatch.setenv("FUZZ_NATIVE", "1")
     views = list(fuzz_shared.input_views(data))
     assert len(views) == 2
@@ -63,11 +57,7 @@ def test_array_view_decodes_like_bytes():
 
 
 def test_overread_input_rejected_for_both_views():
-    """Reject the PYTHON-6110 reproducer identically through both views.
-
-    The C extension's regex decoder is bounds-checked (PYTHON-6110), so the
-    over-read is rejected rather than masked by bytes' hidden NUL sentinel.
-    """
+    """Reject the PYTHON-6110 reproducer identically through both views."""
     import bson
 
     for view in (OVERREAD_INPUT, array.array("B", OVERREAD_INPUT)):
@@ -77,12 +67,7 @@ def test_overread_input_rejected_for_both_views():
 
 @pytest.fixture
 def fuzz_targets(monkeypatch):
-    """Import the fuzz target modules with a no-op atheris shim.
-
-    The targets require atheris at import time, but atheris ships Linux
-    x86_64 wheels only, so the real package is unavailable on other
-    platforms and interpreters. bson itself is imported normally.
-    """
+    """Import the fuzz target modules with a no-op atheris shim."""
     import contextlib
     import types
 
@@ -109,11 +94,7 @@ def fuzz_targets(monkeypatch):
     ],
 )
 def test_targets_handle_every_view(fuzz_targets, monkeypatch, data):
-    """Run every target's TestOneInput over both views.
-
-    fuzz_is_valid keeps is_valid() on the raw bytes (it raises TypeError
-    for other buffers) and runs only decode() over both views.
-    """
+    """Run every target's TestOneInput over both views."""
     monkeypatch.setenv("FUZZ_NATIVE", "1")
     fuzz_decode, fuzz_decode_all, fuzz_is_valid = fuzz_targets
 
@@ -136,11 +117,7 @@ def test_targets_accept_valid_documents_in_native_mode(fuzz_targets, monkeypatch
 
 
 def test_regression_files_replay_cleanly(fuzz_targets, monkeypatch):
-    """Replay every committed reproducer in fuzz/regression/decode__*.
-
-    Each must replay cleanly through both implementations over every input
-    view: no exception may escape the targets' expected-error handling.
-    """
+    """Replay every committed reproducer in fuzz/regression/decode__*."""
     monkeypatch.setenv("FUZZ_NATIVE", "1")
     fuzz_decode, fuzz_decode_all, fuzz_is_valid = fuzz_targets
 
