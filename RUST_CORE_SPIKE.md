@@ -105,17 +105,21 @@ the sync and async native clients. Without `LIBMONGODB_PATH` they skip.
 
 ## Step 5: Benchmarks
 
-Or run the whole flow (functional tests plus FASTBENCH smokes) as one
-Evergreen patch build:
+Or run either stage as one Evergreen patch build:
 
 ```
-evergreen patch --variant native-rust-stack --task native-stack-test
+# Functional proof + FASTBENCH smokes (~10 minutes):
+evergreen patch --project mongo-python-driver --variants native-rust-stack --tasks native-stack-test
+
+# Full-length runs (NUM_ITERATIONS=100, eight swapped-order passes,
+# ~4-6 hours on the perf host; uploads merged results and comparison tables):
+evergreen patch --project mongo-python-driver --variants native-rust-stack-perf --tasks native-stack-perf
 ```
 
 (The FFI branch must be pushed to the fork first; see
-`BENCHMARK_RESULTS.md`'s runbook for the override variables.)
+`BENCHMARK_RESULTS.md`'s runbook for the `--param` overrides.)
 
-For the full-length numbers, each arm runs twice in swapped order
+For the local/manual path, each arm runs twice in swapped order
 (base, native, native, base) and each benchmark merges to the mean of
 its two runs, to cancel thermal drift:
 

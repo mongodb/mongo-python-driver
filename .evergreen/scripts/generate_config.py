@@ -508,6 +508,18 @@ def create_native_stack_variants():
     return [create_variant(["native-stack-test"], "Native Rust Stack", host=host, patch_only=True)]
 
 
+def create_native_stack_perf_variants():
+    # Patch-only variant on the perf host: the full-length (NUM_ITERATIONS=
+    # 100) benchmark runs for the PYTHON-6301 native Rust stack. The host
+    # must be a stable, quiet machine and is shared by both arms, so the
+    # .perf suite's own assignment is untouched; patch-only keeps it off
+    # mainline builds entirely.
+    host = HOSTS["perf"]
+    return [
+        create_variant(["native-stack-perf"], "Native Rust Stack Perf", host=host, patch_only=True)
+    ]
+
+
 def create_aws_auth_variants():
     variants = []
 
@@ -1045,6 +1057,46 @@ def create_native_stack_tasks():
     return [task]
 
 
+def create_native_stack_perf_tasks():
+    """Full-length benchmark runs for the PYTHON-6301 native Rust stack.
+
+    Eight passes (base/native/native/base for each of the sync and async
+    suites) at NUM_ITERATIONS=100, merged to per-benchmark means and
+    compared. Roughly four to six hours of wall clock on the perf host —
+    hence the explicit 8-hour exec timeout (the project default is one).
+    """
+    vars = dict(
+        VERSION="v8.0-perf",
+        SSL="nossl",
+        # Match the spike methodology's server: a replica set (the plan's
+        # Task 7 runs against one).
+        TOPOLOGY="replica_set",
+        UV_PYTHON=PERF_PYTHON_VERSION,
+        UV_PYTHON_PREFERENCE="only-managed",
+    )
+    server_func = FunctionCall(func="run server", vars=vars)
+    # The script drives uv itself (setup-tests.sh + the benchmark runs), so
+    # the pinned-uv variables must be in its environment (the script sources
+    # setup-dev-env.sh to put the pinned uv first on PATH).
+    perf_func = get_subprocess_exec(
+        include_expansions_in_env=[
+            "UV_PYTHON",
+            "UV_PYTHON_PREFERENCE",
+            "FFI_REPO",
+            "FFI_BRANCH",
+        ],
+        args=[".evergreen/scripts/native_stack_full_perf.sh"],
+    )
+    upload_func = FunctionCall(func="upload native stack perf artifacts")
+    task = EvgTask(
+        name="native-stack-perf",
+        tags=["native-stack-perf"],
+        exec_timeout_secs=28800,
+        commands=[server_func, perf_func, upload_func],
+    )
+    return [task]
+
+
 def create_bson_codec_compare_tasks():
     """Compare BSON codec throughput: C extension vs the Rust-backed codec."""
     vars = dict(
@@ -1292,6 +1344,51 @@ def create_upload_bson_compare_artifacts_func():
         ),
     ]
     return "upload bson compare artifacts", [get_assume_role(), *puts]
+
+
+def create_upload_native_stack_perf_artifacts_func():
+    """Upload the native-stack full-length benchmark results and tables."""
+    remote_prefix = (
+        "${build_variant}/${revision}/${version_id}/${build_id}"
+        "/native-stack-perf/${task_id}-${execution}"
+    )
+    results = [
+        ("results_base_sync.json", "Merged base sync results"),
+        ("results_native_sync.json", "Merged native sync results"),
+        ("results_base_async.json", "Merged base async results"),
+        ("results_native_async.json", "Merged native async results"),
+    ]
+    puts = [
+        get_s3_put(
+            local_file=f"src/results/{name}",
+            remote_file=f"{remote_prefix}-{name}",
+            display_name=display,
+            content_type="application/json",
+        )
+        for name, display in results
+    ]
+    puts.extend(
+        [
+            get_s3_put(
+                local_file="src/results/native_stack_comparison_sync.md",
+                remote_file=f"{remote_prefix}-native_stack_comparison_sync.md",
+                display_name="Native stack comparison (sync)",
+                content_type="text/markdown",
+            ),
+            get_s3_put(
+                local_file="src/results/native_stack_comparison_async.md",
+                remote_file=f"{remote_prefix}-native_stack_comparison_async.md",
+                display_name="Native stack comparison (async)",
+                content_type="text/markdown",
+            ),
+            get_s3_put(
+                local_file="src/results/results_raw_passes.tgz",
+                remote_file=f"{remote_prefix}-results_raw_passes.tgz",
+                display_name="Raw swapped-order pass results",
+            ),
+        ]
+    )
+    return "upload native stack perf artifacts", [get_assume_role(), *puts]
 
 
 def create_upload_mo_artifacts_func():

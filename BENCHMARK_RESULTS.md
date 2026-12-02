@@ -115,34 +115,32 @@ does not depend on which integration model wins.
 
 ## Evergreen runbook
 
-**One-command path (preferred):** the `native-rust-stack` patch-only
+**Functional proof (one command):** the `native-rust-stack` patch-only
 variant runs the whole flow — build `libmongodb` and `_rbson`, the
 differential codec suite, the functional tests on a replica set, and the
 FASTBENCH smokes of both perf suites in both arms:
 
 ```
-evergreen patch --variant native-rust-stack --task native-stack-test
+evergreen patch --project mongo-python-driver --variants native-rust-stack --tasks native-stack-test
 ```
 
-(Prerequisite: the FFI branch must be pushed to the fork —
+**Full-length performance runs (the go/no-go evidence):** the
+`native-rust-stack-perf` patch-only variant runs the eight full-length
+passes (base/native/native/base for each suite, `NUM_ITERATIONS=100`, no
+FASTBENCH) on the perf host (rhel90-dbx-perf-large, 8-hour timeout),
+merges the swapped-order pairs, and uploads the merged results, the
+comparison tables, and the raw pass files as task artifacts:
+
+```
+evergreen patch --project mongo-python-driver --variants native-rust-stack-perf --tasks native-stack-perf
+```
+
+(Prerequisite for both: the FFI branch pushed to the fork —
 `blink1073/mongo-rust-driver` branch `ffi-python-6301`; override the
-clone source at patch time with `-v FFI_REPO=... -v FFI_BRANCH=...`.)
+clone source at patch time with `--param FFI_REPO=... --param
+FFI_BRANCH=...`.)
 
-For the full-length performance numbers (the go/no-go evidence), run the
-eight passes on an Evergreen host:
-
-1. Provision: build `libmongodb` per `RUST_CORE_SPIKE.md` Step 1 in the
-   task setup, `maturin develop` per Step 2, `TEST_PATH` data per
-   Step 3, replica set via `TOPOLOGY=replica_set MONGODB_VERSION=8.0
-   just run-server` (or the distro's mongod).
-2. Run the eight passes (four sync, four async) exactly as listed in
-   `RUST_CORE_SPIKE.md` Step 5.
-3. Merge pairs: `.venv/bin/python tools/merge_perf_results.py
-   results/results_base_sync_a.json results/results_base_sync_b.json
-   results/results_base_sync.json` (and the native/async pairs).
-4. Tables: `.venv/bin/python tools/compare_bson_perf.py
-   results/results_base_sync.json results/results_native_sync.json`
-   (and async); paste into this file and finish the regression analysis
-   and the go/no-go verdict.
-5. One-time control: FASTBENCH comparison of `main` vs this branch with
-   selectors off, confirming the default path did not move.
+The pasted tables below land in this file once the full-length run
+completes; finish the regression analysis and the go/no-go verdict from
+them. One-time control: FASTBENCH comparison of `main` vs this branch
+with selectors off, confirming the default path did not move.

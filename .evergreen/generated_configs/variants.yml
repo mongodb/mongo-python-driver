@@ -289,6 +289,15 @@ buildvariants:
       TEST_NAME: mockupdb
     tags: [pr]
 
+  # Native stack perf tests
+  - name: native-rust-stack-perf
+    patch_only: true
+    tasks:
+      - name: native-stack-perf
+    display_name: Native Rust Stack Perf
+    run_on:
+      - rhel90-dbx-perf-large
+
   # Native stack tests
   - name: native-rust-stack
     patch_only: true

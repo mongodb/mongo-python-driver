@@ -413,6 +413,104 @@ functions:
         optional: "true"
       type: setup
 
+  # Upload native stack perf artifacts
+  upload native stack perf artifacts:
+    - command: ec2.assume_role
+      params:
+        role_arn: ${assume_role_arn}
+      type: setup
+    - command: s3.put
+      params:
+        remote_file: ${build_variant}/${revision}/${version_id}/${build_id}/native-stack-perf/${task_id}-${execution}-results_base_sync.json
+        aws_key: ${AWS_ACCESS_KEY_ID}
+        aws_secret: ${AWS_SECRET_ACCESS_KEY}
+        aws_session_token: ${AWS_SESSION_TOKEN}
+        bucket: ${bucket_name}
+        local_file: src/results/results_base_sync.json
+        permissions: public-read
+        content_type: application/json
+        display_name: Merged base sync results
+        optional: "true"
+      type: setup
+    - command: s3.put
+      params:
+        remote_file: ${build_variant}/${revision}/${version_id}/${build_id}/native-stack-perf/${task_id}-${execution}-results_native_sync.json
+        aws_key: ${AWS_ACCESS_KEY_ID}
+        aws_secret: ${AWS_SECRET_ACCESS_KEY}
+        aws_session_token: ${AWS_SESSION_TOKEN}
+        bucket: ${bucket_name}
+        local_file: src/results/results_native_sync.json
+        permissions: public-read
+        content_type: application/json
+        display_name: Merged native sync results
+        optional: "true"
+      type: setup
+    - command: s3.put
+      params:
+        remote_file: ${build_variant}/${revision}/${version_id}/${build_id}/native-stack-perf/${task_id}-${execution}-results_base_async.json
+        aws_key: ${AWS_ACCESS_KEY_ID}
+        aws_secret: ${AWS_SECRET_ACCESS_KEY}
+        aws_session_token: ${AWS_SESSION_TOKEN}
+        bucket: ${bucket_name}
+        local_file: src/results/results_base_async.json
+        permissions: public-read
+        content_type: application/json
+        display_name: Merged base async results
+        optional: "true"
+      type: setup
+    - command: s3.put
+      params:
+        remote_file: ${build_variant}/${revision}/${version_id}/${build_id}/native-stack-perf/${task_id}-${execution}-results_native_async.json
+        aws_key: ${AWS_ACCESS_KEY_ID}
+        aws_secret: ${AWS_SECRET_ACCESS_KEY}
+        aws_session_token: ${AWS_SESSION_TOKEN}
+        bucket: ${bucket_name}
+        local_file: src/results/results_native_async.json
+        permissions: public-read
+        content_type: application/json
+        display_name: Merged native async results
+        optional: "true"
+      type: setup
+    - command: s3.put
+      params:
+        remote_file: ${build_variant}/${revision}/${version_id}/${build_id}/native-stack-perf/${task_id}-${execution}-native_stack_comparison_sync.md
+        aws_key: ${AWS_ACCESS_KEY_ID}
+        aws_secret: ${AWS_SECRET_ACCESS_KEY}
+        aws_session_token: ${AWS_SESSION_TOKEN}
+        bucket: ${bucket_name}
+        local_file: src/results/native_stack_comparison_sync.md
+        permissions: public-read
+        content_type: text/markdown
+        display_name: Native stack comparison (sync)
+        optional: "true"
+      type: setup
+    - command: s3.put
+      params:
+        remote_file: ${build_variant}/${revision}/${version_id}/${build_id}/native-stack-perf/${task_id}-${execution}-native_stack_comparison_async.md
+        aws_key: ${AWS_ACCESS_KEY_ID}
+        aws_secret: ${AWS_SECRET_ACCESS_KEY}
+        aws_session_token: ${AWS_SESSION_TOKEN}
+        bucket: ${bucket_name}
+        local_file: src/results/native_stack_comparison_async.md
+        permissions: public-read
+        content_type: text/markdown
+        display_name: Native stack comparison (async)
+        optional: "true"
+      type: setup
+    - command: s3.put
+      params:
+        remote_file: ${build_variant}/${revision}/${version_id}/${build_id}/native-stack-perf/${task_id}-${execution}-results_raw_passes.tgz
+        aws_key: ${AWS_ACCESS_KEY_ID}
+        aws_secret: ${AWS_SECRET_ACCESS_KEY}
+        aws_session_token: ${AWS_SESSION_TOKEN}
+        bucket: ${bucket_name}
+        local_file: src/results/results_raw_passes.tgz
+        permissions: public-read
+        content_type: ${content_type|application/x-gzip}
+        display_name: Raw swapped-order pass results
+        optional: "true"
+      type: setup
+
   # Upload test results
   upload test results:
     - command: attach.results
