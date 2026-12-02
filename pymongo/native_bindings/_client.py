@@ -377,6 +377,126 @@ class NativeClient:
             userdata,
         )
 
+    def run_command_sync(self, db_name: str, command: bytes, *, session=None) -> bytes:
+        """Run a database command and block the calling thread (PYTHON-6301).
+
+        Synchronous no-callback counterpart of :meth:`run_command`: cffi
+        releases the GIL for the call, the Rust side drives the operation
+        inline on this thread, and the result is returned through
+        caller-owned out-parameters. This skips the
+        ``SyncCallbackBridge`` park/unpark round trip and the callback
+        thread's GIL handoff — the overhead the native-stack profile
+        attributed ~74% of native-arm samples to (futex parking).
+
+        Args:
+            db_name: Database name.
+            command: BSON-encoded command document.
+            session: Optional client session handle.
+
+        Returns:
+            The raw BSON result document bytes.
+
+        Raises:
+            PyMongoError: If the operation fails.
+        """
+        cmd_struct = ffi.new("Bson *")
+        cmd_struct.data = ffi.from_buffer(command)
+        cmd_struct.len = len(command)
+
+        ctx = ffi.new("OperationContext *")
+        ctx.session = session or ffi.NULL
+        ctx.read_preference = ffi.NULL
+        ctx.write_concern = ffi.NULL
+        ctx.read_concern = ffi.NULL
+        ctx.timeout_ms = -1
+
+        db_bytes = ffi.new("char[]", db_name.encode("utf-8"))
+
+        out_data = ffi.new("const uint8_t **")
+        out_len = ffi.new("size_t *")
+        out_error = ffi.new("Error **")
+
+        rc = self._lib.mongo_run_command_sync(
+            self._client, ctx, db_bytes, cmd_struct, out_data, out_len, out_error
+        )
+        if rc != 0:
+            exc = convert_error(out_error[0])
+            self._lib.error_free(out_error[0])
+            raise exc
+        try:
+            return bytes(ffi.buffer(out_data[0], out_len[0]))
+        finally:
+            self._lib.mongo_result_buffer_free(out_data[0], out_len[0])
+
+    def insert_one_sync(
+        self,
+        db_name: str,
+        coll_name: str,
+        document: bytes,
+        *,
+        bypass_document_validation: bool = False,
+        session=None,
+    ) -> tuple[int, bytes]:
+        """Insert a single document and block the calling thread (PYTHON-6301).
+
+        Synchronous no-callback counterpart of :meth:`insert_one`; see
+        :meth:`run_command_sync` for the rationale.
+
+        Args:
+            db_name: Database name.
+            coll_name: Collection name.
+            document: BSON-encoded document bytes.
+            bypass_document_validation: Skip document validation.
+            session: Optional client session handle.
+
+        Returns:
+            A ``(bson_type, raw_value_bytes)`` tuple for the inserted
+            document's ``_id``.
+
+        Raises:
+            PyMongoError: If the operation fails.
+        """
+        bson_struct = ffi.new("Bson *")
+        bson_struct.data = ffi.from_buffer(document)
+        bson_struct.len = len(document)
+
+        ctx = ffi.new("OperationContext *")
+        ctx.session = session or ffi.NULL
+        ctx.read_preference = ffi.NULL
+        ctx.write_concern = ffi.NULL
+        ctx.read_concern = ffi.NULL
+        ctx.timeout_ms = -1
+
+        bypass = 1 if bypass_document_validation else -1
+
+        db_bytes = ffi.new("char[]", db_name.encode("utf-8"))
+        coll_bytes = ffi.new("char[]", coll_name.encode("utf-8"))
+
+        out_id = ffi.new("OwnedBsonValue *")
+        out_error = ffi.new("Error **")
+
+        rc = self._lib.mongo_insert_one_sync(
+            self._client,
+            ctx,
+            db_bytes,
+            coll_bytes,
+            bson_struct,
+            bypass,
+            ffi.NULL,  # comment
+            out_id,
+            out_error,
+        )
+        if rc != 0:
+            exc = convert_error(out_error[0])
+            self._lib.error_free(out_error[0])
+            raise exc
+        try:
+            if out_id.len == 0:
+                return out_id.bson_type, b""
+            return out_id.bson_type, bytes(ffi.buffer(out_id.data, out_id.len))
+        finally:
+            self._lib.mongo_owned_bson_value_free(out_id)
+
     def insert_many(
         self,
         db_name: str,

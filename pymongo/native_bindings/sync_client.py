@@ -113,6 +113,10 @@ def _build_native_client_kwargs(kwargs: Dict[str, Any]) -> Dict[str, Any]:
 # =============================================================================
 
 
+# Defined here and imported by async_client (the async client shares the
+# callback and converter definitions).
+
+
 @ffi.callback("void(void*, const InsertOneResult*, const Error*)")
 def _insert_one_cb(userdata, result_ptr, error_ptr):
     bridge = ffi.from_handle(userdata)
@@ -168,7 +172,7 @@ def _distinct_cb(userdata, result_ptr, error_ptr):
 
 
 # =============================================================================
-# Result Converters
+# Result Converters (shared with async_client)
 # =============================================================================
 
 
@@ -186,6 +190,13 @@ def _convert_insert_one(result_ptr, codec_options: CodecOptions):
     return bson.decode(doc, codec_options=codec_options).get("v")
 
 
+def _convert_command(result_ptr, codec_options: CodecOptions) -> Dict[str, Any]:
+    """Convert FFI OwnedBson to dict."""
+    if result_ptr == ffi.NULL:
+        return {}
+    return bson.decode(ffi.buffer(result_ptr.data, result_ptr.len)[:], codec_options=codec_options)
+
+
 def _convert_find(result_ptr, codec_options: CodecOptions):
     """Convert FFI CursorResult to (cursor_handle, exhausted, docs)."""
     if result_ptr == ffi.NULL:
@@ -200,13 +211,6 @@ def _convert_find(result_ptr, codec_options: CodecOptions):
         data_ptr = cast_to_int(batch.data)
         docs = _rbson._decode_all_from_ptrs(data_ptr, batch.len, codec_options)
     return cursor, exhausted, docs
-
-
-def _convert_command(result_ptr, codec_options: CodecOptions) -> Dict[str, Any]:
-    """Convert FFI OwnedBson to dict."""
-    if result_ptr == ffi.NULL:
-        return {}
-    return bson.decode(ffi.buffer(result_ptr.data, result_ptr.len)[:], codec_options=codec_options)
 
 
 def _bson_value_to_python(bv, codec_options: CodecOptions) -> Any:
@@ -477,9 +481,12 @@ class NativeSyncDatabase:
 
         cmd_bytes = bson.encode(cmd_doc, codec_options=self._codec_options)
 
-        bridge = SyncCallbackBridge(lambda r: _convert_command(r, self._codec_options))
-        self._client._native.run_command(self._name, cmd_bytes, _command_cb, bridge.handle)
-        return bridge.wait()
+        # Synchronous no-callback entry point (PYTHON-6301): the async
+        # client keeps the callback bridge; the sync client blocks inline,
+        # skipping the bridge's condvar park/unpark and the callback
+        # thread's GIL handoff.
+        result_bytes = self._client._native.run_command_sync(self._name, cmd_bytes)
+        return bson.decode(result_bytes, codec_options=self._codec_options)
 
     def drop(self) -> None:
         """Drop this database."""
@@ -555,17 +562,24 @@ class NativeSyncCollection:
         doc_bytes = bson.encode(doc, codec_options=self._codec_options)
         session_handle = session._handle if session else None
 
-        bridge = SyncCallbackBridge(lambda r: _convert_insert_one(r, self._codec_options))
-        self._database._client._native.insert_one(
+        # Synchronous no-callback entry point (PYTHON-6301); see
+        # NativeSyncDatabase.command.
+        bson_type, id_bytes = self._database._client._native.insert_one_sync(
             self._database.name,
             self._name,
             doc_bytes,
-            _insert_one_cb,
-            bridge.handle,
             bypass_document_validation=bypass_document_validation,
             session=session_handle,
         )
-        inserted_id = bridge.wait()
+        # Decode the returned _id value (same wire format the callback
+        # converters use: ObjectId bytes raw, other types wrapped in a
+        # one-field document).
+        if bson_type == 0x07:  # ObjectId
+            inserted_id = ObjectId(id_bytes)
+        else:
+            elem = bytes([bson_type]) + b"v\x00" + id_bytes
+            wrapped = (4 + len(elem) + 1).to_bytes(4, "little") + elem + b"\x00"
+            inserted_id = bson.decode(wrapped, codec_options=self._codec_options).get("v")
         return InsertOneResult(inserted_id or doc["_id"], acknowledged=True)
 
     def insert_many(

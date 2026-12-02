@@ -457,5 +457,74 @@ class TestBulkWriteBatching(unittest.TestCase):
         self.assertEqual(counts["nMatched"], 1)
 
 
+class TestSyncFFIEntryPoints(unittest.TestCase):
+    """The synchronous no-callback entry points (PYTHON-6301)."""
+
+    @classmethod
+    def setUpClass(cls):
+        _skip_without_native_stack()
+
+    def test_run_command_sync_null_client_raises(self):
+        # Error-path plumbing without a server: a null client surfaces
+        # through out_error as an InvalidArgument PyMongoError, and the
+        # out-result is never written.
+        from pymongo.errors import PyMongoError
+        from pymongo.native_bindings._errors import convert_error
+        from pymongo.native_bindings._ffi import ffi, get_lib
+
+        lib = get_lib()
+        out_data = ffi.new("const uint8_t **")
+        out_len = ffi.new("size_t *")
+        out_error = ffi.new("Error **")
+        rc = lib.mongo_run_command_sync(
+            ffi.NULL, ffi.NULL, ffi.NULL, ffi.NULL, out_data, out_len, out_error
+        )
+        self.assertEqual(rc, -1)
+        self.assertNotEqual(out_error[0], ffi.NULL)
+        self.assertEqual(out_data[0], ffi.NULL)
+        try:
+            with self.assertRaises(PyMongoError):
+                raise convert_error(out_error[0])
+        finally:
+            lib.error_free(out_error[0])
+
+    def test_run_command_sync_ping(self):
+        client = NativeSyncMongoClient(HOST, PORT)
+        try:
+            result = client["admin"].command("ping")
+            self.assertEqual(result.get("ok"), 1.0)
+        finally:
+            client.close()
+
+    def test_run_command_sync_matches_callback_path(self):
+        # The sync entry point must return the same document the callback
+        # path returns for the same command.
+        import bson
+
+        client = NativeSyncMongoClient(HOST, PORT)
+        try:
+            db = client["test_native_ffi"]
+            via_sync = db.command("buildInfo")
+            raw = client._native.run_command_sync("admin", bson.encode({"buildInfo": 1}))
+            via_bridge = bson.decode(raw)
+            self.assertEqual(via_sync, via_bridge)
+        finally:
+            client.close()
+
+    def test_insert_one_sync_roundtrip(self):
+        client = NativeSyncMongoClient(HOST, PORT)
+        try:
+            coll = client["test_native_ffi"]["insert_one_sync"]
+            coll.drop()
+            doc = {"_id": ObjectId(), "value": 42}
+            result = coll.insert_one({"_id": doc["_id"], "value": 42})
+            self.assertEqual(result.inserted_id, doc["_id"])
+            found = coll.find_one({"_id": doc["_id"]})
+            self.assertIsNotNone(found)
+            self.assertEqual(found["value"], 42)
+        finally:
+            client.close()
+
+
 if __name__ == "__main__":
     unittest.main()

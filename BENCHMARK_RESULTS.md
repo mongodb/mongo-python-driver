@@ -124,15 +124,19 @@ FASTBENCH smokes of both perf suites in both arms:
 evergreen patch --project mongo-python-driver --variants native-rust-stack --tasks native-stack-test
 ```
 
-**Full-length performance runs (the go/no-go evidence):** the
-`native-rust-stack-perf` patch-only variant runs the eight full-length
-passes (base/native/native/base for each suite, `NUM_ITERATIONS=100`, no
-FASTBENCH) on the perf host (rhel90-dbx-perf-large, 8-hour timeout),
-merges the swapped-order pairs, and uploads the merged results, the
-comparison tables, and the raw pass files as task artifacts:
+**Full-length performance runs (the go/no-go evidence):** the perf tasks
+run one suite each, in parallel on separate hosts, as two patch-only
+variants (unset benchmark knobs mean the full-length defaults:
+`NUM_ITERATIONS=100`, no FASTBENCH, 30/60s floors, 10000 docs; the async
+task carries an 8-hour exec timeout, sync 4). Each task runs its four
+passes (base/native/native/base), merges the swapped-order pairs, and
+uploads the merged results, the comparison tables, and the raw pass
+files as task artifacts:
 
 ```
-evergreen patch --project mongo-python-driver --variants native-rust-stack-perf --tasks native-stack-perf
+evergreen patch --project mongo-python-driver \
+  --variants native-rust-stack-perf-sync,native-rust-stack-perf-async \
+  --tasks native-stack-perf-sync,native-stack-perf-async
 ```
 
 (Prerequisite for both: the FFI branch pushed to the fork —

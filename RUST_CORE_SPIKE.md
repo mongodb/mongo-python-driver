@@ -111,9 +111,11 @@ Or run either stage as one Evergreen patch build:
 # Functional proof + FASTBENCH smokes (~10 minutes):
 evergreen patch --project mongo-python-driver --variants native-rust-stack --tasks native-stack-test
 
-# Full-length runs (NUM_ITERATIONS=100, eight swapped-order passes,
-# ~4-6 hours on the perf host; uploads merged results and comparison tables):
-evergreen patch --project mongo-python-driver --variants native-rust-stack-perf --tasks native-stack-perf
+# Full-length runs (NUM_ITERATIONS=100, four swapped-order passes per
+# suite; two parallel patch-only variants, ~2.5h sync / ~4.5-5.5h async):
+evergreen patch --project mongo-python-driver \
+  --variants native-rust-stack-perf-sync,native-rust-stack-perf-async \
+  --tasks native-stack-perf-sync,native-stack-perf-async
 ```
 
 (The FFI branch must be pushed to the fork first; see

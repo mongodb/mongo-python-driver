@@ -618,6 +618,39 @@ ffi.cdef("""
         void *userdata
     );
 
+    /* Synchronous (blocking) entry points for simple single-round-trip
+       operations (PYTHON-6301): cffi releases the GIL for the call and
+       the result comes back through caller-owned out-parameters — no
+       callback bridge, no condvar park/unpark. Return 0 on success,
+       -1 on error (out_error set, freed via error_free). Transferred
+       buffers are freed via mongo_result_buffer_free /
+       mongo_owned_bson_value_free. */
+    int mongo_run_command_sync(
+        MongoClient *client,
+        OperationContext *context,
+        const char *db_name,
+        const Bson *command,
+        const uint8_t **out_data,
+        size_t *out_len,
+        Error **out_error
+    );
+
+    int mongo_insert_one_sync(
+        MongoClient *client,
+        const OperationContext *ctx,
+        const char *db_name,
+        const char *coll_name,
+        const Bson *document,
+        int8_t bypass_document_validation,
+        const BsonValue *comment,
+        OwnedBsonValue *out_inserted_id,
+        Error **out_error
+    );
+
+    void mongo_result_buffer_free(const uint8_t *data, size_t len);
+
+    void mongo_owned_bson_value_free(OwnedBsonValue *value);
+
     /* Database/Collection operations */
     void mongo_drop_database(
         MongoClient *client,
