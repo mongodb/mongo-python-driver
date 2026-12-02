@@ -400,7 +400,7 @@ def create_fuzz_variants():
     return [
         create_variant(
             [
-                "fuzz-native-regression",
+                "fuzz-regression",
                 "fuzz-python-full",
                 "fuzz-native-full",
                 EvgTaskRef(name="fuzz-corpus-capture", batchtime=BATCHTIME_WEEK),
@@ -723,16 +723,33 @@ def create_no_orchestration_tasks():
 
 
 def create_fuzz_tasks():
-    # Native replay of the whole corpus on every PR (PYTHON-6169):
-    # FUZZ_MAX_TIME=0 makes libFuzzer run each unit once and exit.
+    # The PR regression gate covers both oracles (PYTHON-6169): the
+    # python-side helper suite replays the reproducers through both bson
+    # implementations on the regular build, and the native replay runs the
+    # whole corpus under ASan. The pytest step runs before the instrumented
+    # build so the regular venv is still in place.
     build_cmd = get_subprocess_exec(args=["fuzz/build_native.sh"])
     install_cmd = get_subprocess_exec(args=[".evergreen/scripts/install-dependencies.sh"])
     tasks = [
         EvgTask(
-            name="fuzz-native-regression",
-            tags=["fuzz", "fuzz-native", "pr"],
+            name="fuzz-regression",
+            tags=["fuzz", "fuzz-regression", "pr"],
             commands=[
                 install_cmd,
+                get_subprocess_exec(
+                    binary="uv",
+                    args=[
+                        "run",
+                        "--extra",
+                        "test",
+                        "python",
+                        "-m",
+                        "pytest",
+                        "test/test_fuzz_shared.py",
+                        "-m",
+                        "default",
+                    ],
+                ),
                 build_cmd,
                 get_subprocess_exec(args=["fuzz/run_native.sh"], env=dict(FUZZ_MAX_TIME="0")),
             ],

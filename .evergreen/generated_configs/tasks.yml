@@ -206,13 +206,28 @@ tasks:
     tags: [coverage, pr]
 
   # Fuzz tests
-  - name: fuzz-native-regression
+  - name: fuzz-regression
     commands:
       - command: subprocess.exec
         params:
           binary: bash
           args:
             - .evergreen/scripts/install-dependencies.sh
+          working_dir: src
+        type: test
+      - command: subprocess.exec
+        params:
+          binary: uv
+          args:
+            - run
+            - --extra
+            - test
+            - python
+            - -m
+            - pytest
+            - test/test_fuzz_shared.py
+            - -m
+            - default
           working_dir: src
         type: test
       - command: subprocess.exec
@@ -231,7 +246,7 @@ tasks:
           env:
             FUZZ_MAX_TIME: "0"
         type: test
-    tags: [fuzz, fuzz-native, pr]
+    tags: [fuzz, fuzz-regression, pr]
   - name: fuzz-python-full
     commands:
       - func: run tests

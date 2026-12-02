@@ -155,8 +155,9 @@ the corpus seeds from the spec seed corpus plus the committed `corpus/`
 and `regression/` units, replaying every known reproducer under ASan.
 
 Four Evergreen tasks run these scripts in one Fuzzing variant. On every
-PR it replays the whole corpus natively (`fuzz-native-regression`,
-`FUZZ_MAX_TIME=0`: each unit runs once, without mutation). On mainline
+PR it runs the python-side regression suite and replays the whole corpus
+natively (`fuzz-regression`, `FUZZ_MAX_TIME=0`: each unit runs once,
+without mutation). On mainline
 it runs the full time-boxed flows (`fuzz-python-full`,
 `fuzz-native-full`). The `fuzz-corpus-capture`
 task runs weekly, fuzzing natively into `fuzz-scratch/corpus` and

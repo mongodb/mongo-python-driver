@@ -375,18 +375,18 @@ def test_fuzz_task_wiring():
     """Test the fuzz task wiring.
 
     Four flows in one Fuzzing variant. A task's "pr" tag keeps it out of
-    mainline builds and selects it into PR patch builds, so the native
-    replay gates PRs and the full flows run only on mainline.
+    mainline builds and selects it into PR patch builds, so the regression
+    task gates PRs and the full flows run only on mainline.
     """
     tasks = {task.name: task for task in all_tasks() if "fuzz" in (task.tags or [])}
     assert sorted(tasks) == [
         "fuzz-corpus-capture",
         "fuzz-native-full",
-        "fuzz-native-regression",
         "fuzz-python-full",
+        "fuzz-regression",
     ]
     assert sorted(task.name for task in tasks.values() if "pr" in (task.tags or [])) == [
-        "fuzz-native-regression",
+        "fuzz-regression",
     ]
     variants = generate_config.create_fuzz_variants()
     assert len(variants) == 1
@@ -396,7 +396,7 @@ def test_fuzz_task_wiring():
     # All four flows share the variant, with the capture ref's weekly
     # batchtime overriding the variant's daily one.
     assert [ref.name for ref in fuzzing.tasks] == [
-        "fuzz-native-regression",
+        "fuzz-regression",
         "fuzz-python-full",
         "fuzz-native-full",
         "fuzz-corpus-capture",
@@ -405,19 +405,41 @@ def test_fuzz_task_wiring():
     assert capture_ref.batchtime == generate_config_utils.BATCHTIME_WEEK
     for name, task in tasks.items():
         assert variant_selects(fuzzing, task), name
-    # The fuzz family runs on the large rhel8.7 distro, like the other
-    # drivers' fuzz jobs.
     assert fuzzing.run_on == ["rhel8.7-large"]
     # The python flow goes through the "run tests" function: time-boxed
     # discovery on mainline.
     assert tasks["fuzz-python-full"].commands[-1].func == "run tests"
-    native_regression_run = tasks["fuzz-native-regression"].commands[-1]
-    assert native_regression_run.params["args"] == ["fuzz/run_native.sh"]
-    assert native_regression_run.params["env"] == {"FUZZ_MAX_TIME": "0"}
-    native_full_run = tasks["fuzz-native-full"].commands[-1]
-    assert native_full_run.params["args"] == ["fuzz/run_native.sh"]
-    # The full flow reads the FUZZ_MAX_TIME expansion so a configured
+    # The regression task covers both oracles: the python-side helper suite
+    # on the regular build, then the whole corpus replayed under ASan.
+    regression = tasks["fuzz-regression"].commands
+    assert regression[0].params["args"] == [".evergreen/scripts/install-dependencies.sh"]
+    assert regression[1].params["binary"] == "uv"
+    assert regression[1].params["args"] == [
+        "run",
+        "--extra",
+        "test",
+        "python",
+        "-m",
+        "pytest",
+        "test/test_fuzz_shared.py",
+        "-m",
+        "default",
+    ]
+    assert regression[2].params["args"] == ["fuzz/build_native.sh"]
+    regression_run = regression[3]
+    assert regression_run.params["args"] == ["fuzz/run_native.sh"]
+    assert regression_run.params["env"] == {"FUZZ_MAX_TIME": "0"}
+    # Script commands run bash from the src dir.
+    for cmd in (regression[0], regression[2], regression_run):
+        assert cmd.params["binary"] == "bash"
+        assert cmd.params["working_dir"] == "src"
+    # The native full flow reads the FUZZ_MAX_TIME expansion so a configured
     # budget reaches it.
+    native_full = tasks["fuzz-native-full"].commands
+    assert native_full[0].params["args"] == [".evergreen/scripts/install-dependencies.sh"]
+    assert native_full[1].params["args"] == ["fuzz/build_native.sh"]
+    native_full_run = native_full[2]
+    assert native_full_run.params["args"] == ["fuzz/run_native.sh"]
     assert "FUZZ_MAX_TIME" in native_full_run.params["include_expansions_in_env"]
     assert "env" not in native_full_run.params
     # The capture subprocess bootstraps the comment-bot github app, whose
@@ -713,27 +735,6 @@ def test_sanitizer_task_wiring():
     assert len(variants) == 1
     assert variants[0].run_on == ["rhel8.10-large"]
     assert (variants[0].expansions or {}).get("VERSION") == generate_config_utils.MAX_VERSION
-
-
-def test_fuzz_native_task_wiring():
-    """Run the native fuzz tasks' scripts with plain subprocess.exec."""
-    tasks = {task.name: task for task in all_tasks() if "fuzz-native" in (task.tags or [])}
-    assert sorted(tasks) == ["fuzz-native-full", "fuzz-native-regression"]
-    for name, task in tasks.items():
-        # Plain subprocess.exec only: no FunctionCall ("run tests") anywhere.
-        assert all(getattr(cmd, "func", None) is None for cmd in task.commands), name
-        args = [cmd.params["args"] for cmd in task.commands]
-        assert args == [
-            [".evergreen/scripts/install-dependencies.sh"],
-            ["fuzz/build_native.sh"],
-            ["fuzz/run_native.sh"],
-        ], name
-        # The get_subprocess_exec defaults: bash, from the src dir.
-        assert all(cmd.params["binary"] == "bash" for cmd in task.commands), name
-        assert all(cmd.params["working_dir"] == "src" for cmd in task.commands), name
-    # The pr tag keeps the replay off mainline and in PR patch builds.
-    assert "pr" in tasks["fuzz-native-regression"].tags
-    assert "pr" not in tasks["fuzz-native-full"].tags
 
 
 def test_upload_fuzz_artifacts_func():

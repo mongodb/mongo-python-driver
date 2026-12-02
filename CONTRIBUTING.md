@@ -450,9 +450,9 @@ The `fuzz/` directory holds coverage-guided fuzz tests for `bson`
 tests can only be run on Linux x86_64, the only platform with atheris
 wheels (CPython 3.12-3.14).
 
-- Replay the committed corpus under ASan (runs on every PR): the
-  `fuzz-native-regression` task. Local replays are covered in
-  [fuzz/README.md](fuzz/README.md).
+- Regression (runs on every PR): the `fuzz-regression` task runs the
+  python-side fuzz test suite and replays the whole corpus under ASan.
+  Local replays are covered in [fuzz/README.md](fuzz/README.md).
 - Time-boxed fuzzing for crash discovery (runs daily on Evergreen):
   `just setup-tests fuzz fuzz` then `just run-tests`.  Set `FUZZ_MAX_TIME`
   (seconds, default 300) to change the per-target budget.
