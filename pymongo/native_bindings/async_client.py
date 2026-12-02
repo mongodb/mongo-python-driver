@@ -137,19 +137,26 @@ class NativeAsyncMongoClient:
         return self.get_database(name)
 
     @property
-    def primary(self):
+    async def primary(self):
         """Address of the primary as a (host, port) tuple.
 
-        The spike's replica set is single-node, so the seed is the primary.
+        Awaitable like AsyncMongoClient.primary (the async harness awaits
+        it). The spike's replica set is single-node, so the seed is the
+        primary.
         """
         first = self._native._hosts.split(",")[0]
         host, _, port = first.rpartition(":")
         return (host, int(port))
 
     @property
-    def address(self):
+    async def address(self):
         """Address of the connected server as a (host, port) tuple."""
-        return self.primary
+        return await self.primary
+
+    @property
+    async def secondaries(self):
+        """Addresses of the secondaries; none in the spike's single-node replica set."""
+        return []
 
     async def server_info(self) -> Dict[str, Any]:
         """Build the server's buildInfo response (mirrors AsyncMongoClient.server_info)."""
