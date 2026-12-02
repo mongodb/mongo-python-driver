@@ -755,7 +755,9 @@ def create_fuzz_tasks():
             commands=[
                 install_cmd,
                 build_cmd,
-                get_subprocess_exec(args=["fuzz/run_native.sh"]),
+                get_subprocess_exec(
+                    args=["fuzz/run_native.sh"], include_expansions_in_env=["FUZZ_MAX_TIME"]
+                ),
             ],
         )
     )
@@ -785,7 +787,10 @@ def create_fuzz_tasks():
             commands=[
                 install_cmd,
                 build_cmd,
-                get_subprocess_exec(args=["fuzz/run_native.sh", "fuzz-scratch/corpus"]),
+                get_subprocess_exec(
+                    args=["fuzz/run_native.sh", "fuzz-scratch/corpus"],
+                    include_expansions_in_env=["FUZZ_MAX_TIME"],
+                ),
                 capture_cmd,
             ],
         )

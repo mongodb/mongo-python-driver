@@ -416,6 +416,9 @@ def test_fuzz_task_wiring():
     assert native_regression_run.params["env"] == {"FUZZ_MAX_TIME": "0"}
     native_full_run = tasks["fuzz-native-full"].commands[-1]
     assert native_full_run.params["args"] == ["fuzz/run_native.sh"]
+    # The full flow reads the FUZZ_MAX_TIME expansion so a configured
+    # budget reaches it.
+    assert "FUZZ_MAX_TIME" in native_full_run.params["include_expansions_in_env"]
     assert "env" not in native_full_run.params
     # The capture subprocess bootstraps the comment-bot github app, whose
     # secrets live in AWS Secrets Manager: it needs the assumed-role
@@ -432,6 +435,7 @@ def test_fuzz_task_wiring():
     assert capture_commands[0].params["args"] == [".evergreen/scripts/install-dependencies.sh"]
     assert capture_commands[1].params["args"] == ["fuzz/build_native.sh"]
     assert capture_commands[2].params["args"] == ["fuzz/run_native.sh", "fuzz-scratch/corpus"]
+    assert "FUZZ_MAX_TIME" in capture_commands[2].params["include_expansions_in_env"]
     assert capture_commands[3] is capture
 
 

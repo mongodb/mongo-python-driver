@@ -262,6 +262,8 @@ tasks:
           args:
             - fuzz/run_native.sh
           working_dir: src
+          include_expansions_in_env:
+            - FUZZ_MAX_TIME
         type: test
     tags: [fuzz, fuzz-native]
   - name: fuzz-corpus-capture
@@ -287,6 +289,8 @@ tasks:
             - fuzz/run_native.sh
             - fuzz-scratch/corpus
           working_dir: src
+          include_expansions_in_env:
+            - FUZZ_MAX_TIME
         type: test
       - command: subprocess.exec
         params:
