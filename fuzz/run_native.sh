@@ -71,7 +71,17 @@ esac
 # discovered inputs.
 mkdir -p "$CORPUS" "$SCRATCH"
 if [ "$#" -eq 0 ]; then
-    rm -rf "$CORPUS"
+    # The reset is scoped to the scratch area: a symlink at the default
+    # corpus path must not redirect the deletion into tracked sources
+    # (PYTHON-6169).
+    case "$CORPUS" in
+        "$SCRATCH"/*) rm -rf "$CORPUS" ;;
+        *)
+            echo "ERROR: the default corpus path resolved outside fuzz-scratch." >&2
+            echo "Remove the symlink or pass the corpus directory explicitly." >&2
+            exit 1
+            ;;
+    esac
     mkdir -p "$CORPUS"
 fi
 ZIP="$SCRATCH/native-corpus-seed.zip"
