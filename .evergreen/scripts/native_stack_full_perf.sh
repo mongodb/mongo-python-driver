@@ -100,9 +100,16 @@ fi
 
 mkdir -p results
 
-# Full-length runs (NUM_ITERATIONS=100; no FASTBENCH): four passes in
-# swapped order — base, native, native, base — on this host. Each pass
-# takes roughly half an hour.
+# The perf suites' four knobs are environment-overridable (defaults: 100
+# iterations, 30/60s floors, 10000 docs). The task passes them through so
+# a patch can run a quick approximation tier (--param NUM_ITERATIONS=10
+# --param MIN_ITERATION_TIME=3 --param MAX_ITERATION_TIME=6); unset means
+# the full-length defaults.
+echo "Benchmark knobs: NUM_ITERATIONS=${NUM_ITERATIONS:-unset(default)} MIN_ITERATION_TIME=${MIN_ITERATION_TIME:-unset(default)} MAX_ITERATION_TIME=${MAX_ITERATION_TIME:-unset(default)} NUM_DOCS=${NUM_DOCS:-unset(default)}"
+
+# Full-length runs (four passes in swapped order — base, native, native,
+# base — on this host. Each pass takes roughly half an hour at the
+# defaults.
 run_pass() {
   local output=$1 native=$2
   local envs=()

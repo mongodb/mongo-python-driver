@@ -1098,6 +1098,12 @@ def create_native_stack_perf_tasks():
                 "SUITE",
                 "FFI_REPO",
                 "FFI_BRANCH",
+                # Benchmark knobs for a quick approximation tier; unset on
+                # the full-length run (the suites' defaults apply).
+                "NUM_ITERATIONS",
+                "MIN_ITERATION_TIME",
+                "MAX_ITERATION_TIME",
+                "NUM_DOCS",
             ],
             args=[".evergreen/scripts/native_stack_full_perf.sh"],
         )

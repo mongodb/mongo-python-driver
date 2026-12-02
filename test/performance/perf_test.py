@@ -73,10 +73,13 @@ pytestmark = pytest.mark.perf
 # Spec says to use at least 1 minute cumulative execution time and up to 100 iterations or 5 minutes
 # but that makes the benchmarks too slow.
 # Instead, we use at least 30 seconds and at most 60 seconds.
-NUM_ITERATIONS = 100
-MIN_ITERATION_TIME = 30
-MAX_ITERATION_TIME = 60
-NUM_DOCS = 10000
+# The four constants are environment-overridable (NUM_ITERATIONS,
+# MIN_ITERATION_TIME, MAX_ITERATION_TIME, NUM_DOCS) so an Evergreen patch
+# can run a quick approximation tier without FASTBENCH's 2-iteration floor.
+NUM_ITERATIONS = int(os.getenv("NUM_ITERATIONS", "100"))
+MIN_ITERATION_TIME = float(os.getenv("MIN_ITERATION_TIME", "30"))
+MAX_ITERATION_TIME = float(os.getenv("MAX_ITERATION_TIME", "60"))
+NUM_DOCS = int(os.getenv("NUM_DOCS", "10000"))
 # When debugging or prototyping it's often useful to run the benchmarks locally, set FASTBENCH=1 to
 # run quickly.
 if bool(os.getenv("FASTBENCH")):

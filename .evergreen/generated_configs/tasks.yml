@@ -378,6 +378,10 @@ tasks:
             - SUITE
             - FFI_REPO
             - FFI_BRANCH
+            - NUM_ITERATIONS
+            - MIN_ITERATION_TIME
+            - MAX_ITERATION_TIME
+            - NUM_DOCS
         type: test
       - func: upload native stack perf artifacts
         vars:
@@ -406,6 +410,10 @@ tasks:
             - SUITE
             - FFI_REPO
             - FFI_BRANCH
+            - NUM_ITERATIONS
+            - MIN_ITERATION_TIME
+            - MAX_ITERATION_TIME
+            - NUM_DOCS
         type: test
       - func: upload native stack perf artifacts
         vars:
