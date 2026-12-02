@@ -459,8 +459,8 @@ def test_fuzz_task_wiring():
     fuzzing = variants[0]
     assert not fuzzing.tags
     assert fuzzing.batchtime == generate_config_utils.BATCHTIME_DAY
-    # All four flows share the variant. The capture ref carries its own
-    # weekly batchtime, which overrides the variant's daily one.
+    # All four flows share the variant, with the capture ref's weekly
+    # batchtime overriding the variant's daily one.
     assert [ref.name for ref in fuzzing.tasks] == [
         "fuzz-native-regression",
         "fuzz-python-full",
@@ -553,11 +553,11 @@ def test_ensure_openssl3_escapes_persisted_values(monkeypatch, tmp_path):
 
     setup_tests.ensure_openssl3()
 
-    # The payload must not have executed at write time...
+    # The payload must not have executed at write time.
     assert not (Path.cwd() / "pwned.txt").exists()
     assert not (tmp_path / "pwned.txt").exists()
-    # ...nor when the persisted environment is sourced: the values round-trip
-    # literally.
+    # The exported values must round-trip literally through the persisted
+    # environment file.
     env = subprocess.run(  # noqa: S603
         ["/bin/bash", "-c", '. "$1" >/dev/null && env', "bash", str(env_file)],
         capture_output=True,
@@ -733,8 +733,8 @@ def test_crypt_shared_escapes_backslashes(monkeypatch, tmp_path):
     env_file = tmp_path / "test-env.sh"
     monkeypatch.setattr(utils, "ENV_FILE", env_file)
     monkeypatch.setattr(setup_tests, "ENV_FILE", env_file)
-    # The secrets service writes the path bash-escaped; read_env sees the
-    # literal, so persist its escaping.
+    # The secrets service writes the path bash-escaped, so persist its
+    # escaping for read_env to see the literal.
     escaped_payload = "\\$(touch cs-pwned.txt)"
     literal_payload = "$(touch cs-pwned.txt)"
     drivers_tools = tmp_path / "drivers-tools"

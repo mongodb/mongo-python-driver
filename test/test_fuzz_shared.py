@@ -17,10 +17,9 @@ import fuzz_shared  # type: ignore[import-not-found]
 OVERREAD_INPUT = b"\x08\x00\x00\x00\x0b\x61\x00\x00"
 
 
-# Explicit "default" markers: the repo's collection hook only auto-marks
-# items with no markers, and @pytest.mark.parametrize is a marker, so the
-# parametrized tests would otherwise be deselected by the default
-# "-m default or default_async" filter.
+# Explicit "default" markers: the collection hook auto-marks only unmarked
+# modules, so parametrized tests would be deselected by the repo's
+# default-marker filter.
 @pytest.mark.default
 @pytest.mark.parametrize("data", [b"", b"\x08\x00\x00\x00\x00", OVERREAD_INPUT])
 def test_input_views_bytes_by_default(monkeypatch, data):
