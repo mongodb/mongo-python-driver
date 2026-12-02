@@ -509,20 +509,31 @@ def create_native_stack_variants():
 
 
 def create_native_stack_perf_variants():
-    # Patch-only variant on the perf host: the full-length (NUM_ITERATIONS=
-    # 100) benchmark runs for the PYTHON-6301 native Rust stack — one task
-    # per suite, running in parallel on separate hosts from the perf pool.
-    # The host must be a stable, quiet machine and each suite's comparison
-    # stays on one host; patch-only keeps the variant off mainline builds
-    # and leaves the .perf suite's own assignment untouched.
+    # Patch-only variants on the perf host: the full-length
+    # (NUM_ITERATIONS=100) benchmark runs for the PYTHON-6301 native Rust
+    # stack — one variant per suite, running in parallel on separate hosts
+    # from the perf pool. Each variant carries SUITE as an expansion (the
+    # task script and artifact upload read it); shrub's EvgTask model has
+    # no task-level expansions, so the suite cannot live on the task.
+    # Each suite's comparison stays on one host; patch-only keeps the
+    # variants off mainline builds and leaves the .perf suite's own
+    # assignment untouched.
     host = HOSTS["perf"]
     return [
         create_variant(
-            ["native-stack-perf-sync", "native-stack-perf-async"],
-            "Native Rust Stack Perf",
+            ["native-stack-perf-sync"],
+            "Native Rust Stack Perf Sync",
             host=host,
             patch_only=True,
-        )
+            expansions={"SUITE": "sync"},
+        ),
+        create_variant(
+            ["native-stack-perf-async"],
+            "Native Rust Stack Perf Async",
+            host=host,
+            patch_only=True,
+            expansions={"SUITE": "async"},
+        ),
     ]
 
 
@@ -1082,7 +1093,6 @@ def create_native_stack_perf_tasks():
             # Match the spike methodology's server: a replica set (the
             # plan's Task 7 runs against one).
             TOPOLOGY="replica_set",
-            SUITE=suite,
             UV_PYTHON=PERF_PYTHON_VERSION,
             UV_PYTHON_PREFERENCE="only-managed",
         )
@@ -1090,7 +1100,8 @@ def create_native_stack_perf_tasks():
         # The script drives uv itself (setup-tests.sh + the benchmark
         # runs), so the pinned-uv variables must be in its environment
         # (the script sources setup-dev-env.sh to put the pinned uv first
-        # on PATH). SUITE selects the suite and names the outputs.
+        # on PATH). SUITE comes from the variant's expansions and selects
+        # the suite and names the outputs.
         perf_func = get_subprocess_exec(
             include_expansions_in_env=[
                 "UV_PYTHON",

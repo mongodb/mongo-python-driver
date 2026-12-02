@@ -363,7 +363,6 @@ tasks:
           VERSION: v8.0-perf
           SSL: nossl
           TOPOLOGY: replica_set
-          SUITE: sync
           UV_PYTHON: 3.11.9
           UV_PYTHON_PREFERENCE: only-managed
       - command: subprocess.exec
@@ -395,7 +394,6 @@ tasks:
           VERSION: v8.0-perf
           SSL: nossl
           TOPOLOGY: replica_set
-          SUITE: async
           UV_PYTHON: 3.11.9
           UV_PYTHON_PREFERENCE: only-managed
       - command: subprocess.exec

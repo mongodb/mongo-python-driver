@@ -290,14 +290,24 @@ buildvariants:
     tags: [pr]
 
   # Native stack perf tests
-  - name: native-rust-stack-perf
+  - name: native-rust-stack-perf-sync
     patch_only: true
     tasks:
       - name: native-stack-perf-sync
-      - name: native-stack-perf-async
-    display_name: Native Rust Stack Perf
+    display_name: Native Rust Stack Perf Sync
     run_on:
       - rhel90-dbx-perf-large
+    expansions:
+      SUITE: sync
+  - name: native-rust-stack-perf-async
+    patch_only: true
+    tasks:
+      - name: native-stack-perf-async
+    display_name: Native Rust Stack Perf Async
+    run_on:
+      - rhel90-dbx-perf-large
+    expansions:
+      SUITE: async
 
   # Native stack tests
   - name: native-rust-stack
