@@ -27,7 +27,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyBytes, PyList, PyModule, PyTuple};
 
 use buffer::Buffer;
-use decode::BSON_MIN_SIZE;
+use decode::{BSON_MAX_SIZE, BSON_MIN_SIZE};
 use errors::invalid_bson;
 use options::CodecOptionsData;
 use types::Types;
@@ -274,13 +274,24 @@ fn _decode_all_from_ptrs<'py>(
         if doc_ptr.is_null() {
             return Err(invalid_bson(py, "null document pointer"));
         }
-        // Read the document's size prefix, then decode the whole document.
+        // Read the document's size prefix and validate it BEFORE
+        // constructing the slice: a lying prefix must not become an
+        // oversized from_raw_parts view (mirrors read_size_prefix's
+        // bounds; PYTHON-6301 review hardening).
         let size_bytes = unsafe { std::slice::from_raw_parts(doc_ptr, 4) };
-        let size = u32::from_le_bytes(size_bytes.try_into().unwrap()) as usize;
-        if size < BSON_MIN_SIZE {
+        let size = i32::from_le_bytes(size_bytes.try_into().unwrap());
+        if size < BSON_MIN_SIZE as i32 {
             return Err(invalid_bson(py, "objsize too small"));
         }
+        if size as usize > BSON_MAX_SIZE {
+            return Err(invalid_bson(py, "objsize too large"));
+        }
+        let size = size as usize;
         let data = unsafe { std::slice::from_raw_parts(doc_ptr, size) };
+        // The document must be NUL-terminated like the C requires.
+        if data[size - 1] != 0 {
+            return Err(invalid_bson(py, "document not null terminated"));
+        }
         let input = decode::DecodeInput { data, owner: None };
         let value = decode::elements_to_dict(py, &input, data, &options)
             .map(|(value, _)| value)?;

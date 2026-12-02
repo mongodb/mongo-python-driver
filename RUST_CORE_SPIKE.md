@@ -132,9 +132,15 @@ Rust runtime init — a fork-safety gap) and the two GridFS benchmarks
 ## Step 6: Compare
 
 ```
+.venv/bin/python tools/merge_perf_results.py \
+  results/results_base_sync_a.json results/results_base_sync_b.json \
+  results/results_base_sync.json
+.venv/bin/python tools/merge_perf_results.py \
+  results/results_native_sync_a.json results/results_native_sync_b.json \
+  results/results_native_sync.json
 tools/compare_bson_perf.py results/results_base_sync.json results/results_native_sync.json
 ```
 
-with the merged means produced by the merge snippet in
-`.evergreen/scripts/bson_codec_compare.sh`. See `BENCHMARK_RESULTS.md`
-for the resulting tables and analysis.
+(and the async pairs the same way). See `BENCHMARK_RESULTS.md` for the
+resulting tables and analysis. The merge tool is pinned by
+`tools/test_merge_perf_results.py`.

@@ -20,7 +20,7 @@ def merge(paths, out):
                 name = result["info"]["test_name"]
                 values.setdefault(name, []).append(result)
     merged = []
-    for results in sorted(values.values()):
+    for _, results in sorted(values.items()):
         # Carry the first run's entry through unchanged (info, args,
         # improvement_direction, measurement_unit — perf_test.py's schema)
         # and replace only the throughput value with the mean of the runs.

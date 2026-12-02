@@ -363,6 +363,18 @@ class NativeSyncMongoClient:
 
     def bulk_write(self, operations: Sequence, ordered: bool = True, **kwargs: Any):
         """Client-level bulk write: each operation carries its namespace."""
+        if not ordered:
+            raise UnsupportedOperationError(
+                "unordered bulk_write is not supported by the native stack; "
+                "operations run sequentially and stop on the first error"
+            )
+
+        if not ordered:
+            raise UnsupportedOperationError(
+                "unordered bulk_write is not supported by the native stack; "
+                "operations run sequentially and stop on the first error"
+            )
+
         from pymongo.results import BulkWriteResult
 
         counts = {"nInserted": 0, "nMatched": 0, "nModified": 0, "nRemoved": 0, "nUpserted": 0}
@@ -587,6 +599,7 @@ class NativeSyncCollection:
         """
         # Add _ids if not present (must happen in Python to track inserted_ids)
         # Modify documents in place like PyMongo does
+        documents = list(documents)
         id_list = []
         for doc in documents:
             if "_id" not in doc:
@@ -601,7 +614,7 @@ class NativeSyncCollection:
 
         session_handle = session._handle if session else None
 
-        bridge = SyncCallbackBridge(lambda r: _convert_insert_many(r, self._codec_options))
+        bridge = SyncCallbackBridge(lambda r: None)  # IDs already tracked client-side
         self._database._client._native.insert_many(
             self._database.name,
             self._name,

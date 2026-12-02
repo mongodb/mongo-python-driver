@@ -21,11 +21,17 @@ or SyncCallbackBridge to integrate with async/await or blocking patterns.
 
 from __future__ import annotations
 
+import time
 from typing import TYPE_CHECKING, Any, Dict
 
 from pymongo.native_bindings._errors import convert_error
 from pymongo.native_bindings._ffi import ffi, get_lib
 from pymongo.native_bindings._marshalling import BsonMarshaller
+
+# Callbacks whose operation never completed (timeout paths). cffi zeroes
+# a GC'd callback, so a late invocation from the Rust core must find the
+# Python object alive (PYTHON-6301).
+_PENDING_CALLBACKS: list = []
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -164,11 +170,14 @@ class NativeClient:
             done = []
             on_destroy = ffi.callback("void(void*)", lambda userdata: done.append(True))
             self._lib.mongo_client_destroy(self._client, on_destroy, ffi.NULL)
-            import time
-
             deadline = time.monotonic() + 30
             while not done and time.monotonic() < deadline:
                 time.sleep(0.005)
+            if not done:
+                # The runtime is wedged and may still invoke the callback.
+                # Keep it alive: a GC'd cffi callback aborts the process
+                # when invoked (review finding 8).
+                _PENDING_CALLBACKS.append(on_destroy)
             self._closed = True
             self._client = ffi.NULL
 

@@ -24,6 +24,7 @@ from __future__ import annotations
 import unittest
 
 from bson import ObjectId
+from pymongo.errors import BulkWriteError
 from pymongo.native_bindings import (
     NativeAsyncMongoClient,
     UnsupportedOperationError,
@@ -159,6 +160,24 @@ class TestNativeFFIAsyncCRUD(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.bulk_api_result["nMatched"], 1)
         self.assertEqual(result.bulk_api_result["nRemoved"], 1)
         self.assertEqual(len(await self.coll.find().to_list()), 1)
+
+    async def test_bulk_write_unsupported_op(self):
+        with self.assertRaises(UnsupportedOperationError):
+            await self.coll.bulk_write([object()])
+
+    async def test_client_bulk_write_requires_namespace(self):
+        with self.assertRaises(UnsupportedOperationError):
+            await self.client.bulk_write([InsertOne({"x": 1})])
+
+    async def test_duplicate_key_insert_many_raises_bulk_write_error(self):
+        """Duplicate-key write errors must surface with their details."""
+        await self.coll.insert_one({"_id": 1})
+        with self.assertRaises(BulkWriteError) as ctx:
+            await self.coll.insert_many([{"_id": 1}])
+        write_errors = ctx.exception.details["writeErrors"]
+        self.assertEqual(len(write_errors), 1)
+        self.assertEqual(write_errors[0]["index"], 0)
+        self.assertEqual(write_errors[0]["code"], 11000)
 
     async def test_count_documents(self):
         await self.coll.insert_many([{"x": 1}, {"x": 1}, {"x": 2}])

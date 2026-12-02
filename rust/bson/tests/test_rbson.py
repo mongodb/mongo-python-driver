@@ -1478,3 +1478,31 @@ def test_decode_all_from_ptrs_matches_cbson():
         assert off + size == bounds[i + 1]
         expected.append(_cbson._bson_to_dict(raw[off : off + size], OPTIONS))
     assert decoded == expected
+
+
+def test_decode_all_from_ptrs_rejects_lying_size_prefix():
+    # A document whose size prefix lies beyond 16 MiB (or below the BSON
+    # minimum) must be rejected, not turned into an oversized slice
+    # (review hardening: mirror read_size_prefix's bounds).
+    import cffi
+
+    good = _cbson._dict_to_bson({"_id": 1}, False, OPTIONS, True)
+    cffi_mod = cffi.FFI()
+    for bad_doc in (
+        b"\xff\xff\xff\xff" + b"\x00" * 4,  # size 0xffffffff, 8 bytes total
+        b"\x02\x00\x00\x00\x00",  # size 2, below BSON_MIN_SIZE
+    ):
+        # Pointer array: [ptr_to_bad, ptr_to_good] so the bad one is hit first.
+        raw = bad_doc + good
+        base = cffi_mod.from_buffer("const uint8_t[]", raw)
+        base_addr = int(cffi_mod.cast("uintptr_t", base))
+        ptr_array = cffi_mod.new(
+            "uint8_t*[]",
+            [
+                cffi_mod.cast("uint8_t*", base_addr),
+                cffi_mod.cast("uint8_t*", base_addr + len(bad_doc)),
+            ],
+        )
+        array_addr = int(cffi_mod.cast("uintptr_t", ptr_array))
+        with pytest.raises(InvalidBSON):
+            _rbson._decode_all_from_ptrs(array_addr, 2, OPTIONS)

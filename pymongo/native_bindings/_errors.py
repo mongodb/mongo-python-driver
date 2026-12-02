@@ -139,13 +139,40 @@ def convert_error(error_ptr) -> PyMongoError:
     elif error_type == _ERROR_TYPE_SHUTDOWN:
         return InvalidOperation("Client has been closed")
 
-    elif error_type == _ERROR_TYPE_INSERT_MANY:
-        # TODO: Build proper BulkWriteError with write_errors
-        return BulkWriteError({"writeErrors": [], "writeConcernErrors": []})
+    elif error_type in (_ERROR_TYPE_INSERT_MANY, _ERROR_TYPE_BULK_WRITE):
+        # InsertManyError and BulkWriteError share the write-errors shape
+        # (WriteError entries plus an optional WriteConcernError). Map them
+        # into pymongo's BulkWriteError details (PYTHON-6301).
+        from pymongo.native_bindings._ffi import ffi
 
-    elif error_type == _ERROR_TYPE_BULK_WRITE:
-        # TODO: Build proper BulkWriteError with write_errors
-        return BulkWriteError({"writeErrors": [], "writeConcernErrors": []})
+        if error_type == _ERROR_TYPE_INSERT_MANY:
+            err = error_union.insert_many
+            write_errors = err.write_errors
+            write_errors_len = err.write_errors_len
+            write_concern_error = err.write_concern_error
+        else:
+            err = error_union.bulk_write
+            write_errors = err.write_errors
+            write_errors_len = err.write_errors_len
+            write_concern_error = err.write_concern_error
+
+        details: dict = {
+            "writeErrors": [
+                {
+                    "index": write_errors[i].index,
+                    "code": write_errors[i].code,
+                    "errmsg": _ffi_string(write_errors[i].message) or "",
+                }
+                for i in range(write_errors_len)
+            ],
+            "writeConcernErrors": [],
+        }
+        if write_concern_error != ffi.NULL:
+            details["writeConcernError"] = {
+                "code": write_concern_error.code,
+                "errmsg": _ffi_string(write_concern_error.message) or "",
+            }
+        return BulkWriteError(details)
 
     else:
         return PyMongoError(f"Unknown error type: {error_type}")

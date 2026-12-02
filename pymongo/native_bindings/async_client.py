@@ -21,6 +21,7 @@ UnsupportedOperationError.
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING, Any, Dict, List, Self
 
 # Rust-backed batch encode/decode hot paths, shared with the sync client
@@ -116,7 +117,9 @@ class NativeAsyncMongoClient:
         self._codec_options = kwargs.get("codec_options", DEFAULT_CODEC_OPTIONS)
 
     async def close(self) -> None:
-        self._native.close()
+        # The blocking destroy wait must not run on the event loop
+        # (review finding: close() busy-polls up to 30 s).
+        await asyncio.to_thread(self._native.close)
 
     async def __aenter__(self) -> Self:
         return self
@@ -162,6 +165,18 @@ class NativeAsyncMongoClient:
 
     async def bulk_write(self, operations: Sequence, ordered: bool = True, **kwargs: Any):
         """Client-level bulk write: each operation carries its namespace."""
+        if not ordered:
+            raise UnsupportedOperationError(
+                "unordered bulk_write is not supported by the native stack; "
+                "operations run sequentially and stop on the first error"
+            )
+
+        if not ordered:
+            raise UnsupportedOperationError(
+                "unordered bulk_write is not supported by the native stack; "
+                "operations run sequentially and stop on the first error"
+            )
+
         from pymongo.results import BulkWriteResult
 
         counts = {"nInserted": 0, "nMatched": 0, "nModified": 0, "nRemoved": 0, "nUpserted": 0}
@@ -313,6 +328,7 @@ class NativeAsyncCollection:
     ) -> InsertManyResult:
         """Insert multiple documents."""
         # Add _ids if not present (must happen in Python to track inserted_ids)
+        documents = list(documents)
         id_list = []
         for doc in documents:
             if "_id" not in doc:

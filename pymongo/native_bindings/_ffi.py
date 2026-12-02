@@ -683,24 +683,6 @@ ffi.cdef("""
         void *userdata
     );
 
-    /* Read/Write Concern */
-    typedef struct ReadConcernOptions {
-        const char *level;
-    } ReadConcernOptions;
-
-    typedef struct WriteConcernOptions {
-        int32_t w;
-        const char *w_tag;
-        int8_t journal;
-        int64_t w_timeout_ms;
-    } WriteConcernOptions;
-
-    typedef struct ReadPreferenceOptions {
-        const Bson *tags;
-        int64_t max_staleness_seconds;
-        const Bson *hedge;
-    } ReadPreferenceOptions;
-
     /* Callback dispatch (trampoline) */
     typedef struct PendingCallback PendingCallback;
     typedef void (*DispatchFn)(PendingCallback *pending, void *context);

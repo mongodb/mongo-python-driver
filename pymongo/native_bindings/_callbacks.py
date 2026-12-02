@@ -33,6 +33,10 @@ if TYPE_CHECKING:
 
 T = TypeVar("T")
 
+# Bridges whose wait() timed out while their operation was still
+# outstanding (PYTHON-6301).
+_LEAKED_BRIDGES: list = []
+
 
 class AsyncCallbackBridge(Generic[T]):
     """Bridge that converts FFI callbacks to asyncio Futures.
@@ -49,7 +53,7 @@ class AsyncCallbackBridge(Generic[T]):
         Args:
             result_converter: Function to convert the FFI result to Python type.
         """
-        self._loop = asyncio.get_event_loop()
+        self._loop = asyncio.get_running_loop()
         self._future: asyncio.Future[T] = self._loop.create_future()
         self._result_converter = result_converter
         # Must keep a strong reference to prevent GC
@@ -162,6 +166,11 @@ class SyncCallbackBridge(Generic[T]):
             TimeoutError: If the wait timed out.
         """
         if not self._event.wait(timeout):
+            # The operation may still complete and invoke the FFI callback
+            # (which holds a handle to this bridge). Keep the bridge alive:
+            # a GC'd cffi callback aborts the process when invoked
+            # (PYTHON-6301).
+            _LEAKED_BRIDGES.append(self)
             raise TimeoutError("Operation timed out waiting for callback")
 
         if self._error is not None:

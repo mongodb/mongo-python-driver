@@ -25,6 +25,7 @@ from __future__ import annotations
 import unittest
 
 from bson import ObjectId
+from pymongo.errors import BulkWriteError
 from pymongo.native_bindings import (
     NativeSyncMongoClient,
     NativeSyncSession,
@@ -195,6 +196,24 @@ class TestNativeFFISyncCRUD(unittest.TestCase):
         self.assertEqual(result.bulk_api_result["nMatched"], 1)
         self.assertEqual(result.bulk_api_result["nRemoved"], 1)
         self.assertEqual(len(list(self.coll.find())), 1)
+
+    def test_bulk_write_unsupported_op(self):
+        with self.assertRaises(UnsupportedOperationError):
+            self.coll.bulk_write([object()])
+
+    def test_client_bulk_write_requires_namespace(self):
+        with self.assertRaises(UnsupportedOperationError):
+            self.client.bulk_write([InsertOne({"x": 1})])
+
+    def test_duplicate_key_insert_many_raises_bulk_write_error(self):
+        """Duplicate-key write errors must surface with their details."""
+        self.coll.insert_one({"_id": 1})
+        with self.assertRaises(BulkWriteError) as ctx:
+            self.coll.insert_many([{"_id": 1}])
+        write_errors = ctx.exception.details["writeErrors"]
+        self.assertEqual(len(write_errors), 1)
+        self.assertEqual(write_errors[0]["index"], 0)
+        self.assertEqual(write_errors[0]["code"], 11000)
 
     # -- aggregation and counts -------------------------------------------
 
