@@ -1,20 +1,24 @@
 #!/bin/bash
-# Full-length performance runs for the PYTHON-6301 native Rust stack.
+# Full-length performance runs for the PYTHON-6301 native Rust stack —
+# one suite per task (SUITE=sync|async selects which).
 #
-# Runs both performance suites (sync and async) for both arms — the
-# current driver and the native Rust stack — in swapped order (base,
-# native, native, base), merges each swapped-order pair to the
-# per-benchmark mean (cancelling thermal drift over the window), and
-# prints the comparison tables.
+# Runs one performance suite for both arms — the current driver and the
+# native Rust stack — in swapped order (base, native, native, base) on
+# this host, merges each swapped-order pair to the per-benchmark mean
+# (cancelling thermal drift over the window), and writes the comparison
+# table. The sync and async tasks run in parallel on separate hosts; each
+# suite's comparison stays on one host, which is what the arm comparison
+# requires.
 #
 # Requires the MongoDB server started (the perf tests' setUpClass
 # connects); the Evergreen task runs `run server` first. Locally:
 #   TOPOLOGY=replica_set MONGODB_VERSION=8.0 just run-server
 #
 # The FFI source comes from the fork branch below. Override at patch time
-# with -v FFI_REPO=... -v FFI_BRANCH=... if the branch moves.
+# with --param FFI_REPO=... --param FFI_BRANCH=... if the branch moves.
 set -euo pipefail
 
+SUITE="${SUITE:?SUITE must be 'sync' or 'async'}"
 FFI_REPO="${FFI_REPO:-https://github.com/blink1073/mongo-rust-driver.git}"
 FFI_BRANCH="${FFI_BRANCH:-ffi-python-6301}"
 
@@ -30,7 +34,7 @@ cd "$ROOT_DIR"
 . "$SCRIPT_DIR/setup-dev-env.sh"
 
 # Provision the perf environment: venv, benchmark data, test-env.sh.
-bash "$SCRIPT_DIR/setup-tests.sh" perf sync
+bash "$SCRIPT_DIR/setup-tests.sh" perf "$SUITE"
 
 # Source the env written by setup_tests.py (TEST_PATH, UV_ARGS, ...).
 if [ -f "$SCRIPT_DIR/test-env.sh" ]; then
@@ -89,13 +93,18 @@ export LIBMONGODB_PATH="$(pwd)/target/release/libmongodb.so"
 echo "LIBMONGODB_PATH=$LIBMONGODB_PATH"
 cd "$ROOT_DIR"
 
+PERF_SUITE="perf_test.py"
+if [ "$SUITE" = "async" ]; then
+  PERF_SUITE="async_perf_test.py"
+fi
+
 mkdir -p results
 
-# Full-length runs (NUM_ITERATIONS=100; no FASTBENCH): eight passes in
-# swapped order — base, native, native, base — per suite. Each pass takes
-# roughly half an hour; the task's exec timeout covers the whole window.
+# Full-length runs (NUM_ITERATIONS=100; no FASTBENCH): four passes in
+# swapped order — base, native, native, base — on this host. Each pass
+# takes roughly half an hour.
 run_pass() {
-  local suite=$1 output=$2 native=$3
+  local output=$1 native=$2
   local envs=()
   if [ "$native" = "native" ]; then
     envs+=(PYMONGO_NATIVE=1 BSON_IMPL=rust)
@@ -103,48 +112,32 @@ run_pass() {
   echo "=== PASS $output ==="
   env "${envs[@]}" TEST_PATH="$TEST_PATH" LIBMONGODB_PATH="$LIBMONGODB_PATH" \
     OUTPUT_FILE="results/$output" \
-    .venv/bin/python -m pytest "test/performance/$suite" -m perf -q
+    .venv/bin/python -m pytest "test/performance/$PERF_SUITE" -m perf -q
 }
 
-run_pass perf_test.py     results_base_sync_a.json     base
-run_pass perf_test.py     results_native_sync_a.json   native
-run_pass perf_test.py     results_native_sync_b.json   native
-run_pass perf_test.py     results_base_sync_b.json     base
-
-run_pass async_perf_test.py results_base_async_a.json   base
-run_pass async_perf_test.py results_native_async_a.json native
-run_pass async_perf_test.py results_native_async_b.json native
-run_pass async_perf_test.py results_base_async_b.json   base
+run_pass "results_base_${SUITE}_a.json" base
+run_pass "results_native_${SUITE}_a.json" native
+run_pass "results_native_${SUITE}_b.json" native
+run_pass "results_base_${SUITE}_b.json" base
 
 echo "=== Merging swapped-order pairs ==="
 .venv/bin/python tools/merge_perf_results.py \
-  results/results_base_sync_a.json results/results_base_sync_b.json \
-  results/results_base_sync.json
+  "results/results_base_${SUITE}_a.json" "results/results_base_${SUITE}_b.json" \
+  "results/results_base_${SUITE}.json"
 .venv/bin/python tools/merge_perf_results.py \
-  results/results_native_sync_a.json results/results_native_sync_b.json \
-  results/results_native_sync.json
-.venv/bin/python tools/merge_perf_results.py \
-  results/results_base_async_a.json results/results_base_async_b.json \
-  results/results_base_async.json
-.venv/bin/python tools/merge_perf_results.py \
-  results/results_native_async_a.json results/results_native_async_b.json \
-  results/results_native_async.json
+  "results/results_native_${SUITE}_a.json" "results/results_native_${SUITE}_b.json" \
+  "results/results_native_${SUITE}.json"
 
-echo "=== Comparison tables ==="
+echo "=== Comparison table ==="
 # The table's column headers are labeled C/Rust from the codec spike; the
 # columns here are base/native.
 .venv/bin/python tools/compare_bson_perf.py \
-  results/results_base_sync.json results/results_native_sync.json \
-  | tee results/native_stack_comparison_sync.md
-.venv/bin/python tools/compare_bson_perf.py \
-  results/results_base_async.json results/results_native_async.json \
-  | tee results/native_stack_comparison_async.md
+  "results/results_base_${SUITE}.json" "results/results_native_${SUITE}.json" \
+  | tee "results/native_stack_comparison_${SUITE}.md"
 
 # Archive the raw pass files alongside the merged results.
-tar czf results/results_raw_passes.tgz -C results \
-  results_base_sync_a.json results_base_sync_b.json \
-  results_native_sync_a.json results_native_sync_b.json \
-  results_base_async_a.json results_base_async_b.json \
-  results_native_async_a.json results_native_async_b.json
+tar czf "results/results_raw_passes_${SUITE}.tgz" -C results \
+  "results_base_${SUITE}_a.json" "results_base_${SUITE}_b.json" \
+  "results_native_${SUITE}_a.json" "results_native_${SUITE}_b.json"
 
-echo "=== Full-length runs complete ==="
+echo "=== Full-length $SUITE runs complete ==="

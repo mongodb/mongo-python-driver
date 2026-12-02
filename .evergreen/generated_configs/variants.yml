@@ -293,7 +293,8 @@ buildvariants:
   - name: native-rust-stack-perf
     patch_only: true
     tasks:
-      - name: native-stack-perf
+      - name: native-stack-perf-sync
+      - name: native-stack-perf-async
     display_name: Native Rust Stack Perf
     run_on:
       - rhel90-dbx-perf-large
