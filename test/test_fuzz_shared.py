@@ -56,10 +56,7 @@ def test_input_views_native_adds_sentinel_free_array(monkeypatch, data):
 
 
 def test_array_view_decodes_like_bytes():
-    """Test that bson.decode() accepts an array view like bytes.
-
-    The decoded result must equal the bytes result.
-    """
+    """Test that bson.decode() accepts an array view like bytes."""
     import bson
 
     doc = bson.encode({"a": "bc", "b": 123})
@@ -71,7 +68,6 @@ def test_overread_input_rejected_for_both_views():
 
     The C extension's regex decoder is bounds-checked (PYTHON-6110), so the
     over-read is rejected rather than masked by bytes' hidden NUL sentinel.
-    The sentinel-free array view decodes exactly like bytes.
     """
     import bson
 
@@ -116,9 +112,8 @@ def fuzz_targets(monkeypatch):
 def test_targets_handle_every_view(fuzz_targets, monkeypatch, data):
     """Run every target's TestOneInput over both views.
 
-    decode and decode_all see both views; fuzz_is_valid keeps is_valid()
-    on the raw bytes (it raises TypeError for other buffers) and runs
-    only decode() over both views.
+    fuzz_is_valid keeps is_valid() on the raw bytes (it raises TypeError
+    for other buffers) and runs only decode() over both views.
     """
     monkeypatch.setenv("FUZZ_NATIVE", "1")
     fuzz_decode, fuzz_decode_all, fuzz_is_valid = fuzz_targets
@@ -129,10 +124,7 @@ def test_targets_handle_every_view(fuzz_targets, monkeypatch, data):
 
 
 def test_targets_accept_valid_documents_in_native_mode(fuzz_targets, monkeypatch):
-    """Round-trip a valid document through every view in native mode.
-
-    The targets' consistency assertions must not fail.
-    """
+    """Round-trip a valid document through every view in native mode."""
     monkeypatch.setenv("FUZZ_NATIVE", "1")
     fuzz_decode, fuzz_decode_all, fuzz_is_valid = fuzz_targets
 
@@ -148,11 +140,7 @@ def test_regression_files_replay_cleanly(fuzz_targets, monkeypatch):
     """Replay every committed reproducer in fuzz/regression/decode__*.
 
     Each must replay cleanly through both implementations over every input
-    view: the C extension and pure-Python must agree, and no exception may
-    escape the targets' expected-error handling. Includes the PYTHON-6256
-    reproducers for the array-decoding heap-buffer-overflow reads found by
-    PYTHON-6169's native ASan fuzzer (the sanitizer replay is covered by
-    the fuzz-native task).
+    view: no exception may escape the targets' expected-error handling.
     """
     monkeypatch.setenv("FUZZ_NATIVE", "1")
     fuzz_decode, fuzz_decode_all, fuzz_is_valid = fuzz_targets

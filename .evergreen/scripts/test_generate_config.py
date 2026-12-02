@@ -1,7 +1,5 @@
 """Sanity checks for the Evergreen config generation.
 
-Also regression tests for the .evergreen script fixes in PYTHON-6167.
-
 Run: pytest .evergreen/scripts/test_generate_config.py -m ""
 (-m "" clears the repo-wide marker filter.)
 Requires the generate-config hook's dependencies: pytest, pytest-asyncio, shrub.py, pyyaml.
@@ -204,11 +202,10 @@ def test_pr_tasks_effectively_pin_max_version():
 def test_server_version_pr_tasks_selected_once():
     """A pr server-version task must be selected only by its matching variant.
 
-    The variant must run the server version the task pins. The expected
-    family comes from create_server_version_variants(), not from the
-    selections: a variant missing its PR selector would otherwise drop
-    from both sides and the comparison would pass. Variants outside the
-    family must not select these tasks (the sanitizer variant pins
+    The expected family comes from create_server_version_variants(), not
+    from the selections: a variant missing its PR selector would otherwise
+    drop from both sides and the comparison would pass. Variants outside
+    the family must not select these tasks (the sanitizer variant pins
     MAX_VERSION for its own mongod).
     """
     sv_tasks = [task for task in pr_tasks() if "server-version" in (task.tags or [])]
