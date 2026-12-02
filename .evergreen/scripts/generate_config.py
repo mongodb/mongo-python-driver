@@ -496,6 +496,18 @@ def create_bson_codec_compare_variants():
     ]
 
 
+def create_native_stack_variants():
+    # Patch-only variant (no batchtime): exercises the PYTHON-6301 native
+    # Rust stack — builds libmongodb (the FFI driver core) and _rbson (the
+    # Rust BSON codec), runs the functional tests on a replica set, and
+    # FASTBENCH-smokes both performance suites in both arms. Not a perf
+    # measurement (FASTBENCH is 2 iterations), so the perf host's
+    # comparability does not matter; ubuntu22 keeps parity with the codec
+    # compare task, which needs the same Rust toolchain setup.
+    host = HOSTS["ubuntu22"]
+    return [create_variant(["native-stack-test"], "Native Rust Stack", host=host, patch_only=True)]
+
+
 def create_aws_auth_variants():
     variants = []
 
@@ -989,6 +1001,48 @@ def create_search_index_tasks():
     tags = ["search_index"]
     commands = [assume_func, server_func, test_func]
     return [EvgTask(name=task_name, tags=tags, commands=commands)]
+
+
+def create_native_stack_tasks():
+    """Exercise the PYTHON-6301 native Rust stack end to end.
+
+    Builds libmongodb (the FFI driver core, from FFI_BRANCH) and _rbson,
+    runs the differential codec suite, the native-stack functional tests
+    (lifecycle, CRUD, sessions, transactions, cursors — sync and async)
+    against a replica set, and FASTBENCH-smokes both performance suites in
+    both arms.
+    """
+    vars = dict(
+        VERSION="8.0",
+        SSL="nossl",
+        # Transactions require a replica set: the `run server` function
+        # passes TOPOLOGY through to run_server.py.
+        TOPOLOGY="replica_set",
+        UV_PYTHON=PERF_PYTHON_VERSION,
+        UV_PYTHON_PREFERENCE="only-managed",
+    )
+    server_func = FunctionCall(func="run server", vars=vars)
+    # The script drives uv itself (setup-tests.sh + the pytest runs), so
+    # the pinned-uv variables must be in its environment (the script
+    # sources setup-dev-env.sh to put the pinned uv first on PATH).
+    # FFI_REPO/FFI_BRANCH select the FFI branch to build (default: the
+    # fork's ffi-python-6301); override them at patch time.
+    test_func = get_subprocess_exec(
+        include_expansions_in_env=[
+            "UV_PYTHON",
+            "UV_PYTHON_PREFERENCE",
+            "FFI_REPO",
+            "FFI_BRANCH",
+        ],
+        args=[".evergreen/scripts/native_stack_test.sh"],
+    )
+    xunit_func = FunctionCall(func="upload test results")
+    task = EvgTask(
+        name="native-stack-test",
+        tags=["native-stack-test"],
+        commands=[server_func, test_func, xunit_func],
+    )
+    return [task]
 
 
 def create_bson_codec_compare_tasks():

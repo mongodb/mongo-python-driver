@@ -355,6 +355,31 @@ tasks:
           TOPOLOGY: sharded_cluster
     tags: [test-min-support]
 
+  # Native stack tests
+  - name: native-stack-test
+    commands:
+      - func: run server
+        vars:
+          VERSION: "8.0"
+          SSL: nossl
+          TOPOLOGY: replica_set
+          UV_PYTHON: 3.11.9
+          UV_PYTHON_PREFERENCE: only-managed
+      - command: subprocess.exec
+        params:
+          binary: bash
+          args:
+            - .evergreen/scripts/native_stack_test.sh
+          working_dir: src
+          include_expansions_in_env:
+            - UV_PYTHON
+            - UV_PYTHON_PREFERENCE
+            - FFI_REPO
+            - FFI_BRANCH
+        type: test
+      - func: upload test results
+    tags: [native-stack-test]
+
   # No orchestration tests
   - name: test-no-orchestration-python3.11-min-deps
     commands:

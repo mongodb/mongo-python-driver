@@ -115,6 +115,22 @@ does not depend on which integration model wins.
 
 ## Evergreen runbook
 
+**One-command path (preferred):** the `native-rust-stack` patch-only
+variant runs the whole flow — build `libmongodb` and `_rbson`, the
+differential codec suite, the functional tests on a replica set, and the
+FASTBENCH smokes of both perf suites in both arms:
+
+```
+evergreen patch --variant native-rust-stack --task native-stack-test
+```
+
+(Prerequisite: the FFI branch must be pushed to the fork —
+`blink1073/mongo-rust-driver` branch `ffi-python-6301`; override the
+clone source at patch time with `-v FFI_REPO=... -v FFI_BRANCH=...`.)
+
+For the full-length performance numbers (the go/no-go evidence), run the
+eight passes on an Evergreen host:
+
 1. Provision: build `libmongodb` per `RUST_CORE_SPIKE.md` Step 1 in the
    task setup, `maturin develop` per Step 2, `TEST_PATH` data per
    Step 3, replica set via `TOPOLOGY=replica_set MONGODB_VERSION=8.0

@@ -105,8 +105,19 @@ the sync and async native clients. Without `LIBMONGODB_PATH` they skip.
 
 ## Step 5: Benchmarks
 
-Each arm runs twice in swapped order (base, native, native, base) and each
-benchmark merges to the mean of its two runs, to cancel thermal drift:
+Or run the whole flow (functional tests plus FASTBENCH smokes) as one
+Evergreen patch build:
+
+```
+evergreen patch --variant native-rust-stack --task native-stack-test
+```
+
+(The FFI branch must be pushed to the fork first; see
+`BENCHMARK_RESULTS.md`'s runbook for the override variables.)
+
+For the full-length numbers, each arm runs twice in swapped order
+(base, native, native, base) and each benchmark merges to the mean of
+its two runs, to cancel thermal drift:
 
 ```
 # sync, base

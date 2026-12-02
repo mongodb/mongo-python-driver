@@ -426,10 +426,13 @@ def test_rotated_tasks_keep_nightly_coverage():
 
 
 def test_bson_codec_compare_uploads_artifacts_as_files():
-    """The BSON codec comparison task uploads its result files with s3.put:
+    """The BSON codec comparison task uploads its result files with s3.put.
+
+    The reason:
     attach.artifacts instead parses each listed file as a JSON manifest of
     {name, link} entries, so benchmark data or markdown crash the task (the
-    markdown is "invalid character '|'" JSON) or attach empty entries."""
+    markdown is "invalid character '|'" JSON) or attach empty entries.
+    """
     task = next(task for task in all_tasks() if task.name == "bson-codec-compare")
     offenders = [
         command
@@ -471,7 +474,9 @@ def test_bson_codec_compare_uploads_artifacts_as_files():
 
 
 def test_bson_codec_compare_is_patch_only():
-    """The BSON codec comparison variant is patch-only: omitting batchtime
+    """The BSON codec comparison variant is patch-only.
+
+    Omitting batchtime
     does not stop Evergreen from running it on mainline commits, and
     shrub's BuildVariant model cannot express the field, so the writer
     injects it into the generated YAML. Drift tripwire for that injection.
@@ -485,10 +490,12 @@ def test_bson_codec_compare_is_patch_only():
 
 
 def test_bson_codec_compare_profiles_deep_decoding():
-    """The task profiles DeepDecoding (the one benchmark still below the
-    parity bar on the host) under perf, once per codec. Drift tripwire: the
+    """The task profiles DeepDecoding under perf, once per codec.
+
+    It is the one benchmark still below the parity bar on the host. Drift tripwire: the
     known report files must stay written by the script AND uploaded; a new
-    report file needs a matching upload added here."""
+    report file needs a matching upload added here.
+    """
     script = (Path(__file__).parent / "bson_codec_compare.sh").read_text()
     assert "perf record" in script, "no perf record in bson_codec_compare.sh"
     assert "'DeepDecoding and not Json'" in script, (

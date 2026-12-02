@@ -289,6 +289,15 @@ buildvariants:
       TEST_NAME: mockupdb
     tags: [pr]
 
+  # Native stack tests
+  - name: native-rust-stack
+    patch_only: true
+    tasks:
+      - name: native-stack-test
+    display_name: Native Rust Stack
+    run_on:
+      - ubuntu2204-small
+
   # No c ext tests
   - name: no-c-ext-rhel8
     tasks:
