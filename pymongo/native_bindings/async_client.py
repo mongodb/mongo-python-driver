@@ -63,12 +63,9 @@ if TYPE_CHECKING:
 
 
 async def _apply_bulk_op(coll, op, counts, bypass_document_validation=False, session=None):
-    """Apply one bulk operation model against a native collection, updating counts."""
+    """Apply one non-insert bulk operation model against a native collection."""
     if isinstance(op, InsertOne):
-        await coll.insert_one(
-            op._doc, bypass_document_validation=bypass_document_validation, session=session
-        )
-        counts["nInserted"] += 1
+        raise UnsupportedOperationError("inserts go through the batching fan-out")
     elif isinstance(op, UpdateOne):
         result = await coll._update(
             op._filter,
@@ -101,6 +98,43 @@ async def _apply_bulk_op(coll, op, counts, bypass_document_validation=False, ses
         raise UnsupportedOperationError(
             f"{type(op).__name__} is not supported by native bulk_write"
         )
+
+
+async def _bulk_write(
+    coll_for_op, operations, counts, bypass_document_validation=False, session=None
+):
+    """Fan out bulk operations, batching consecutive inserts.
+
+    The async twin of sync_client._bulk_write: consecutive InsertOne
+    models resolved to the same collection go through insert_many (one
+    batched round trip) rather than one round trip per operation.
+    """
+    pending: list = []
+    pending_coll = None
+
+    async def flush() -> None:
+        nonlocal pending, pending_coll
+        if pending:
+            await pending_coll.insert_many(
+                [op._doc for op in pending],
+                bypass_document_validation=bypass_document_validation,
+                session=session,
+            )
+            counts["nInserted"] += len(pending)
+            pending = []
+            pending_coll = None
+
+    for op in operations:
+        if isinstance(op, InsertOne):
+            coll = coll_for_op(op)
+            if pending and (coll is not pending_coll):
+                await flush()
+            pending.append(op)
+            pending_coll = coll
+        else:
+            await flush()
+            await _apply_bulk_op(coll_for_op(op), op, counts, bypass_document_validation, session)
+    await flush()
 
 
 class NativeAsyncMongoClient:
@@ -181,14 +215,21 @@ class NativeAsyncMongoClient:
         from pymongo.results import BulkWriteResult
 
         counts = {"nInserted": 0, "nMatched": 0, "nModified": 0, "nRemoved": 0, "nUpserted": 0}
-        for op in operations:
+
+        def coll_for_op(op):
             if not getattr(op, "_namespace", None):
                 raise UnsupportedOperationError(
                     "client bulk_write operations must carry a namespace"
                 )
             db_name, _, coll_name = op._namespace.partition(".")
-            coll = self[db_name].get_collection(coll_name)
-            await _apply_bulk_op(coll, op, counts, **kwargs)
+            return self[db_name].get_collection(coll_name)
+
+        await _bulk_write(
+            coll_for_op,
+            operations,
+            counts,
+            **kwargs,
+        )
         return BulkWriteResult(counts, acknowledged=True)
 
     def get_database(
@@ -643,14 +684,13 @@ class NativeAsyncCollection:
                 "operations run sequentially and stop on the first error"
             )
         counts = {"nInserted": 0, "nMatched": 0, "nModified": 0, "nRemoved": 0, "nUpserted": 0}
-        for op in operations:
-            await _apply_bulk_op(
-                self,
-                op,
-                counts,
-                bypass_document_validation=bypass_document_validation,
-                session=session,
-            )
+        await _bulk_write(
+            lambda op: self,
+            operations,
+            counts,
+            bypass_document_validation=bypass_document_validation,
+            session=session,
+        )
         from pymongo.results import BulkWriteResult
 
         return BulkWriteResult(counts, acknowledged=True)

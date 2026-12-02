@@ -361,14 +361,21 @@ class NativeSyncMongoClient:
         from pymongo.results import BulkWriteResult
 
         counts = {"nInserted": 0, "nMatched": 0, "nModified": 0, "nRemoved": 0, "nUpserted": 0}
-        for op in operations:
+
+        def coll_for_op(op):
             if not getattr(op, "_namespace", None):
                 raise UnsupportedOperationError(
                     "client bulk_write operations must carry a namespace"
                 )
             db_name, _, coll_name = op._namespace.partition(".")
-            coll = self[db_name].get_collection(coll_name)
-            _apply_bulk_op(coll, op, counts, **kwargs)
+            return self[db_name].get_collection(coll_name)
+
+        _bulk_write(
+            coll_for_op,
+            operations,
+            counts,
+            **kwargs,
+        )
         return BulkWriteResult(counts, acknowledged=True)
 
     def get_database(
@@ -979,14 +986,13 @@ class NativeSyncCollection:
                 "operations run sequentially and stop on the first error"
             )
         counts = {"nInserted": 0, "nMatched": 0, "nModified": 0, "nRemoved": 0, "nUpserted": 0}
-        for op in operations:
-            _apply_bulk_op(
-                self,
-                op,
-                counts,
-                bypass_document_validation=bypass_document_validation,
-                session=session,
-            )
+        _bulk_write(
+            lambda op: self,
+            operations,
+            counts,
+            bypass_document_validation=bypass_document_validation,
+            session=session,
+        )
         from pymongo.results import BulkWriteResult
 
         return BulkWriteResult(counts, acknowledged=True)
@@ -998,12 +1004,9 @@ class NativeSyncCollection:
 
 
 def _apply_bulk_op(coll, op, counts, bypass_document_validation=False, session=None):
-    """Apply one bulk operation model against a native collection, updating counts."""
+    """Apply one non-insert bulk operation model against a native collection."""
     if isinstance(op, InsertOne):
-        coll.insert_one(
-            op._doc, bypass_document_validation=bypass_document_validation, session=session
-        )
-        counts["nInserted"] += 1
+        raise UnsupportedOperationError("inserts go through the batching fan-out")
     elif isinstance(op, UpdateOne):
         result = coll._update(
             op._filter,
@@ -1036,6 +1039,43 @@ def _apply_bulk_op(coll, op, counts, bypass_document_validation=False, session=N
         raise UnsupportedOperationError(
             f"{type(op).__name__} is not supported by native bulk_write"
         )
+
+
+def _bulk_write(coll_for_op, operations, counts, bypass_document_validation=False, session=None):
+    """Fan out bulk operations, batching consecutive inserts.
+
+    The FFI has no bulk_write entry point, but per-operation round trips
+    would misrepresent the stack (ten thousand sequential inserts versus
+    one batched command). Consecutive InsertOne models resolved to the
+    same collection therefore go through insert_many — the same batched
+    path as TestSmallDocBulkInsert's healthy number.
+    """
+    pending: list = []
+    pending_coll = None
+
+    def flush() -> None:
+        nonlocal pending, pending_coll
+        if pending:
+            pending_coll.insert_many(
+                [op._doc for op in pending],
+                bypass_document_validation=bypass_document_validation,
+                session=session,
+            )
+            counts["nInserted"] += len(pending)
+            pending = []
+            pending_coll = None
+
+    for op in operations:
+        if isinstance(op, InsertOne):
+            coll = coll_for_op(op)
+            if pending and (coll is not pending_coll):
+                flush()
+            pending.append(op)
+            pending_coll = coll
+        else:
+            flush()
+            _apply_bulk_op(coll_for_op(op), op, counts, bypass_document_validation, session)
+    flush()
 
 
 # =============================================================================
