@@ -11,9 +11,12 @@
 //! - `_raw_to_dict(bson, position, obj_end, codec_options, result, raw_array)`
 //! - `_array_of_documents_to_buffer(array)`
 //!
-//! Every call holds the GIL (`gil_used = true`). Importing the module into
-//! more than one interpreter is unsupported: its process-wide statics would
-//! be shared across them.
+//! The module declares `gil_used = false` (free-threaded CPython support,
+//! PYTHON-6301): every operation operates on per-call data, and the
+//! process-wide statics (the key cache, the lazily-initialized errors and
+//! types tables) are Mutex/OnceLock-protected. Importing the module into
+//! more than one *interpreter* remains unsupported: those process-wide
+//! statics would be shared across them.
 
 mod buffer;
 mod datetime_conv;
@@ -190,6 +193,24 @@ fn _dict_to_bson<'py>(
 
     let bytes = encode::dict_to_bson(py, document, check_keys, &options, top_level)?;
     Ok(PyBytes::new(py, &bytes))
+}
+
+/// PYTHON-6301 debug probe: PyUnicode_DecodeUTF8 with a caller-chosen
+/// errors argument and nothing else. Isolates the raw decode call from the
+/// rest of the element loop.
+#[pyfunction]
+#[pyo3(signature = (data, errors=None))]
+fn debug_decode_utf8(py: Python<'_>, data: &[u8], errors: Option<&str>) -> PyResult<Py<PyAny>> {
+    let errors_cstring = errors.map(|e| std::ffi::CString::new(e).unwrap());
+    let errors_ptr = errors_cstring
+        .as_ref()
+        .map(|c| c.as_ptr())
+        .unwrap_or(std::ptr::null());
+    let ptr = unsafe {
+        pyo3::ffi::PyUnicode_DecodeUTF8(data.as_ptr() as *const _, data.len() as _, errors_ptr)
+    };
+    let decoded = unsafe { Bound::from_owned_ptr_or_err(py, ptr)? };
+    Ok(decoded.into_any().unbind())
 }
 
 /// Decodes a single BSON document into `codec_options.document_class`.
@@ -545,10 +566,11 @@ fn _encode_docs_contiguous<'py>(
 #[pyfunction]
 fn _noop() {}
 
-#[pymodule(gil_used = true)]
+#[pymodule(gil_used = false)]
 fn _rbson(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(_dict_to_bson, module)?)?;
     module.add_function(wrap_pyfunction!(_bson_to_dict, module)?)?;
+    module.add_function(wrap_pyfunction!(debug_decode_utf8, module)?)?;
     module.add_function(wrap_pyfunction!(_decode_all, module)?)?;
     module.add_function(wrap_pyfunction!(_decode_all_from_ptrs, module)?)?;
     module.add_function(wrap_pyfunction!(_element_to_dict, module)?)?;

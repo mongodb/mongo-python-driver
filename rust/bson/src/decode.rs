@@ -956,13 +956,20 @@ fn vectorcall_method1<'py>(
 
 /// Decodes UTF-8 bytes with the codec options' error handler.
 ///
-/// Fast path: strict (the default) passes a NULL handler.
+/// Fast path: strict (the default) passes an explicit "strict" errors name.
+///
+/// CPython 3.14: `errors=NULL` and `errors="strict"` diverge when a handler
+/// is registered under the name "strict" — the NULL path still invokes the
+/// handler but produces a **corrupted str object** (correct repr/iteration,
+/// broken eq/hash; PYTHON-6301), so NULL must never be passed.
 #[inline(always)]
 pub fn decode_utf8<'py>(
     py: Python<'py>,
     bytes: &[u8],
     options: &CodecOptionsData<'py>,
 ) -> PyResult<Bound<'py, PyAny>> {
+    static STRICT_ERRORS: std::sync::LazyLock<std::ffi::CString> =
+        std::sync::LazyLock::new(|| std::ffi::CString::new("strict").unwrap());
     let ptr = unsafe {
         pyo3::ffi::PyUnicode_DecodeUTF8(
             bytes.as_ptr() as *const _,
@@ -971,7 +978,7 @@ pub fn decode_utf8<'py>(
                 .utf8_handler
                 .as_deref()
                 .map(|h| h.as_ptr())
-                .unwrap_or(std::ptr::null()),
+                .unwrap_or_else(|| STRICT_ERRORS.as_ptr()),
         )
     };
     let decoded = unsafe { Bound::from_owned_ptr_or_err(py, ptr)? };

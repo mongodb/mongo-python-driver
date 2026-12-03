@@ -355,6 +355,39 @@ tasks:
           TOPOLOGY: sharded_cluster
     tags: [test-min-support]
 
+  # Native stack perf 314t tests
+  - name: native-stack-perf-sync-314t
+    commands:
+      - func: run server
+        vars:
+          VERSION: v8.0-perf
+          SSL: nossl
+          TOPOLOGY: replica_set
+          UV_PYTHON: 3.14t
+          UV_PYTHON_PREFERENCE: only-managed
+      - command: subprocess.exec
+        params:
+          binary: bash
+          args:
+            - .evergreen/scripts/native_stack_full_perf.sh
+          working_dir: src
+          include_expansions_in_env:
+            - UV_PYTHON
+            - UV_PYTHON_PREFERENCE
+            - SUITE
+            - FFI_REPO
+            - FFI_BRANCH
+            - NUM_ITERATIONS
+            - MIN_ITERATION_TIME
+            - MAX_ITERATION_TIME
+            - NUM_DOCS
+        type: test
+      - func: upload native stack perf artifacts
+        vars:
+          suite: sync
+    exec_timeout_secs: 14400
+    tags: [native-stack-perf]
+
   # Native stack perf tests
   - name: native-stack-perf-sync
     commands:

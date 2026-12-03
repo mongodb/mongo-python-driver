@@ -569,12 +569,16 @@ def handle_test_env() -> None:
         write_env("OUTPUT_FILE", str(ROOT / "results.json"))
         # The toolchain build may be this same patch version but is not
         # optimized, which regressed CPU-bound benchmarks (PYTHON-6135).
-        write_env("UV_PYTHON", PERF_PYTHON_VERSION)
+        # Perf variants pin the interpreter through their UV_PYTHON
+        # expansion (e.g. "3.14t" for the native-stack free-threaded arm,
+        # PYTHON-6301); fall back to the perf default when unset.
+        python_version = os.environ.get("UV_PYTHON") or PERF_PYTHON_VERSION
+        write_env("UV_PYTHON", python_version)
         write_env("UV_PYTHON_PREFERENCE", "only-managed")
         with ENV_FILE.open("a", newline="\n") as fid:
             fid.write("unset UV_PYTHON_SEARCH_PATH\n")
 
-        UV_ARGS.append(f"--python={PERF_PYTHON_VERSION}")
+        UV_ARGS.append(f"--python={python_version}")
 
         # PYTHON-4769 Run perf_test.py directly otherwise pytest's test collection negatively
         # affects the benchmark results.

@@ -539,15 +539,38 @@ def create_native_stack_perf_variants():
             "Native Rust Stack Perf Sync",
             host=host,
             patch_only=True,
-            expansions={"SUITE": "sync"},
+            # UV_PYTHON rides in the variant expansions: the perf script's
+            # include_expansions_in_env reads it there (the server function
+            # vars only reach orchestration). Explicit beats the fallback.
+            expansions={"SUITE": "sync", "UV_PYTHON": PERF_PYTHON_VERSION},
         ),
         create_variant(
             ["native-stack-perf-async"],
             "Native Rust Stack Perf Async",
             host=host,
             patch_only=True,
-            expansions={"SUITE": "async"},
+            expansions={"SUITE": "async", "UV_PYTHON": PERF_PYTHON_VERSION},
         ),
+    ]
+
+
+def create_native_stack_perf_314t_variants():
+    # Free-threaded (Python 3.14t) arm of the sync full-length run, on
+    # the perf host: PYTHON-6209's audit showed the native stack's
+    # threaded advantage amplifies on free-threaded CPython, a dimension
+    # the GIL-build variants cannot see. Same SUITE expansion and script
+    # as the GIL sync variant; UV_PYTHON rides in the variant expansions
+    # (include_expansions_in_env) — "3.14t" resolves via uv to the
+    # managed free-threaded build.
+    host = HOSTS["perf"]
+    return [
+        create_variant(
+            ["native-stack-perf-sync-314t"],
+            "Native Rust Stack Perf Sync 314t",
+            host=host,
+            patch_only=True,
+            expansions={"SUITE": "sync", "UV_PYTHON": "3.14t"},
+        )
     ]
 
 
@@ -1088,6 +1111,54 @@ def create_native_stack_tasks():
     return [task]
 
 
+def _native_stack_perf_task(suite: str, python_version: str, name_suffix: str = ""):
+    """Build one full-length native-stack perf task for a suite.
+
+    `python_version` is a uv Python request (e.g. "3.11.9" or "3.14t" for
+    the free-threaded build); `name_suffix` disambiguates the task name.
+    """
+    vars = dict(
+        VERSION="v8.0-perf",
+        SSL="nossl",
+        # Match the spike methodology's server: a replica set (the
+        # plan's Task 7 runs against one).
+        TOPOLOGY="replica_set",
+        UV_PYTHON=python_version,
+        UV_PYTHON_PREFERENCE="only-managed",
+    )
+    server_func = FunctionCall(func="run server", vars=vars)
+    # The script drives uv itself (setup-tests.sh + the benchmark
+    # runs), so the pinned-uv variables must be in its environment
+    # (the script sources setup-dev-env.sh to put the pinned uv first
+    # on PATH). SUITE comes from the variant's expansions and selects
+    # the suite and names the outputs.
+    perf_func = get_subprocess_exec(
+        include_expansions_in_env=[
+            "UV_PYTHON",
+            "UV_PYTHON_PREFERENCE",
+            "SUITE",
+            "FFI_REPO",
+            "FFI_BRANCH",
+            # Benchmark knobs for a quick approximation tier; unset on
+            # the full-length run (the suites' defaults apply).
+            "NUM_ITERATIONS",
+            "MIN_ITERATION_TIME",
+            "MAX_ITERATION_TIME",
+            "NUM_DOCS",
+        ],
+        args=[".evergreen/scripts/native_stack_full_perf.sh"],
+    )
+    upload_func = FunctionCall(func="upload native stack perf artifacts", vars=dict(suite=suite))
+    return EvgTask(
+        name=f"native-stack-perf-{suite}{name_suffix}",
+        tags=["native-stack-perf"],
+        # async's full-length passes overshoot 4h (see the docstring's
+        # scaling note); sync stays at 4h as a fast-fail bound.
+        exec_timeout_secs=28800 if suite == "async" else 14400,
+        commands=[server_func, perf_func, upload_func],
+    )
+
+
 def create_native_stack_perf_tasks():
     """Full-length benchmark runs for the PYTHON-6301 native Rust stack.
 
@@ -1103,52 +1174,25 @@ def create_native_stack_perf_tasks():
     4-hour timeout, so async gets 8 hours (the runbook's stated timeout
     in BENCHMARK_RESULTS.md) while sync keeps 4 as a fast-fail bound.
     """
-    tasks = []
-    for suite in ["sync", "async"]:
-        vars = dict(
-            VERSION="v8.0-perf",
-            SSL="nossl",
-            # Match the spike methodology's server: a replica set (the
-            # plan's Task 7 runs against one).
-            TOPOLOGY="replica_set",
-            UV_PYTHON=PERF_PYTHON_VERSION,
-            UV_PYTHON_PREFERENCE="only-managed",
-        )
-        server_func = FunctionCall(func="run server", vars=vars)
-        # The script drives uv itself (setup-tests.sh + the benchmark
-        # runs), so the pinned-uv variables must be in its environment
-        # (the script sources setup-dev-env.sh to put the pinned uv first
-        # on PATH). SUITE comes from the variant's expansions and selects
-        # the suite and names the outputs.
-        perf_func = get_subprocess_exec(
-            include_expansions_in_env=[
-                "UV_PYTHON",
-                "UV_PYTHON_PREFERENCE",
-                "SUITE",
-                "FFI_REPO",
-                "FFI_BRANCH",
-                # Benchmark knobs for a quick approximation tier; unset on
-                # the full-length run (the suites' defaults apply).
-                "NUM_ITERATIONS",
-                "MIN_ITERATION_TIME",
-                "MAX_ITERATION_TIME",
-                "NUM_DOCS",
-            ],
-            args=[".evergreen/scripts/native_stack_full_perf.sh"],
-        )
-        upload_func = FunctionCall(
-            func="upload native stack perf artifacts", vars=dict(suite=suite)
-        )
-        task = EvgTask(
-            name=f"native-stack-perf-{suite}",
-            tags=["native-stack-perf"],
-            # async's full-length passes overshoot 4h (see the docstring's
-            # scaling note); sync stays at 4h as a fast-fail bound.
-            exec_timeout_secs=28800 if suite == "async" else 14400,
-            commands=[server_func, perf_func, upload_func],
-        )
-        tasks.append(task)
-    return tasks
+    return [
+        _native_stack_perf_task("sync", PERF_PYTHON_VERSION),
+        _native_stack_perf_task("async", PERF_PYTHON_VERSION),
+    ]
+
+
+def create_native_stack_perf_314t_tasks():
+    """Free-threaded (3.14t) arm of the sync full-length native-stack run.
+
+    PYTHON-6209's audit showed the native stack's threaded advantage
+    amplifies on free-threaded CPython (rust-core 38,025 vs PyMongo-t
+    30,064 ops/s at 8 threads on sync find_one) — the dimension our GIL
+    -build runs cannot see. Sync only: the 8Threads benchmarks live in
+    the sync suite, and asyncio throughput is largely GIL-insensitive.
+    `_rbson` is non-abi3 pyo3, so maturin builds a native cp314t
+    extension; uv resolves the managed free-threaded interpreter from
+    the "3.14t" request.
+    """
+    return [_native_stack_perf_task("sync", "3.14t", name_suffix="-314t")]
 
 
 def create_bson_codec_compare_tasks():

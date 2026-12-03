@@ -22,6 +22,7 @@ from pymongo.errors import (
     AutoReconnect,
     BulkWriteError,
     ConfigurationError,
+    DuplicateKeyError,
     InvalidOperation,
     NetworkTimeout,
     OperationFailure,
@@ -87,6 +88,14 @@ def convert_error(error_ptr) -> PyMongoError:
         labels = _extract_labels(err.labels, err.labels_len)
         # OperationFailure expects error_labels in details dict
         details = {"errorLabels": labels} if labels else None
+        # Duplicate-key write errors must surface as DuplicateKeyError to
+        # match PyMongo's exception hierarchy. The Rust insert_one path
+        # routes through insert_many internally (PYTHON-6208), which
+        # flattens the write error into a server error — recover the
+        # distinction from the well-known duplicate-key codes (the same
+        # set pymongo.helpers treats as duplicate keys).
+        if code in (11000, 11001, 12582):
+            return DuplicateKeyError(message, code=code, details=details)
         return OperationFailure(message, code=code, details=details)
 
     elif error_type == _ERROR_TYPE_IO:

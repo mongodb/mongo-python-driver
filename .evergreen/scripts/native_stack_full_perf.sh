@@ -33,6 +33,24 @@ cd "$ROOT_DIR"
 # (idempotent; 'setup system' already ran it).
 . "$SCRIPT_DIR/setup-dev-env.sh"
 
+# Clear stale in-place C artifacts BEFORE anything builds or syncs:
+# build_ext reuses them by mtime, and the Evergreen source cache can
+# carry .so files from a different host or interpreter (the sanitizer
+# task does the same). Both arms import from this tree: the base arm
+# needs _cbson, the native arm needs the tree clean so _rbson's editable
+# install is the only codec shadowing bson.
+rm -rf build
+for pkg in bson pymongo; do
+  rm -f "$pkg"/*.so
+done
+
+# Fail loudly if the C extension build fails: _setup.py otherwise warns
+# and continues pure-Python, which surfaces later as a confusing
+# "_cbson import" failure in the differential gate (seen on the 314t arm,
+# PYTHON-6301). Exported before setup-tests.sh so the first uv run/sync —
+# which populates uv's wheel cache — also honors it.
+export PYMONGO_C_EXT_MUST_BUILD=1
+
 # Provision the perf environment: venv, benchmark data, test-env.sh.
 bash "$SCRIPT_DIR/setup-tests.sh" perf "$SUITE"
 
@@ -66,7 +84,17 @@ uv sync ${UV_ARGS:-}
 # cffi is required by pymongo.native_bindings (and by the rbson
 # pointer-array tests) but is not part of the perf venv's dependency set.
 echo "=== Installing cffi and maturin ==="
-uv pip install cffi maturin
+# setuptools: _setup.py (the explicit in-place C build below) imports it,
+# and the perf venv's dependency set does not carry it.
+uv pip install --python .venv/bin/python cffi maturin setuptools
+
+echo "=== Building the C extension in-place (both arms import _cbson) ==="
+# The hatch hook normally compiles _cbson during uv sync, but uv's wheel
+# cache can serve a pure-Python pymongo built by an earlier uv run/sync
+# (observed on the 314t arm, PYTHON-6301). Build it explicitly with the
+# final venv interpreter; PYMONGO_C_EXT_MUST_BUILD makes any failure
+# fatal instead of a silent pure-Python fallback.
+.venv/bin/python _setup.py build_ext -i
 
 echo "=== Building _rbson (Rust BSON codec) ==="
 # Target the building machine's CPU (this task builds with `maturin

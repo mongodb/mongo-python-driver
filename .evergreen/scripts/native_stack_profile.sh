@@ -62,7 +62,15 @@ fi
 
 uv sync ${UV_ARGS:-}
 echo "=== Installing cffi, maturin, py-spy ==="
-uv pip install cffi maturin py-spy
+# setuptools: _setup.py (the explicit in-place C build below) imports it,
+# and the perf venv's dependency set does not carry it.
+uv pip install --python .venv/bin/python cffi maturin py-spy setuptools
+
+echo "=== Building the C extension in-place (the differential gate imports _cbson) ==="
+# Fail loudly instead of the pure-Python fallback; build explicitly so
+# uv's wheel cache cannot serve a pure-Python pymongo.
+export PYMONGO_C_EXT_MUST_BUILD=1
+.venv/bin/python _setup.py build_ext -i
 
 echo "=== Building _rbson (Rust BSON codec) ==="
 # py-spy --native resolves frames from the ELF symbol tables, and release

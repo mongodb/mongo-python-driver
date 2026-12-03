@@ -289,6 +289,18 @@ buildvariants:
       TEST_NAME: mockupdb
     tags: [pr]
 
+  # Native stack perf 314t tests
+  - name: native-rust-stack-perf-sync-314t
+    patch_only: true
+    tasks:
+      - name: native-stack-perf-sync-314t
+    display_name: Native Rust Stack Perf Sync 314t
+    run_on:
+      - rhel90-dbx-perf-large
+    expansions:
+      SUITE: sync
+      UV_PYTHON: 3.14t
+
   # Native stack perf tests
   - name: native-rust-stack-perf-sync
     patch_only: true
@@ -299,6 +311,7 @@ buildvariants:
       - rhel90-dbx-perf-large
     expansions:
       SUITE: sync
+      UV_PYTHON: 3.11.9
   - name: native-rust-stack-perf-async
     patch_only: true
     tasks:
@@ -308,6 +321,7 @@ buildvariants:
       - rhel90-dbx-perf-large
     expansions:
       SUITE: async
+      UV_PYTHON: 3.11.9
 
   # Native stack profile tests
   - name: native-rust-stack-profile

@@ -554,6 +554,23 @@ class TestSyncFFIEntryPoints(unittest.TestCase):
         finally:
             client.close()
 
+    def test_insert_one_sync_duplicate_key_raises_duplicate(self):
+        # The Rust insert_one routes through insert_many internally
+        # (PYTHON-6208), which flattens the write error; the converter
+        # must still surface PyMongo's DuplicateKeyError.
+        from pymongo.errors import DuplicateKeyError
+
+        client = NativeSyncMongoClient(HOST, PORT)
+        try:
+            coll = client["test_native_ffi"]["dupkey"]
+            coll.drop()
+            coll.insert_one({"_id": 1})
+            with self.assertRaises(DuplicateKeyError) as ctx:
+                coll.insert_one({"_id": 1})
+            self.assertIn("E11000", str(ctx.exception))
+        finally:
+            client.close()
+
 
 if __name__ == "__main__":
     unittest.main()
