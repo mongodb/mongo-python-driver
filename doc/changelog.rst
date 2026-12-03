@@ -1,6 +1,19 @@
 Changelog
 =========
 
+Changes in Version 4.20.3 (unreleased)
+--------------------------------------
+
+Bug fixes
+.........
+
+- Fixed a bug where a malformed OCSP response, either stapled by the server
+  or returned by an OCSP responder, raised an unexpected :exc:`ValueError`
+  from the TLS handshake. A malformed response is now treated like a missing
+  one (`PYTHON-6148`_).
+
+.. _PYTHON-6148: https://jira.mongodb.org/browse/PYTHON-6148
+
 Changes in Version 4.20.2 (2026/11/25)
 --------------------------------------
 

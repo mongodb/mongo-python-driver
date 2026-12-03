@@ -330,7 +330,11 @@ def _get_ocsp_response(
         if response.status_code != 200:
             _LOGGER.debug("HTTP request returned %d", response.status_code)
             return None
-        ocsp_response = _load_der_ocsp_response(response.content)
+        try:
+            ocsp_response = _load_der_ocsp_response(response.content)
+        except ValueError as exc:
+            _LOGGER.debug("Failed to parse OCSP response: %s", exc)
+            return None
         _LOGGER.debug("OCSP response status: %r", ocsp_response.response_status)
         if ocsp_response.response_status != _OCSPResponseStatus.SUCCESSFUL:
             return None
@@ -350,8 +354,8 @@ def _get_ocsp_response(
     return ocsp_response
 
 
-def _ocsp_callback(conn: Connection, ocsp_bytes: bytes, user_data: _CallbackData | None) -> bool:
-    """Act as the callback for use with OpenSSL.SSL.Context.set_ocsp_client_callback."""
+def _check_ocsp(conn: Connection, ocsp_bytes: bytes, user_data: _CallbackData | None) -> bool:
+    """Return True if the peer certificate passes the OCSP check."""
     # always pass in user_data but OpenSSL requires it be optional
     assert user_data
     cert = conn.get_peer_certificate(as_cryptography=True)
@@ -375,9 +379,18 @@ def _ocsp_callback(conn: Connection, ocsp_bytes: bytes, user_data: _CallbackData
                 break
     ocsp_response_cache = user_data.ocsp_response_cache
 
-    # No stapled OCSP response
+    response: OCSPResponse | None = None
     if ocsp_bytes == b"":
         _LOGGER.debug("Peer did not staple an OCSP response")
+    else:
+        _LOGGER.debug("Peer stapled an OCSP response")
+        try:
+            response = _load_der_ocsp_response(ocsp_bytes)
+        except ValueError as exc:
+            _LOGGER.debug("Failed to parse stapled OCSP response: %s", exc)
+
+    # No stapled OCSP response, or one that could not be parsed.
+    if response is None:
         if must_staple:
             _LOGGER.debug("Must-staple cert with no stapled response, hard fail.")
             return False
@@ -423,11 +436,9 @@ def _ocsp_callback(conn: Connection, ocsp_bytes: bytes, user_data: _CallbackData
         _LOGGER.debug("No definitive OCSP cert status, soft fail")
         return True
 
-    _LOGGER.debug("Peer stapled an OCSP response")
     if issuer is None:
         _LOGGER.debug("No issuer cert?")
         return False
-    response = _load_der_ocsp_response(ocsp_bytes)
     _LOGGER.debug("OCSP response status: %r", response.response_status)
     # This happens in _request_ocsp when there is no stapled response so
     # we know if we can compare serial numbers for the request and response.
@@ -450,3 +461,14 @@ def _ocsp_callback(conn: Connection, ocsp_bytes: bytes, user_data: _CallbackData
     ocsp_response_cache[ocsp_request] = response
     _LOGGER.debug("OCSP cert status: %r", response.certificate_status)
     return response.certificate_status != _OCSPCertStatus.REVOKED
+
+
+def _ocsp_callback(conn: Connection, ocsp_bytes: bytes, user_data: _CallbackData | None) -> bool:
+    """Act as the callback for use with OpenSSL.SSL.Context.set_ocsp_client_callback."""
+    # pyOpenSSL re-raises an exception from this callback out of do_handshake(),
+    # past the driver's SSL error handling, so fail closed instead.
+    try:
+        return _check_ocsp(conn, ocsp_bytes, user_data)
+    except Exception:
+        _LOGGER.debug("Unexpected error checking OCSP status, hard fail.", exc_info=True)
+        return False
