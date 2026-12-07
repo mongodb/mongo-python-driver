@@ -301,6 +301,32 @@ functions:
         optional: "true"
       type: setup
 
+  # Upload fuzz artifacts
+  upload fuzz artifacts:
+    - command: ec2.assume_role
+      params:
+        role_arn: ${assume_role_arn}
+      type: setup
+    - command: archive.targz_pack
+      params:
+        target: fuzz-native-artifacts.tgz
+        source_dir: ./
+        include:
+          - ./src/fuzz-scratch/**
+    - command: s3.put
+      params:
+        remote_file: ${build_variant}/${revision}/${version_id}/${build_id}/fuzz/${task_id}-${execution}-fuzz-native-artifacts.tar.gz
+        aws_key: ${AWS_ACCESS_KEY_ID}
+        aws_secret: ${AWS_SECRET_ACCESS_KEY}
+        aws_session_token: ${AWS_SESSION_TOKEN}
+        bucket: ${bucket_name}
+        local_file: fuzz-native-artifacts.tgz
+        permissions: public-read
+        content_type: ${content_type|application/x-gzip}
+        display_name: Fuzz Artifacts - Execution
+        optional: "true"
+      type: setup
+
   # Upload mo artifacts
   upload mo artifacts:
     - command: ec2.assume_role

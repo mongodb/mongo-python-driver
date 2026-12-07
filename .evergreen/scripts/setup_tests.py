@@ -604,17 +604,15 @@ def handle_test_env() -> None:
         with zipfile.ZipFile(zip_path) as zf:
             zf.extractall(corpus_dir)
         zip_path.unlink()
-        if sub_test_name == "fuzz":
-            # PYTHON-6178 Also seed from the committed corpus of previously
-            # captured inputs, so the nightly builds on prior discoveries
-            # instead of the spec seeds alone. Regression runs (PRs) keep
-            # running only the reproducers and the spec seed corpus.
-            committed_dir = ROOT / "fuzz" / "corpus"
-            if committed_dir.is_dir():
-                for path in sorted(committed_dir.iterdir()):
-                    if path.name.startswith("."):
-                        continue
-                    shutil.copyfile(path, corpus_dir / path.name)
+        # PYTHON-6178 Also seed from the committed corpus of previously
+        # captured inputs, so the run builds on prior discoveries instead
+        # of the spec seeds alone.
+        committed_dir = ROOT / "fuzz" / "corpus"
+        if committed_dir.is_dir():
+            for path in sorted(committed_dir.iterdir()):
+                if path.name.startswith("."):
+                    continue
+                shutil.copyfile(path, corpus_dir / path.name)
         # Manifest of every input this run starts from; capture_corpus.py
         # treats these digests as already-known, so only units the fuzzer
         # discovered during the run get captured.
@@ -684,6 +682,11 @@ def handle_test_env() -> None:
             TEST_ARGS = f"test/asynchronous {TEST_ARGS}"
         elif opts.sync == "sync":
             TEST_ARGS = f"--ignore=test/asynchronous {TEST_ARGS}"
+
+    # pytest>=9.2 caches rewritten modules as hash-based pycs; importlib
+    # rejects them on FIPS hosts (PYTHON-6287).
+    if is_set("REQUIRE_FIPS"):
+        TEST_ARGS = f"--assert=plain {TEST_ARGS}"
 
     write_env("TEST_ARGS", TEST_ARGS)
     write_env("UV_ARGS", " ".join(UV_ARGS))
