@@ -175,6 +175,7 @@ __all__ = [
     "EPOCH_AWARE",
     "EPOCH_NAIVE",
     "JAVA_LEGACY",
+    "OLD_BINARY_SUBTYPE",
     "OLD_UUID_SUBTYPE",
     "RE_TYPE",
     "SON",
