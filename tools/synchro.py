@@ -377,22 +377,30 @@ def git_tracked_files(dests: list[Path]) -> set[Path] | None:
 
 
 def git_changed_files() -> list[str]:
-    """Return files that differ from HEAD, or an empty list when git is unusable.
+    """Return files that differ from HEAD or are untracked, or an empty list when git is unusable.
 
-    An empty list makes main() regenerate everything and skip the
-    direct-edit check, which is the correct outcome on a clean checkout.
+    Untracked files are included so a new async source regenerates its sync
+    output before its first commit. An empty list makes main() regenerate
+    everything and skip the direct-edit check, which is the correct outcome
+    on a clean checkout.
     """
-    command = ["git", "diff", "--name-only", "HEAD"]
-    try:
-        result = subprocess.run(  # noqa: S603
-            command,
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-    except (OSError, subprocess.CalledProcessError):
-        return []
-    return [f"./{line}" for line in result.stdout.splitlines()]
+    commands = [
+        ["git", "diff", "--name-only", "HEAD"],
+        ["git", "ls-files", "--others", "--exclude-standard"],
+    ]
+    lines: list[str] = []
+    for command in commands:
+        try:
+            result = subprocess.run(  # noqa: S603
+                command,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+        except (OSError, subprocess.CalledProcessError):
+            return []
+        lines.extend(result.stdout.splitlines())
+    return [f"./{line}" for line in lines]
 
 
 def clear_manifest(manifest: Path) -> None:

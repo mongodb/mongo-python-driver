@@ -619,8 +619,8 @@ The other top-level files (e.g. `pymongo/network_layer.py`, `pymongo/pool_shared
 Run `pre-commit run --all-files synchro` before running tests to generate the latest version of the synchronous code.
 
 To prevent the `synchro` hook from accidentally overwriting code, it first checks the files that differ from
-HEAD (via `git diff --name-only HEAD`) to see whether a sync version of a file is changing and not its async
-counterpart, and will fail.
+HEAD or are untracked (via `git diff --name-only HEAD` and `git ls-files --others --exclude-standard`) to see
+whether a sync version of a file is changing and not its async counterpart, and will fail.
 In the unlikely scenario that you want to override this behavior, first export `OVERRIDE_SYNCHRO_CHECK=1`.
 When `tools/synchro.py` itself differs from HEAD, the hook regenerates all outputs, since a change to the
 generator can affect any of them.

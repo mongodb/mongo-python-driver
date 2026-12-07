@@ -103,6 +103,19 @@ def test_git_changed_files_error_is_empty() -> None:
         assert synchro.git_changed_files() == []
 
 
+def test_git_changed_files_includes_untracked() -> None:
+    """The changed list includes untracked files, so new sources regenerate."""
+
+    def fake_run(
+        cmd: list[str], *args: object, **kwargs: object
+    ) -> subprocess.CompletedProcess[str]:
+        stdout = "pymongo/asynchronous/new.py\n" if "ls-files" in cmd else "README.md\n"
+        return subprocess.CompletedProcess(cmd, 0, stdout=stdout)
+
+    with patch("subprocess.run", side_effect=fake_run):
+        assert synchro.git_changed_files() == ["./README.md", "./pymongo/asynchronous/new.py"]
+
+
 def test_main_refuses_sync_edit_without_async_counterpart(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -575,6 +588,32 @@ def test_regenerated_file_is_copied_and_manifested(
     assert dest.read_text() == SYNC_SOURCE
     assert (tmp_path / ".synchro-modified").read_text() == "./pymongo/synchronous/foo.py\n"
     assert not (tmp_path / ".synchro-staging").exists()
+
+
+def test_untracked_async_source_is_processed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An untracked new async source regenerates even with unrelated changes."""
+    setup_tree(tmp_path, monkeypatch)
+    (tmp_path / "pymongo" / "asynchronous" / "foo2.py").write_text(ASYNC_SOURCE)
+    monkeypatch.setattr(
+        synchro,
+        "async_files",
+        ["./pymongo/asynchronous/foo.py", "./pymongo/asynchronous/foo2.py"],
+    )
+    monkeypatch.setattr(
+        synchro,
+        "git_changed_files",
+        lambda: ["./README.md", "./pymongo/asynchronous/foo2.py"],
+    )
+
+    with (
+        patch("subprocess.run"),
+        patch("synchro.git_tracked_files", return_value=None),
+    ):
+        synchro.main()
+
+    assert (tmp_path / "pymongo" / "synchronous" / "foo2.py").read_text() == SYNC_SOURCE
 
 
 def test_async_test_without_counterpart_is_not_mirrored(
