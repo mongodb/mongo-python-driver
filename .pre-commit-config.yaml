@@ -43,6 +43,9 @@ repos:
       language: system
       require_serial: true
       always_run: true
+      # The hook reads changed files from git itself. Pre-commit chunks
+      # large file lists, so filenames on the command line can be partial.
+      pass_filenames: false
     - id: synchro-stage-files
       name: synchro-stage-files
       entry: bash -c 'if [ -s .synchro-modified ]; then xargs git add < .synchro-modified || true; fi'
