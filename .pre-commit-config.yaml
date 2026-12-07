@@ -41,6 +41,7 @@ repos:
       name: synchro
       entry: uv run --group unasync ./tools/synchro.py
       language: system
+      types: [python]
       require_serial: true
       always_run: true
     - id: synchro-stage-files
