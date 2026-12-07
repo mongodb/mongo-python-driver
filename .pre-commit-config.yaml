@@ -43,8 +43,7 @@ repos:
       language: system
       require_serial: true
       always_run: true
-      # The hook reads changed files from git itself. Pre-commit chunks
-      # large file lists, so filenames on the command line can be partial.
+      # Changed files come from git; pre-commit chunks large file lists.
       pass_filenames: false
     - id: synchro-stage-files
       name: synchro-stage-files

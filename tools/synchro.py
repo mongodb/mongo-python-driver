@@ -588,11 +588,6 @@ def main() -> None:
     # the previous run's manifest is dropped up front; a successful run
     # publishes a fresh one below.
     clear_manifest(Path(MANIFEST))
-    # The changed-file list comes from git, not from pre-commit's arguments.
-    # The repository tracks enough files that pre-commit splits its
-    # --all-files argument list into chunks, and a chunk can contain a sync
-    # file without its async counterpart, which tripped the refusal check
-    # below on every run.
     modified_files = git_changed_files()
     errored = False
     for fname in async_files + gridfs_files + test_files:
