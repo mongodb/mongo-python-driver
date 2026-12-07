@@ -31,6 +31,9 @@ from unasync import Rule, unasync_files  # type: ignore[import-untyped,import-no
 
 MANIFEST = ".synchro-modified"
 STAGING = ".synchro-staging"
+# A change to the generator itself can change any output, so it always
+# triggers a full regeneration.
+SYNCHRO_SELF = "./tools/synchro.py"
 
 replacements = {
     "AsyncCollection": "Collection",
@@ -606,6 +609,9 @@ def main() -> None:
 
     # When called with specific files, only process those; otherwise process everything.
     modified_set = set(modified_files)
+    if SYNCHRO_SELF in modified_set:
+        # The generator changed, so no output can be assumed current.
+        modified_set = set()
     filtered_async = [f for f in async_files if not modified_set or f in modified_set]
     filtered_gridfs = [f for f in gridfs_files if not modified_set or f in modified_set]
     filtered_tests = [f for f in test_files if not modified_set or f in modified_set]

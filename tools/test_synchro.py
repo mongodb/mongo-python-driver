@@ -45,6 +45,58 @@ def test_synchro(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "./pymongo/asynchronous/collection.py" not in processed
 
 
+def test_generator_change_regenerates_everything(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A change to tools/synchro.py itself processes every async source.
+
+    A translation-rule edit changes outputs whose async sources are
+    unchanged, so the changed-file list must not filter the run.
+    """
+    monkeypatch.delenv("CI", raising=False)
+
+    processed: list[str] = []
+
+    def capture(files: list[str], *args: object, **kwargs: object) -> None:
+        processed.extend(files)
+
+    with (
+        patch("synchro.git_changed_files", return_value=[synchro.SYNCHRO_SELF]),
+        patch("synchro.unasync_directory", side_effect=capture),
+        patch("synchro.process_files"),
+        patch("synchro.prepare_staging"),
+        patch("synchro.copy_changed_files", return_value=[]),
+        patch("subprocess.run"),
+        patch("pathlib.Path.write_text"),
+    ):
+        from synchro import main
+
+        main()
+
+    assert "./pymongo/asynchronous/collection.py" in processed
+    assert "./pymongo/asynchronous/mongo_client.py" in processed
+
+
+def test_generator_change_still_refuses_sync_edit_without_async_counterpart(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The direct-edit guard uses the full changed list even on a generator change."""
+    monkeypatch.delenv("CI", raising=False)
+
+    with (
+        patch(
+            "synchro.git_changed_files",
+            return_value=[synchro.SYNCHRO_SELF, "./test/utils.py"],
+        ),
+        patch("synchro.clear_manifest"),
+    ):
+        from synchro import main
+
+        with pytest.raises(SystemExit) as exc_info:
+            main()
+
+    assert exc_info.value.code == 1
+    assert "Refusing to overwrite ./test/utils.py" in capsys.readouterr().out
+
+
 def test_git_changed_files_error_is_empty() -> None:
     """A git failure yields an empty list, so synchro regenerates everything."""
     with patch("subprocess.run", side_effect=subprocess.CalledProcessError(1, "git")):
