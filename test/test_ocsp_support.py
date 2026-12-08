@@ -623,6 +623,22 @@ class TestGetOcspResponse(unittest.TestCase):
         self.assertEqual(result, ocsp_resp)
         cache.__setitem__.assert_called_once_with(mock_request, ocsp_resp)
 
+    @patch("pymongo._csot.clamp_remaining", return_value=5.0)
+    @patch("pymongo.ocsp_support._post")
+    @patch("pymongo.ocsp_support._build_ocsp_request")
+    def test_malformed_response(self, mock_build, mock_post, _):
+        mock_build.return_value = Mock()
+        cache = MagicMock()
+        cache.__getitem__.side_effect = KeyError()
+        http_resp = Mock()
+        http_resp.status_code = 200
+        http_resp.content = b"malformed"
+        mock_post.return_value = http_resp
+
+        result = _get_ocsp_response(Mock(), Mock(), "http://ocsp.example.com", cache)
+        self.assertIsNone(result)
+        cache.__setitem__.assert_not_called()
+
 
 class TestOcspCallback(unittest.TestCase):
     def _setup_conn(self, chain_length=1):
@@ -770,10 +786,47 @@ class TestOcspCallback(unittest.TestCase):
         mock_get_ocsp.return_value = ocsp_resp
         self.assertTrue(_ocsp_callback(conn, b"", self._setup_user_data()))
 
+    @patch("pymongo.ocsp_support._get_ocsp_response", side_effect=RuntimeError("unexpected"))
+    @patch("pymongo.ocsp_support._get_issuer_cert")
+    @patch("pymongo.ocsp_support._get_extension")
+    def test_unexpected_error_hard_fail(self, mock_get_ext, mock_issuer, _):
+        conn = self._setup_conn()
+        mock_issuer.return_value = Mock()
+        mock_get_ext.side_effect = self._aia_side_effect()
+        self.assertFalse(_ocsp_callback(conn, b"", self._setup_user_data()))
+
+    @patch("pymongo.ocsp_support._get_ocsp_response", return_value=None)
+    @patch("pymongo.ocsp_support._get_issuer_cert")
+    @patch("pymongo.ocsp_support._get_extension")
+    def test_stapled_malformed_soft_fail(self, mock_get_ext, mock_issuer, mock_get_ocsp):
+        conn = self._setup_conn()
+        mock_issuer.return_value = Mock()
+        mock_get_ext.side_effect = self._aia_side_effect()
+        self.assertTrue(_ocsp_callback(conn, b"malformed", self._setup_user_data()))
+        mock_get_ocsp.assert_called_once()
+
+    @patch("pymongo.ocsp_support._get_issuer_cert")
+    @patch("pymongo.ocsp_support._get_extension")
+    def test_stapled_malformed_must_staple_hard_fail(self, mock_get_ext, mock_issuer):
+        conn = self._setup_conn()
+        mock_issuer.return_value = Mock()
+
+        def ext_side_effect(cert, klass):
+            if klass is TLSFeature:
+                ext = Mock()
+                ext.value = [TLSFeatureType.status_request]
+                return ext
+            return None
+
+        mock_get_ext.side_effect = ext_side_effect
+        self.assertFalse(_ocsp_callback(conn, b"malformed", self._setup_user_data()))
+
+    @patch("pymongo.ocsp_support._load_der_ocsp_response")
     @patch("pymongo.ocsp_support._get_issuer_cert", return_value=None)
     @patch("pymongo.ocsp_support._get_extension", return_value=None)
-    def test_stapled_no_issuer(self, _, __):
+    def test_stapled_no_issuer(self, _, __, mock_load):
         conn = self._setup_conn()
+        mock_load.return_value = Mock()
         self.assertFalse(_ocsp_callback(conn, b"stapled", self._setup_user_data()))
 
     @patch("pymongo.ocsp_support._load_der_ocsp_response")
