@@ -381,6 +381,7 @@ tasks:
             - MIN_ITERATION_TIME
             - MAX_ITERATION_TIME
             - NUM_DOCS
+            - MONGODB_FFI_CURRENT_THREAD_RUNTIME
         type: test
       - func: upload native stack perf artifacts
         vars:
@@ -414,6 +415,7 @@ tasks:
             - MIN_ITERATION_TIME
             - MAX_ITERATION_TIME
             - NUM_DOCS
+            - MONGODB_FFI_CURRENT_THREAD_RUNTIME
         type: test
       - func: upload native stack perf artifacts
         vars:
@@ -445,6 +447,7 @@ tasks:
             - MIN_ITERATION_TIME
             - MAX_ITERATION_TIME
             - NUM_DOCS
+            - MONGODB_FFI_CURRENT_THREAD_RUNTIME
         type: test
       - func: upload native stack perf artifacts
         vars:

@@ -1145,6 +1145,11 @@ def _native_stack_perf_task(suite: str, python_version: str, name_suffix: str = 
             "MIN_ITERATION_TIME",
             "MAX_ITERATION_TIME",
             "NUM_DOCS",
+            # PYTHON-6301 thread-affinity experiment: the FFI's
+            # env-gated current-thread runtime (read by the Rust
+            # driver's runtime.rs at first client creation; inert for
+            # the base arm, which never loads libmongodb).
+            "MONGODB_FFI_CURRENT_THREAD_RUNTIME",
         ],
         args=[".evergreen/scripts/native_stack_full_perf.sh"],
     )
