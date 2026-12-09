@@ -41,6 +41,7 @@ repos:
       name: synchro
       entry: uv run --group unasync ./tools/synchro.py
       language: system
+      types: [python]
       require_serial: true
       always_run: true
       # Changed files come from git; pre-commit chunks large file lists.
