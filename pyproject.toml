@@ -180,6 +180,17 @@ module = ["gridfs.synchronous.*"]
 warn_unused_ignores = false
 disable_error_code = ["unused-coroutine", "no-redef"]
 
+[[tool.mypy.overrides]]
+# PYTHON-6301 spike prototype: the native bindings and the perf-results
+# tool ship untyped for the spike; PYTHON-6162 types them during the
+# binding migration.
+module = [
+  "pymongo.native_bindings.*",
+  "merge_perf_results",
+  "test_merge_perf_results",
+]
+ignore_errors = true
+
 [tool.ruff]
 line-length = 100
 extend-exclude = ["drivers-evergreen-tools"]

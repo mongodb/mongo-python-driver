@@ -1,18 +1,24 @@
 # Rust Core Spike (PYTHON-6301): reproducible setup
 
-This branch combines the two Rust prototypes — the FFI driver core
-(`libmongodb`) and the Rust-backed BSON codec (`_rbson`) — and runs the
-standard PyMongo benchmark suites against the fully Rust-backed stack.
+This branch combines the two Rust prototypes and runs the standard
+PyMongo benchmark suites against the fully Rust-backed stack: the FFI
+driver core (`libmongodb`) and the Rust-backed BSON codec (`_rbson`).
 No C extensions are used on the native path. See `BENCHMARK_RESULTS.md`
 for the methodology, the native-arm coverage, the measured FFI call
 overhead, and the go/no-go plan.
 
+The FFI branch is pushed to the fork, so the merge replay below is
+historical. `NATIVE_STACK_README.md` is the current reproduction guide
+for the combined prototype: it clones the branch directly and covers
+the build, the functional tests, the benchmarks, and the Evergreen
+tasks.
+
 **Where the numbers come from:** the full-length benchmark runs
-(`NUM_ITERATIONS=100`) require a host with more memory than the sandbox
-this spike was built in (3 GB — the MongoDB server was OOM-killed twice
-under the full-length load). The full runs execute in Evergreen against
-the same branch; the commands below are exactly what the Evergreen task
-runs.
+(`NUM_ITERATIONS=100`) need a host with more memory than the sandbox
+this spike was built in. The sandbox has 3 GB, and the MongoDB server
+was OOM-killed twice under the full-length load. The full runs execute
+in Evergreen against the same branch, and the commands below are what
+the Evergreen task runs.
 
 ## Branch layout
 
@@ -20,15 +26,16 @@ runs.
   (cffi bindings to `libmongodb`) and `rust/bson/` (`_rbson`, PyO3). The
   batch BSON hot paths are rebound from the earlier prototype's
   `pymongo/_cnativemodule.c` to `_rbson`.
-- **Rust FFI branch**: `ffi-python-6301` on the driver repo — the
-  experimental FFI (`abr-egn/mongo-rust-driver@ffi`, tip 477b595) replayed
+- **Rust FFI branch**:
+  [`ffi-python-6301`](https://github.com/blink1073/mongo-rust-driver/tree/ffi-python-6301)
+  on the driver repo. It replays the experimental FFI (`abr-egn/mongo-rust-driver@ffi`, tip 477b595) replayed
   onto `mongodb/mongo-rust-driver` main (3.10.1) plus
   `abr-egn@ffi-trampoline` (7f6272e8, callback dispatch). Built here as
   `/tmp/opencode/mongo-rust-driver-ffi`.
 
 ## Toolchain
 
-- Rust via rustup (built with 1.100.1), Python 3.11, `uv`, `maturin`.
+- Rust through rustup (built with 1.100.1), Python 3.11, `uv`, `maturin`.
 - Linux aarch64 sandbox, 3 GB RAM (the artifacts are named `.so` here;
   on macOS the same steps produce `.dylib`).
 
@@ -69,7 +76,7 @@ uv pip install maturin
 RUSTFLAGS="-C target-cpu=native" uv run maturin develop --release -m rust/bson/Cargo.toml
 ```
 
-(Re-run `maturin develop` after any `uv sync`: `uv sync` prunes the
+(Re-run `maturin develop` after any `uv sync`, which prunes the
 maturin-installed module.)
 
 ## Environment variables
@@ -118,8 +125,8 @@ evergreen patch --project mongo-python-driver \
   --tasks native-stack-perf-sync,native-stack-perf-async
 ```
 
-(The FFI branch must be pushed to the fork first; see
-`BENCHMARK_RESULTS.md`'s runbook for the `--param` overrides.)
+(The FFI branch must be pushed to the fork first.
+`BENCHMARK_RESULTS.md`'s runbook has the `--param` overrides.)
 
 For the local/manual path, each arm runs twice in swapped order
 (base, native, native, base) and each benchmark merges to the mean of
@@ -143,7 +150,7 @@ TEST_PATH=$TEST_PATH OUTPUT_FILE=results/results_base_sync_b.json \
 `-m perf` is required (the repo's addopts default to
 `-m "default or default_async"`). In the native arm, six benchmarks skip:
 the four mp.Pool parallel benchmarks (forked children deadlock in the
-Rust runtime init — a fork-safety gap) and the two GridFS benchmarks
+Rust runtime init, a fork-safety gap) and the two GridFS benchmarks
 (GridFSBucket requires a real pymongo Database).
 
 ## Step 6: Compare

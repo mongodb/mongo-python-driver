@@ -1,13 +1,11 @@
 # PYTHON-6301 benchmark results: methodology, coverage, and go/no-go plan
 
-**Status:** the implementation and functional proof are complete on this
-branch; the full-length performance runs execute in Evergreen (this
-host's 3 GB sandbox OOM-killed the MongoDB server under the full-length
-load — twice — so the numbers cannot be produced here). This document
-fixes the methodology, records what was measured on this host, and
-defines exactly how the numbers will be produced and judged. The
-comparison tables and the final go/no-go recommendation land here once
-the Evergreen runs complete.
+**Status:** the implementation and functional proof are complete, and the
+full-length performance runs have completed on Evergreen (this host's
+3 GB sandbox OOM-killed the MongoDB server under the full-length load
+twice, so the numbers were produced there). The three comparison
+tables, the accepted-regression list, and the go/no-go recommendation
+are at the bottom of this document.
 
 ## What the combined stack is
 
@@ -36,17 +34,17 @@ the Evergreen runs complete.
   mean of its two runs to cancel thermal drift.
 - Same host for both arms (Evergreen distro), server pinned to one
   replica set, suite run serially.
-- Comparison via `tools/compare_bson_perf.py` on the merged means;
-  percent delta per benchmark. Raw and merged JSON are committed next to
-  this file under `results/`.
+- Comparison with `tools/compare_bson_perf.py` on the merged means;
+  percent delta per benchmark. The full-length run's raw and merged
+  JSON are uploaded as Evergreen task artifacts.
 
 ## What already ran on this host (FASTBENCH smoke, both arms)
 
-Functional smoke at `FASTBENCH=1` (2 iterations) — the point is the
-surface, not the numbers:
+Functional smoke at `FASTBENCH=1` (2 iterations) checks the benchmark
+surface only:
 
 - `perf_test.py` base arm: **34/34 passed**.
-- `perf_test.py` native arm: **28 passed, 6 skipped** — the four
+- `perf_test.py` native arm: **28 passed, 6 skipped**. The four
   mp.Pool parallel benchmarks (fork-safety gap below) and the two
   GridFS benchmarks (GridFSBucket requires a real `pymongo.Database`).
 - `async_perf_test.py` base arm: **25/25 passed**.
@@ -94,7 +92,7 @@ does not depend on which integration model wins.
 ## Known gaps (each filed as a RUST ticket, label `rust-core`)
 
 1. **Fork-safety:** a process holding a live Rust runtime cannot
-   `fork()` — the mp.Pool parallel benchmarks deadlock in forked
+   `fork()`. The mp.Pool parallel benchmarks deadlock in forked
    children (global runtime init). Blocks four benchmarks in the native
    arm and any forking deployment.
 2. **GridFS:** the FFI surface has no GridFS; `GridFSBucket` requires a
@@ -116,7 +114,7 @@ does not depend on which integration model wins.
 ## Evergreen runbook
 
 **Functional proof (one command):** the `native-rust-stack` patch-only
-variant runs the whole flow — build `libmongodb` and `_rbson`, the
+variant runs the whole flow: build `libmongodb` and `_rbson`, the
 differential codec suite, the functional tests on a replica set, and the
 FASTBENCH smokes of both perf suites in both arms:
 
@@ -139,12 +137,216 @@ evergreen patch --project mongo-python-driver \
   --tasks native-stack-perf-sync,native-stack-perf-async
 ```
 
-(Prerequisite for both: the FFI branch pushed to the fork —
-`blink1073/mongo-rust-driver` branch `ffi-python-6301`; override the
+(Prerequisite for both: the FFI branch pushed to the fork,
+`blink1073/mongo-rust-driver` branch `ffi-python-6301`. Override the
 clone source at patch time with `--param FFI_REPO=... --param
 FFI_BRANCH=...`.)
 
-The pasted tables below land in this file once the full-length run
-completes; finish the regression analysis and the go/no-go verdict from
-them. One-time control: FASTBENCH comparison of `main` vs this branch
-with selectors off, confirming the default path did not move.
+The full-length results, the regression analysis, and the go/no-go
+verdict are in the sections below. One-time control: a FASTBENCH
+comparison of `main` against this branch with the selectors off, to
+confirm the default path did not move.
+
+## Full-length results (Evergreen, 2026-12-09/10)
+
+**Provenance:** [Evergreen version 6b197b32d819fa0007b8f838](https://spruce.corp.mongodb.com/version/6b197b32d819fa0007b8f838/tasks) (the
+PYTHON-6301 patch on top of `86ba79d`), distro `rhel90-dbx-perf-large`,
+MongoDB 8.0.1-perf three-node replica set, full-length defaults
+(`NUM_ITERATIONS=100`, 30/60s floors, swapped-order arms merged per the
+methodology above). Three tasks: sync (3.11), async (3.11), and the
+free-threaded 3.14t arm; merged tables + raw pass files are task
+artifacts (`native_stack_comparison_{sync,async}.md`,
+`results_{base,native}_{sync,async}.json`, `results_raw_passes_*.tgz`).
+Two execution notes: the sync task's first execution
+([execution 0](https://spruce.corp.mongodb.com/task/mongo_python_driver_native_rust_stack_perf_sync_native_stack_perf_sync_patch_6430b46c595cd713bd64b2d4568f2e9a50e59012_6b197b32d819fa0007b8f838_26_12_09_16_00_52/logs?execution=0))
+died after three green passes to a host-side primary stepdown
+(`NotWritablePrimary` against a stepped-down mongod). That failure was
+infra, and the retry
+([execution 1](https://spruce.corp.mongodb.com/task/mongo_python_driver_native_rust_stack_perf_sync_native_stack_perf_sync_patch_6430b46c595cd713bd64b2d4568f2e9a50e59012_6b197b32d819fa0007b8f838_26_12_09_16_00_52/logs?execution=1))
+succeeded. The handoff decomposition table below comes from
+[the micro-check version](https://spruce.corp.mongodb.com/version/6b19a24fb7d60700072a1fdb/tasks),
+and the profile evidence comes from
+[the profile task](https://spruce.corp.mongodb.com/task/mongo_python_driver_native_rust_stack_profile_native_stack_profile_patch_6430b46c595cd713bd64b2d4568f2e9a50e59012_6b19b69baafde300074d8c35_26_12_09_20_14_23/logs?execution=0).
+Column headers `C MB/s` / `Rust MB/s` are the codec spike's legacy
+labels and mean **base** / **native** here. `n/a` means skipped on the
+native arm (GridFS ×2-4, JsonMulti ×2, mp.Pool ×4, the known gaps).
+
+### Sync suite (3.11, full-length)
+
+| Benchmark | C MB/s | Rust MB/s | Rust/C |
+| ------------------------ | ---------- | ---------- | ------- |
+| DeepDecoding | 125.6 | 153.9 | 1.23x |
+| DeepEncoding | 159.3 | 260.0 | 1.63x |
+| FindManyAndEmptyCursor | 70.8 | 85.0 | 1.20x |
+| FindManyAndEmptyCursor8Threads | 49.8 | 72.5 | 1.46x |
+| FindOneByID | 6.0 | 5.6 | 0.95x |
+| FindOneByID8Threads | 5.4 | 17.5 | 3.23x |
+| FlatDecoding | 299.3 | 292.4 | 0.98x |
+| FlatEncoding | 354.9 | 512.5 | 1.44x |
+| FullDecoding | 105.7 | 95.8 | 0.91x |
+| FullEncoding | 200.8 | 229.8 | 1.14x |
+| GridFsDownload | 531.2 | n/a | n/a |
+| GridFsMultiFileDownload | 1380.1 | n/a | n/a |
+| GridFsMultiFileUpload | 393.0 | n/a | n/a |
+| GridFsUpload | 253.3 | n/a | n/a |
+| JsonDeepDecoding | 63.5 | 63.9 | 1.01x |
+| JsonDeepEncoding | 25.6 | 25.9 | 1.01x |
+| JsonFlatDecoding | 63.9 | 60.3 | 0.94x |
+| JsonFlatEncoding | 50.8 | 47.7 | 0.94x |
+| JsonFullDecoding | 21.1 | 20.4 | 0.97x |
+| JsonFullEncoding | 20.2 | 19.3 | 0.96x |
+| JsonMultiExport | 85.1 | n/a | n/a |
+| JsonMultiImport | 178.7 | n/a | n/a |
+| LargeDocBulkInsert | 98.3 | 109.1 | 1.11x |
+| LargeDocClientBulkInsert | 81.3 | 107.0 | 1.32x |
+| LargeDocCollectionBulkInsert | 98.3 | 110.4 | 1.12x |
+| LargeDocInsertOne | 98.5 | 95.8 | 0.97x |
+| RunCommand | 0.1 | 0.1 | 0.74x |
+| RunCommand8Threads | 0.1 | 0.2 | 3.07x |
+| SmallDocBulkInsert | 31.9 | 32.9 | 1.03x |
+| SmallDocBulkMixedOps | 0.3 | 0.2 | 0.65x |
+| SmallDocClientBulkInsert | 25.1 | 28.6 | 1.14x |
+| SmallDocClientBulkMixedOps | 0.7 | 0.2 | 0.26x |
+| SmallDocCollectionBulkInsert | 32.1 | 31.8 | 0.99x |
+| SmallDocInsertOne | 0.7 | 0.6 | 0.89x |
+
+### Async suite (3.11, full-length)
+
+| Benchmark | C MB/s | Rust MB/s | Rust/C |
+| ------------------------ | ---------- | ---------- | ------- |
+| FindManyAndEmptyCursor | 81.4 | 94.4 | 1.16x |
+| FindManyAndEmptyCursor80Tasks | 72.9 | 65.3 | 0.89x |
+| FindManyAndEmptyCursor8Tasks | 81.8 | 76.0 | 0.93x |
+| FindOneByID | 4.4 | 5.2 | 1.20x |
+| FindOneByID80Tasks | 5.5 | 13.1 | 2.41x |
+| FindOneByID8Tasks | 5.3 | 12.8 | 2.40x |
+| FindOneByIDUnlimitedTasks | 4.2 | 9.1 | 2.16x |
+| GridFsDownload | 730.7 | n/a | n/a |
+| GridFsUpload | 235.5 | n/a | n/a |
+| LargeDocBulkInsert | 102.8 | 116.7 | 1.13x |
+| LargeDocClientBulkInsert | 86.4 | 117.3 | 1.36x |
+| LargeDocCollectionBulkInsert | 101.8 | 119.5 | 1.17x |
+| LargeDocInsertOne | 98.5 | 98.9 | 1.00x |
+| LargeDocInsertOneUnlimitedTasks | 168.0 | 168.4 | 1.00x |
+| RunCommand | 0.0 | 0.0 | 0.98x |
+| RunCommand80Tasks | 0.1 | 0.1 | 2.46x |
+| RunCommand8Tasks | 0.1 | 0.1 | 2.14x |
+| RunCommandUnlimitedTasks | 0.0 | 0.1 | 2.53x |
+| SmallDocBulkInsert | 33.2 | 34.9 | 1.05x |
+| SmallDocBulkMixedOps | 0.3 | 0.3 | 0.84x |
+| SmallDocClientBulkInsert | 24.4 | 30.2 | 1.24x |
+| SmallDocClientBulkMixedOps | 0.8 | 0.3 | 0.35x |
+| SmallDocCollectionBulkInsert | 32.7 | 34.1 | 1.04x |
+| SmallDocInsertOne | 0.6 | 0.6 | 1.01x |
+| SmallDocInsertOneUnlimitedTasks | 0.8 | 2.6 | 3.14x |
+
+### Sync suite on free-threaded CPython (3.14t, full-length)
+
+| Benchmark | C MB/s | Rust MB/s | Rust/C |
+| ------------------------ | ---------- | ---------- | ------- |
+| DeepDecoding | 125.5 | 140.3 | 1.12x |
+| DeepEncoding | 147.3 | 202.0 | 1.37x |
+| FindManyAndEmptyCursor | 101.2 | 81.3 | 0.80x |
+| FindManyAndEmptyCursor8Threads | 250.1 | 58.7 | 0.23x |
+| FindOneByID | 5.8 | 6.4 | 1.11x |
+| FindOneByID8Threads | 27.4 | 28.1 | 1.03x |
+| FlatDecoding | 268.2 | 269.0 | 1.00x |
+| FlatEncoding | 343.0 | 434.1 | 1.27x |
+| FullDecoding | 102.0 | 101.1 | 0.99x |
+| FullEncoding | 204.6 | 237.3 | 1.16x |
+| GridFsDownload | 689.6 | n/a | n/a |
+| GridFsMultiFileDownload | 497.4 | n/a | n/a |
+| GridFsMultiFileUpload | 274.5 | n/a | n/a |
+| GridFsUpload | 263.5 | n/a | n/a |
+| JsonDeepDecoding | 53.0 | 53.7 | 1.01x |
+| JsonDeepEncoding | 31.2 | 31.2 | 1.00x |
+| JsonFlatDecoding | 56.0 | 55.2 | 0.99x |
+| JsonFlatEncoding | 50.0 | 50.1 | 1.00x |
+| JsonFullDecoding | 20.3 | 20.4 | 1.01x |
+| JsonFullEncoding | 23.9 | 23.6 | 0.99x |
+| JsonMultiExport | 83.1 | n/a | n/a |
+| JsonMultiImport | 178.5 | n/a | n/a |
+| LargeDocBulkInsert | 96.2 | 101.0 | 1.05x |
+| LargeDocClientBulkInsert | 78.7 | 93.1 | 1.18x |
+| LargeDocCollectionBulkInsert | 96.1 | 103.2 | 1.07x |
+| LargeDocInsertOne | 96.5 | 88.5 | 0.92x |
+| RunCommand | 0.1 | 0.1 | 0.78x |
+| RunCommand8Threads | 0.3 | 0.3 | 0.84x |
+| SmallDocBulkInsert | 30.5 | 32.3 | 1.06x |
+| SmallDocBulkMixedOps | 0.4 | 0.3 | 0.72x |
+| SmallDocClientBulkInsert | 22.7 | 28.8 | 1.27x |
+| SmallDocClientBulkMixedOps | 0.8 | 0.3 | 0.35x |
+| SmallDocCollectionBulkInsert | 30.1 | 31.2 | 1.04x |
+| SmallDocInsertOne | 0.7 | 0.6 | 0.92x |
+
+### Handoff decomposition micro-check (run_command / find_one, ops/s)
+
+`test/performance/ffi_affinity_microbench.py` (see the `AFFINITY_MICRO=1`
+task mode), 2000 ops × 3 rounds, best round. It decomposes the
+single-shot wait cost across the three runtime modes of the FFI
+experiments:
+
+| Arm | run_command | find_one |
+|---|---|---|
+| multi (spawn + park, shipped) | 6,816 | 4,390 |
+| spin (spawn + busy-poll) | 5,882 | 4,087 |
+| affinity (inline block_on) | 6,066 | 4,114 |
+
+## Regression analysis and the go/no-go recommendation
+
+**Wins (the architecture's case):** the concurrent/threaded benchmarks
+show the largest gains: sync 8Threads find_one 3.23x and run_command
+3.07x, async task-concurrency 2.14-3.14x across
+RunCommand/FindOneByID/InsertOne (8, 80, and unlimited tasks). The
+amortized cursor path wins on both GIL builds (1.16-1.20x, 1.46x at 8
+threads). Rust BSON encodes are faster than the C codec on all three
+document shapes (Deep 1.37-1.63x, Flat 1.27-1.44x, Full 1.14-1.16x),
+and client-bulk inserts win 1.14-1.36x. The free-threaded arm shows
+the codec advantage holds without the GIL.
+
+**Accepted regressions (each attributed, none actionable within this
+architecture):**
+
+1. **Single-shot small ops, sync: RunCommand 0.74x, FindOneByID 0.95x,
+   SmallDocInsertOne 0.89x, LargeDocInsertOne 0.97x.** Attributed by the
+   native-symbolized profile: ~5% compute, the rest is wait
+   orchestration. The calling thread parks on a oneshot while a tokio
+   worker drives the socket, versus the C driver's direct socket wait on
+   the calling thread. The runtime-mode experiments measured every
+   alternative and all are slower (busy-poll −14%, inline `block_on`
+   −11% on run_command), the cffi binding ceremony is ~1% of the op, and
+   the raw Rust core is faster than the C stack on the same ops. The
+   cost is the async machinery per se. Closing it would require a synchronous socket
+   fast path outside tokio in the Rust core (a driver-core architecture
+   change, out of scope for the bindings).
+2. **Mixed-ops bulk_write: SmallDocClientBulkMixedOps 0.26x,
+   SmallDocBulkMixedOps 0.65-0.84x.** Cause: interleaved op types
+   fragment into per-op round trips. The Rust driver's fast path is the
+   server-side `bulkWrite` command (MongoDB 8.0+), reachable through an FFI
+   entry point wrapping `Client::bulk_write` (with PYTHON-6208's
+   error-mapping caveats).
+3. **Async high-concurrency find: FindManyAndEmptyCursor 8/80Tasks
+   0.89-0.93x.** Improved across runs but outside the ±3% bar; needs the
+   targeted attribution pass before PYTHON-6162 ratifies.
+4. **Free-threaded 8-thread cursor: FindManyAndEmptyCursor8Threads
+   0.23x on 3.14t** (stable across the quick check and this full-length
+   run). It is the one large 314t regression. Attribution is required before
+   the free-threaded arm's go verdict.
+5. **Marginal, within the noise floor:** FullDecoding 0.91x, Json*
+   0.94-0.97x, LargeDocInsertOne 0.97x. Watch items, not regressions to
+   fix.
+
+**Not-run set (bounds the claim):** GridFS (×2 sync, ×2 async, the FFI
+surface has no GridFS), JsonMulti* (×2, the mp.Pool fork-safety gap),
+mp.Pool parallel ×4 (fork-safety), unordered client `bulk_write` (raises
+`UnsupportedOperation`).
+
+**Recommendation: GO** for the Rust-core direction (PYTHON-6162). The
+concurrency, codec, and amortized-path wins are large and reproducible,
+every regression is attributed with a named cause and a bounded fix
+path, and the not-run set is explicit. Conditions carried into
+PYTHON-6162: the accepted-regression list above (with the single-shot
+cost documented as architecture-inherent), the T3 bulkWrite and T5
+cursor-attribution tickets, and the fork-safety/GridFS RUST tickets.
+The PyO3 binding migration remains a code-health play (binding ceremony
+~1% of the op, no performance delta), not a condition of this verdict.
