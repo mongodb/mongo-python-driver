@@ -1163,11 +1163,19 @@ def _native_stack_perf_task(suite: str, python_version: str, name_suffix: str = 
             "MIN_ITERATION_TIME",
             "MAX_ITERATION_TIME",
             "NUM_DOCS",
-            # PYTHON-6301 thread-affinity experiment: the FFI's
-            # env-gated current-thread runtime (read by the Rust
-            # driver's runtime.rs at first client creation; inert for
-            # the base arm, which never loads libmongodb).
+            # PYTHON-6301 experiment knobs, read by the Rust driver's
+            # runtime.rs / sync_ops.rs (inert for the base arm, which
+            # never loads libmongodb): the env-gated current-thread
+            # runtime, and the spin-wait oneshot (isolates the
+            # futex-wake component of the cross-thread handoff).
             "MONGODB_FFI_CURRENT_THREAD_RUNTIME",
+            "MONGODB_FFI_SPIN",
+            # AFFINITY_MICRO=1 switches the task to the handoff
+            # micro-check (multi / spin / affinity arms) instead of the
+            # four full passes — the suite cannot run under the
+            # current-thread runtime (callback ops deadlock, see
+            # FINDINGS).
+            "AFFINITY_MICRO",
         ],
         args=[".evergreen/scripts/native_stack_full_perf.sh"],
     )

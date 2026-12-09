@@ -126,6 +126,28 @@ if [ "$SUITE" = "async" ]; then
   PERF_SUITE="async_perf_test.py"
 fi
 
+# PYTHON-6301 handoff micro-check (param AFFINITY_MICRO=1): time the
+# inline-routed ops (run_command, find_one) under the three handoff
+# modes — multi (spawn + park), spin (spawn + busy-poll), affinity
+# (inline block_on) — instead of the four full passes. The suite itself
+# cannot run under the current-thread runtime: callback-based ops
+# (drop_database, insert_many, ...) deadlock because nothing polls the
+# spawned tasks (see FINDINGS).
+if [ "${AFFINITY_MICRO:-}" = "1" ]; then
+  echo "=== FFI handoff micro-check: multi / spin / affinity ==="
+  export PYMONGO_NATIVE=1 BSON_IMPL=rust
+  micro_arm() {
+    echo "--- arm: $1 ---"
+    env "${@:2}" MICRO_ARM="$1" LIBMONGODB_PATH="$LIBMONGODB_PATH" \
+      .venv/bin/python test/performance/ffi_affinity_microbench.py
+  }
+  micro_arm "multi (spawn + park)"
+  micro_arm "spin (spawn + busy-poll)" MONGODB_FFI_SPIN=1
+  micro_arm "affinity (inline block_on)" MONGODB_FFI_CURRENT_THREAD_RUNTIME=1
+  echo "=== Affinity micro-check complete ==="
+  exit 0
+fi
+
 mkdir -p results
 
 # The perf suites' four knobs are environment-overridable (defaults: 100
