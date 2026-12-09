@@ -357,6 +357,30 @@ def test_native_stack_perf_env_carries_ffi_knobs():
         assert not missing, (task.name, missing, includes)
 
 
+def test_native_stack_profile_env_is_defined():
+    """The profile variant defines the expansions its script whitelists.
+
+    Same empty-expansion hazard as the perf tasks (see
+    test_native_stack_perf_env_carries_ffi_knobs): the profile variant
+    whitelists UV_PYTHON/UV_PYTHON_PREFERENCE but defined no expansions,
+    so the new agent exports them empty — uv aborts, or the run silently
+    falls back to the unoptimized toolchain interpreter (PYTHON-6135),
+    which would poison comparability with the perf tasks' numbers.
+    """
+    (variant,) = generate_config.create_native_stack_profile_variants()
+    expansions = variant.expansions or {}
+    for key in ("UV_PYTHON", "UV_PYTHON_PREFERENCE"):
+        assert expansions.get(key), (variant.name, key, expansions)
+    (task,) = generate_config.create_native_stack_profile_tasks()
+    profile_cmd = task.commands[1]
+    assert profile_cmd.params["args"] == [".evergreen/scripts/native_stack_profile.sh"], (
+        profile_cmd.params["args"]
+    )
+    includes = profile_cmd.params["include_expansions_in_env"]
+    for key in ("UV_PYTHON", "UV_PYTHON_PREFERENCE", "NUM_ITERATIONS"):
+        assert key in includes, (task.name, key, includes)
+
+
 def test_pr_min_deps_tasks_also_run_coverage():
     offenders = [
         task.name

@@ -334,6 +334,9 @@ buildvariants:
     display_name: Native Rust Stack Profile
     run_on:
       - rhel90-dbx-perf-large
+    expansions:
+      UV_PYTHON: 3.11.9
+      UV_PYTHON_PREFERENCE: only-managed
 
   # Native stack tests
   - name: native-rust-stack

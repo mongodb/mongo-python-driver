@@ -513,11 +513,22 @@ def create_native_stack_profile_variants():
     # PYTHON-6301 native stack's hot sync benchmarks in both arms, for
     # attributing small per-operation deltas (the FindOneByID question) to
     # the bridge handoff vs the Rust core. Same build path as the smoke
-    # task; profiles upload as a tarball.
+    # task; profiles upload as a tarball. The interpreter expansions must
+    # be defined here (same empty-expansion hazard as the perf variants:
+    # the new Evergreen agent exports whitelisted-but-undefined expansions
+    # as empty env vars, and the unoptimized toolchain fallback would
+    # poison comparability with the perf tasks' numbers, PYTHON-6135).
     host = HOSTS["perf"]
     return [
         create_variant(
-            ["native-stack-profile"], "Native Rust Stack Profile", host=host, patch_only=True
+            ["native-stack-profile"],
+            "Native Rust Stack Profile",
+            host=host,
+            patch_only=True,
+            expansions={
+                "UV_PYTHON": PERF_PYTHON_VERSION,
+                "UV_PYTHON_PREFERENCE": "only-managed",
+            },
         )
     ]
 
