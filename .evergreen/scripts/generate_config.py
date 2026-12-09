@@ -389,13 +389,12 @@ def create_doctests_variants():
 
 
 def create_fuzz_variants():
-    # One variant hosts all the fuzz flows (PYTHON-6169). A task's "pr"
-    # tag keeps it out of mainline builds and selects it into PR patch
-    # builds. The capture ref carries its own weekly batchtime, which
-    # overrides the variant's daily one (the kms tasks do the same). The
-    # host needs CPython, which the rhel8 toolchain provides. The large
-    # rhel8.7 distro matches the other drivers' fuzz jobs and fits
-    # libFuzzer's growing corpus.
+    # One variant hosts all the fuzz flows (PYTHON-6169). The GitHub
+    # patch definition runs only the "pr"-tagged regression task on PRs;
+    # the full flows run only on mainline. The capture ref's weekly
+    # batchtime overrides the variant's daily one (the kms tasks do the
+    # same), and the large rhel8.7 distro matches the other drivers'
+    # fuzz jobs and fits the growing corpus.
     host = HOSTS["rhel8"]
     return [
         create_variant(
@@ -723,7 +722,7 @@ def create_no_orchestration_tasks():
 
 
 def create_fuzz_tasks():
-    # The PR regression gate covers both oracles (PYTHON-6169): the
+    # The PR regression task runs two checks (PYTHON-6169): the
     # python-side helper suite replays the reproducers through both bson
     # implementations on the regular build, and the native replay runs the
     # whole corpus under ASan. The pytest step runs before the instrumented
