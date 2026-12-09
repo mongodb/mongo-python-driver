@@ -542,14 +542,28 @@ def create_native_stack_perf_variants():
             # UV_PYTHON rides in the variant expansions: the perf script's
             # include_expansions_in_env reads it there (the server function
             # vars only reach orchestration). Explicit beats the fallback.
-            expansions={"SUITE": "sync", "UV_PYTHON": PERF_PYTHON_VERSION},
+            # UV_PYTHON_PREFERENCE must be defined here too: the newer
+            # Evergreen agent exports whitelisted-but-undefined expansions
+            # as EMPTY env vars, and uv maps an empty UV_PYTHON_PREFERENCE
+            # to a valueless --python-preference flag and aborts every
+            # `uv python find/install` (seen 2026-12-09, agent 2026-12-07,
+            # PYTHON-6301).
+            expansions={
+                "SUITE": "sync",
+                "UV_PYTHON": PERF_PYTHON_VERSION,
+                "UV_PYTHON_PREFERENCE": "only-managed",
+            },
         ),
         create_variant(
             ["native-stack-perf-async"],
             "Native Rust Stack Perf Async",
             host=host,
             patch_only=True,
-            expansions={"SUITE": "async", "UV_PYTHON": PERF_PYTHON_VERSION},
+            expansions={
+                "SUITE": "async",
+                "UV_PYTHON": PERF_PYTHON_VERSION,
+                "UV_PYTHON_PREFERENCE": "only-managed",
+            },
         ),
     ]
 
@@ -569,7 +583,11 @@ def create_native_stack_perf_314t_variants():
             "Native Rust Stack Perf Sync 314t",
             host=host,
             patch_only=True,
-            expansions={"SUITE": "sync", "UV_PYTHON": "3.14t"},
+            expansions={
+                "SUITE": "sync",
+                "UV_PYTHON": "3.14t",
+                "UV_PYTHON_PREFERENCE": "only-managed",
+            },
         )
     ]
 

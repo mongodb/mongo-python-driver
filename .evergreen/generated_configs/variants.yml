@@ -300,6 +300,7 @@ buildvariants:
     expansions:
       SUITE: sync
       UV_PYTHON: 3.14t
+      UV_PYTHON_PREFERENCE: only-managed
 
   # Native stack perf tests
   - name: native-rust-stack-perf-sync
@@ -312,6 +313,7 @@ buildvariants:
     expansions:
       SUITE: sync
       UV_PYTHON: 3.11.9
+      UV_PYTHON_PREFERENCE: only-managed
   - name: native-rust-stack-perf-async
     patch_only: true
     tasks:
@@ -322,6 +324,7 @@ buildvariants:
     expansions:
       SUITE: async
       UV_PYTHON: 3.11.9
+      UV_PYTHON_PREFERENCE: only-managed
 
   # Native stack profile tests
   - name: native-rust-stack-profile
