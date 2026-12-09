@@ -31,6 +31,9 @@ from unasync import Rule, unasync_files  # type: ignore[import-untyped,import-no
 
 MANIFEST = ".synchro-modified"
 STAGING = ".synchro-staging"
+# A change to the generator itself can change any output, so it always
+# triggers a full regeneration.
+SYNCHRO_SELF = "./tools/synchro.py"
 
 replacements = {
     "AsyncCollection": "Collection",
@@ -373,6 +376,28 @@ def git_tracked_files(dests: list[Path]) -> set[Path] | None:
     return {Path(line) for line in result.stdout.splitlines()}
 
 
+def git_changed_files() -> list[str]:
+    """Return files that differ from HEAD, or an empty list when git is unusable.
+
+    At the commit stage pre-commit stashes unstaged changes, so this is the
+    set being committed; pre-commit also never passed untracked files, so
+    a new async source is included only once it is staged. An empty list
+    makes main() regenerate everything and skip the direct-edit check, which
+    is the correct outcome on a clean checkout.
+    """
+    command = ["git", "diff", "--name-only", "HEAD"]
+    try:
+        result = subprocess.run(  # noqa: S603
+            command,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return []
+    return [f"./{line}" for line in result.stdout.splitlines()]
+
+
 def clear_manifest(manifest: Path) -> None:
     """Remove the staging manifest so nothing is staged for this run."""
     try:
@@ -569,7 +594,7 @@ def main() -> None:
     # the previous run's manifest is dropped up front; a successful run
     # publishes a fresh one below.
     clear_manifest(Path(MANIFEST))
-    modified_files = [f"./{f}" for f in sys.argv[1:]]
+    modified_files = git_changed_files()
     errored = False
     for fname in async_files + gridfs_files + test_files:
         # If the async file was modified, we don't need to check if the sync file was also modified.
@@ -587,6 +612,9 @@ def main() -> None:
 
     # When called with specific files, only process those; otherwise process everything.
     modified_set = set(modified_files)
+    if SYNCHRO_SELF in modified_set:
+        # The generator changed, so no output can be assumed current.
+        modified_set = set()
     filtered_async = [f for f in async_files if not modified_set or f in modified_set]
     filtered_gridfs = [f for f in gridfs_files if not modified_set or f in modified_set]
     filtered_tests = [f for f in test_files if not modified_set or f in modified_set]
