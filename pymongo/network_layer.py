@@ -454,9 +454,9 @@ class PyMongoProtocol(BufferedProtocol):
         self.transport: Transport = None  # type: ignore[assignment]
         # Each message is reader in 2-3 parts: header, compression header, and message body
         # The message buffer is allocated after the header is read.
-        self._header = memoryview(bytearray(16))
+        self._header = memoryview(bytearray(_MESSAGE_HEADER_SIZE))
         self._header_index = 0
-        self._compression_header = memoryview(bytearray(9))
+        self._compression_header = memoryview(bytearray(_COMPRESSION_HEADER_SIZE))
         self._compression_index = 0
         self._message: memoryview | None = None
         self._message_index = 0
@@ -530,7 +530,9 @@ class PyMongoProtocol(BufferedProtocol):
                         f"Got response id {response_to!r} but expected {request_id!r}"
                     )
             if compressor_id is not None:
-                data = decompress(data, compressor_id, self._max_message_size - 16)
+                data = decompress(
+                    data, compressor_id, self._max_message_size - _MESSAGE_HEADER_SIZE
+                )
             return data, op_code
         raise OSError("connection closed")
 
@@ -589,7 +591,10 @@ class PyMongoProtocol(BufferedProtocol):
                     uncompressed_size,
                     self._compressor_id,
                 ) = self.process_compression_header()
-                if uncompressed_size <= 0 or uncompressed_size + 16 > self._max_message_size:
+                if (
+                    uncompressed_size <= 0
+                    or uncompressed_size + _MESSAGE_HEADER_SIZE > self._max_message_size
+                ):
                     self.close(
                         ProtocolError(
                             f"Uncompressed message size ({uncompressed_size!r}) is invalid or "
@@ -639,7 +644,7 @@ class PyMongoProtocol(BufferedProtocol):
                     f"message header size ({_OP_COMPRESSED_MESSAGE_SIZE})"
                 )
             expecting_compression = True
-            length -= 9
+            length -= _COMPRESSION_HEADER_SIZE
         if length <= _MESSAGE_HEADER_SIZE:
             raise ProtocolError(
                 f"Message length ({length!r}) not longer than standard message header size "
@@ -651,7 +656,12 @@ class PyMongoProtocol(BufferedProtocol):
                 f"message size ({self._max_message_size!r})"
             )
 
-        return length - 16, op_code, response_to, expecting_compression
+        return (
+            length - _MESSAGE_HEADER_SIZE,
+            op_code,
+            response_to,
+            expecting_compression,
+        )
 
     def process_compression_header(self) -> tuple[int, int, int]:
         """Unpack a MongoDB Wire Protocol compression header."""
@@ -755,14 +765,17 @@ def receive_message(
         else:
             deadline = None
     # Ignore the response's request id.
-    length, _, response_to, op_code = _UNPACK_HEADER(receive_data(conn, 16, deadline))
+    length, _, response_to, op_code = _UNPACK_HEADER(
+        receive_data(conn, _MESSAGE_HEADER_SIZE, deadline)
+    )
     # No request_id for exhaust cursor "getMore".
     if request_id is not None:
         if request_id != response_to:
             raise ProtocolError(f"Got response id {response_to!r} but expected {request_id!r}")
     if length <= _MESSAGE_HEADER_SIZE:
         raise ProtocolError(
-            f"Message length ({length!r}) not longer than standard message header size (16)"
+            f"Message length ({length!r}) not longer than standard message header size "
+            f"({_MESSAGE_HEADER_SIZE})"
         )
     if length > max_message_size:
         raise ProtocolError(
@@ -777,18 +790,20 @@ def receive_message(
                 f"message header size ({_OP_COMPRESSED_MESSAGE_SIZE})"
             )
         op_code, uncompressed_size, compressor_id = _UNPACK_COMPRESSION_HEADER(
-            receive_data(conn, 9, deadline)
+            receive_data(conn, _COMPRESSION_HEADER_SIZE, deadline)
         )
-        if uncompressed_size <= 0 or uncompressed_size + 16 > max_message_size:
+        if uncompressed_size <= 0 or uncompressed_size + _MESSAGE_HEADER_SIZE > max_message_size:
             raise ProtocolError(
                 f"Uncompressed message size ({uncompressed_size!r}) is invalid or larger "
                 f"than server max message size ({max_message_size!r})"
             )
         data = decompress(
-            receive_data(conn, length - 25, deadline), compressor_id, max_message_size - 16
+            receive_data(conn, length - _OP_COMPRESSED_MESSAGE_SIZE, deadline),
+            compressor_id,
+            max_message_size - _MESSAGE_HEADER_SIZE,
         )
     else:
-        data = receive_data(conn, length - 16, deadline)
+        data = receive_data(conn, length - _MESSAGE_HEADER_SIZE, deadline)
 
     try:
         unpack_reply = _UNPACK_REPLY[op_code]

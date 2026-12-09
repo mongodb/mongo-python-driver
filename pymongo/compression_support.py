@@ -116,7 +116,9 @@ def validate_zlib_compression_level(option: str, value: Any, from_uri: bool = Fa
             raise TypeError(f"{option} must be an integer") from None
         raise TypeError(f"{option} must be an integer, not {value!r}") from None
     if level < -1 or level > _MAX_ZLIB_COMPRESSION_LEVEL:
-        raise ValueError(f"{option} must be between -1 and 9, not {level}.")
+        raise ValueError(
+            f"{option} must be between -1 and {_MAX_ZLIB_COMPRESSION_LEVEL}, not {level}."
+        )
     return level
 
 

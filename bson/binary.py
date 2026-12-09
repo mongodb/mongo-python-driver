@@ -336,7 +336,7 @@ class Binary(bytes):
         if not isinstance(subtype, int):
             raise TypeError(f"subtype must be an instance of int, not {type(subtype)}")
         if subtype >= _SUBTYPE_LIMIT or subtype < 0:
-            raise ValueError("subtype must be contained in [0, 256)")
+            raise ValueError(f"subtype must be contained in [0, {_SUBTYPE_LIMIT})")
         # Support any type that implements the buffer protocol.
         self = bytes.__new__(cls, memoryview(data).tobytes())
         self.__subtype = subtype
@@ -524,7 +524,7 @@ class Binary(bytes):
             elif dtype == BinaryVectorDtype.PACKED_BIT:  # pack ints in [0, 255] as unsigned uint8
                 format_str = "B"
                 if 0 <= padding > _MAX_PADDING:
-                    raise ValueError(f"{padding=}. It must be in [0,1, ..7].")
+                    raise ValueError(f"{padding=}. It must be in [0,1, ..{_MAX_PADDING}].")
                 if padding and not vector:
                     raise ValueError("Empty vector with non-zero padding.")
             elif dtype == BinaryVectorDtype.FLOAT32:  # pack floats as float32
