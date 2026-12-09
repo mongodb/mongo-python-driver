@@ -42,6 +42,7 @@ post:
   - func: "upload coverage"
   - func: "upload mo artifacts"
   - func: "upload test results"
+  - func: "upload fuzz artifacts"
   - func: "cleanup"
 
 tasks:

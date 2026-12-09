@@ -8,8 +8,13 @@ documents) and compares their results when both are present.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    import array
+
 import atheris
-from fuzz_shared import OTHER_ERRORS, load_pure_python_bson, main, normalize
+from fuzz_shared import OTHER_ERRORS, input_views, load_pure_python_bson, main, normalize
 
 with atheris.instrument_imports():
     # Load both implementations while import instrumentation is active so the
@@ -23,7 +28,7 @@ with atheris.instrument_imports():
 _BOTH_IMPLS = _bson_c.has_c()
 
 
-def _decode_all_with(bson_mod, data: bytes) -> list | None:
+def _decode_all_with(bson_mod, data: bytes | array.array) -> list | None:
     """Run bson_mod.decode_all(data), returning the documents or None on expected errors."""
     try:
         return bson_mod.decode_all(data)
@@ -45,42 +50,43 @@ def _encode_all_with(bson_mod, docs) -> None:
 
 @atheris.instrument_func
 def TestOneInput(data: bytes) -> None:
-    docs_c = _decode_all_with(_bson_c, data)
-    if docs_c is not None:
-        _encode_all_with(_bson_c, docs_c)
+    for view in input_views(data):
+        docs_c = _decode_all_with(_bson_c, view)
+        if docs_c is not None:
+            _encode_all_with(_bson_c, docs_c)
 
-    docs_pure = _decode_all_with(_bson_pure, data)
-    if docs_pure is not None:
-        _encode_all_with(_bson_pure, docs_pure)
+        docs_pure = _decode_all_with(_bson_pure, view)
+        if docs_pure is not None:
+            _encode_all_with(_bson_pure, docs_pure)
 
-    # Consistency checks.
-    if _BOTH_IMPLS:
-        c_succeeded = docs_c is not None
-        pure_succeeded = docs_pure is not None
+        # Consistency checks.
+        if _BOTH_IMPLS:
+            c_succeeded = docs_c is not None
+            pure_succeeded = docs_pure is not None
 
-        if c_succeeded != pure_succeeded:
-            raise AssertionError(
-                f"C extension and pure-Python bson.decode_all() disagree: "
-                f"C={'success' if c_succeeded else 'failure'}, "
-                f"pure={'success' if pure_succeeded else 'failure'} "
-                f"for input: {data!r}"
-            )
+            if c_succeeded != pure_succeeded:
+                raise AssertionError(
+                    f"C extension and pure-Python bson.decode_all() disagree: "
+                    f"C={'success' if c_succeeded else 'failure'}, "
+                    f"pure={'success' if pure_succeeded else 'failure'} "
+                    f"for input: {data!r}"
+                )
 
-        if docs_c is not None and docs_pure is not None and len(docs_c) != len(docs_pure):
-            raise AssertionError(
-                f"C extension decoded {len(docs_c)} document(s) but pure Python "
-                f"decoded {len(docs_pure)} document(s) for input: {data!r}"
-            )
+            if docs_c is not None and docs_pure is not None and len(docs_c) != len(docs_pure):
+                raise AssertionError(
+                    f"C extension decoded {len(docs_c)} document(s) but pure Python "
+                    f"decoded {len(docs_pure)} document(s) for input: {data!r}"
+                )
 
-        if (
-            docs_c is not None
-            and docs_pure is not None
-            and normalize(docs_c) != normalize(docs_pure)
-        ):
-            raise AssertionError(
-                f"C extension and pure-Python bson.decode_all() produced different "
-                f"documents for input: {data!r}"
-            )
+            if (
+                docs_c is not None
+                and docs_pure is not None
+                and normalize(docs_c) != normalize(docs_pure)
+            ):
+                raise AssertionError(
+                    f"C extension and pure-Python bson.decode_all() produced different "
+                    f"documents for input: {data!r}"
+                )
 
 
 if __name__ == "__main__":
