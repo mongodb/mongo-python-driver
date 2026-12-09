@@ -103,17 +103,17 @@ def test_git_changed_files_error_is_empty() -> None:
         assert synchro.git_changed_files() == []
 
 
-def test_git_changed_files_includes_untracked() -> None:
-    """The changed list includes untracked files, so new sources regenerate."""
+def test_git_changed_files_reports_only_git_diff() -> None:
+    """The changed list is exactly `git diff --name-only HEAD`, as ./-prefixed paths."""
 
     def fake_run(
         cmd: list[str], *args: object, **kwargs: object
     ) -> subprocess.CompletedProcess[str]:
-        stdout = "pymongo/asynchronous/new.py\n" if "ls-files" in cmd else "README.md\n"
-        return subprocess.CompletedProcess(cmd, 0, stdout=stdout)
+        assert cmd == ["git", "diff", "--name-only", "HEAD"]
+        return subprocess.CompletedProcess(cmd, 0, stdout="README.md\n")
 
     with patch("subprocess.run", side_effect=fake_run):
-        assert synchro.git_changed_files() == ["./README.md", "./pymongo/asynchronous/new.py"]
+        assert synchro.git_changed_files() == ["./README.md"]
 
 
 def test_main_refuses_sync_edit_without_async_counterpart(
@@ -590,10 +590,15 @@ def test_regenerated_file_is_copied_and_manifested(
     assert not (tmp_path / ".synchro-staging").exists()
 
 
-def test_untracked_async_source_is_processed(
+def test_new_async_source_outside_changed_list_is_not_processed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An untracked new async source regenerates even with unrelated changes."""
+    """A new async source is regenerated only once it reaches the changed list.
+
+    A file that is neither committed nor staged does not appear in
+    `git diff --name-only HEAD`, so its sync output is not generated or
+    staged into an unrelated commit.
+    """
     setup_tree(tmp_path, monkeypatch)
     (tmp_path / "pymongo" / "asynchronous" / "foo2.py").write_text(ASYNC_SOURCE)
     monkeypatch.setattr(
@@ -604,7 +609,7 @@ def test_untracked_async_source_is_processed(
     monkeypatch.setattr(
         synchro,
         "git_changed_files",
-        lambda: ["./README.md", "./pymongo/asynchronous/foo2.py"],
+        lambda: ["./README.md", "./pymongo/asynchronous/foo.py"],
     )
 
     with (
@@ -613,7 +618,8 @@ def test_untracked_async_source_is_processed(
     ):
         synchro.main()
 
-    assert (tmp_path / "pymongo" / "synchronous" / "foo2.py").read_text() == SYNC_SOURCE
+    assert (tmp_path / "pymongo" / "synchronous" / "foo.py").read_text() == SYNC_SOURCE
+    assert not (tmp_path / "pymongo" / "synchronous" / "foo2.py").exists()
 
 
 def test_async_test_without_counterpart_is_not_mirrored(
