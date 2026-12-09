@@ -243,7 +243,10 @@ def _gen_get_more_command(
 
 
 _pack_compression_header = struct.Struct("<iiiiiiB").pack
-_COMPRESSION_HEADER_SIZE = 25
+# MongoDB wire protocol header sizes.
+_MESSAGE_HEADER_SIZE = 16
+_COMPRESSION_HEADER_SIZE = 9
+_OP_COMPRESSED_MESSAGE_SIZE = _MESSAGE_HEADER_SIZE + _COMPRESSION_HEADER_SIZE
 
 
 def _compress(
@@ -254,7 +257,7 @@ def _compress(
     request_id = _randint()
 
     header = _pack_compression_header(
-        _COMPRESSION_HEADER_SIZE + len(compressed),  # Total message length
+        _OP_COMPRESSED_MESSAGE_SIZE + len(compressed),  # Total message length
         request_id,  # Request id
         0,  # responseTo
         2012,  # operation id
