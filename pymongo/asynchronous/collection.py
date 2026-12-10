@@ -55,6 +55,7 @@ from pymongo.common import (
     _esc_coll_name,
 )
 from pymongo.errors import (
+    _NAMESPACE_NOT_FOUND_CODE,
     ConfigurationError,
     InvalidName,
     InvalidOperation,
@@ -2571,7 +2572,7 @@ class AsyncCollection(common.BaseObject, Generic[_DocumentType]):
             except OperationFailure as exc:
                 # Ignore NamespaceNotFound errors to match the behavior
                 # of reading from *.system.indexes.
-                if exc.code != helpers_shared._NAMESPACE_NOT_FOUND_CODE:
+                if exc.code != _NAMESPACE_NOT_FOUND_CODE:
                     raise
                 cursor = {"id": 0, "firstBatch": []}
             cmd_cursor = AsyncCommandCursor(

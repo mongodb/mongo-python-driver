@@ -52,6 +52,11 @@ ORDERED_TYPES: Sequence[type[Any]] = (SON, OrderedDict)
 # Defaults until we connect to a server and get updated limits.
 MAX_BSON_SIZE = 16 * (1024**2)
 MAX_MESSAGE_SIZE = 48 * 1000 * 1000
+
+# MongoDB wire protocol header sizes.
+_MESSAGE_HEADER_SIZE = 16
+_COMPRESSION_HEADER_SIZE = 9
+_OP_COMPRESSED_MESSAGE_SIZE = _MESSAGE_HEADER_SIZE + _COMPRESSION_HEADER_SIZE
 MIN_WIRE_VERSION = 0
 MAX_WIRE_VERSION = 0
 MAX_WRITE_BATCH_SIZE = 100000

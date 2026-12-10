@@ -37,6 +37,7 @@ from pymongo import _csot
 from pymongo.common import WIRE_VERSION_5_0
 from pymongo.errors import (
     _MAX_TIME_MS_EXPIRED_CODE,
+    _RETRYABLE_ERROR_CODES,
     ConfigurationError,
     ExecutionTimeout,
     InvalidOperation,
@@ -44,7 +45,6 @@ from pymongo.errors import (
     OperationFailure,
     PyMongoError,
 )
-from pymongo.helpers_shared import _RETRYABLE_ERROR_CODES
 from pymongo.operations import _WRITES_WITH_CLUSTER_TIME
 from pymongo.read_concern import ReadConcern
 from pymongo.read_preferences import ReadPreference, _ServerMode

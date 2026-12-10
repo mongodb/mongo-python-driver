@@ -51,6 +51,7 @@ from pymongo._client_bulk_shared import (
 )
 from pymongo.client_session_shared import _validate_session_write_concern
 from pymongo.errors import (
+    _RETRYABLE_ERROR_CODES,
     ConfigurationError,
     ConnectionFailure,
     InvalidOperation,
@@ -59,7 +60,6 @@ from pymongo.errors import (
     PyMongoError,
     WaitQueueTimeoutError,
 )
-from pymongo.helpers_shared import _RETRYABLE_ERROR_CODES
 from pymongo.message import (
     _ClientBulkWriteContext,
     _convert_client_bulk_exception,

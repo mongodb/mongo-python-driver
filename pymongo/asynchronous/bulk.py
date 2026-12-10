@@ -39,11 +39,11 @@ from pymongo.bulk_shared import (
 from pymongo.client_session_shared import _validate_session_write_concern
 from pymongo.common import WIRE_VERSION_8_0
 from pymongo.errors import (
+    _RETRYABLE_ERROR_CODES,
     ConfigurationError,
     InvalidOperation,
     OperationFailure,
 )
-from pymongo.helpers_shared import _RETRYABLE_ERROR_CODES
 from pymongo.message import (
     _DELETE,
     _UPDATE,

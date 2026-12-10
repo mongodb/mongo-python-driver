@@ -41,7 +41,10 @@ from bson.raw_bson import (
     RawBSONDocument,
     _inflate_bson,
 )
-from pymongo.common import MONGOS_EXHAUST_WIRE_VERSION
+from pymongo.common import (
+    _OP_COMPRESSED_MESSAGE_SIZE,
+    MONGOS_EXHAUST_WIRE_VERSION,
+)
 
 try:
     from pymongo import _cmessage  # type: ignore[attr-defined]
@@ -243,10 +246,6 @@ def _gen_get_more_command(
 
 
 _pack_compression_header = struct.Struct("<iiiiiiB").pack
-# MongoDB wire protocol header sizes.
-_MESSAGE_HEADER_SIZE = 16
-_COMPRESSION_HEADER_SIZE = 9
-_OP_COMPRESSED_MESSAGE_SIZE = _MESSAGE_HEADER_SIZE + _COMPRESSION_HEADER_SIZE
 
 
 def _compress(

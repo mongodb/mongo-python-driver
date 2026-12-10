@@ -29,7 +29,12 @@ from typing import (
 )
 
 from pymongo import _csot, ssl_support
-from pymongo.common import MAX_MESSAGE_SIZE
+from pymongo.common import (
+    _COMPRESSION_HEADER_SIZE,
+    _MESSAGE_HEADER_SIZE,
+    _OP_COMPRESSED_MESSAGE_SIZE,
+    MAX_MESSAGE_SIZE,
+)
 from pymongo.compression_support import decompress
 from pymongo.errors import ProtocolError, _OperationCancelled
 from pymongo.message import _UNPACK_REPLY, _OpMsg
@@ -56,11 +61,7 @@ from pymongo.ssl_support import (
     BLOCKING_IO_WRITE_ERROR,
 )
 
-# MongoDB wire protocol header sizes.
-_MESSAGE_HEADER_SIZE = 16
-_COMPRESSION_HEADER_SIZE = 9
 _OP_COMPRESSED = 2012
-_OP_COMPRESSED_MESSAGE_SIZE = _MESSAGE_HEADER_SIZE + _COMPRESSION_HEADER_SIZE
 
 if TYPE_CHECKING:
     import socket

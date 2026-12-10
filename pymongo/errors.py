@@ -34,6 +34,53 @@ if TYPE_CHECKING:
 _MAX_TIME_MS_EXPIRED_CODE = 50
 _ILLEGAL_OPERATION_CODE = 20
 
+# From the SDAM spec, the "node is shutting down" codes.
+_SHUTDOWN_CODES: frozenset[int] = frozenset(
+    [
+        11600,  # InterruptedAtShutdown
+        91,  # ShutdownInProgress
+    ]
+)
+# From the SDAM spec, the "not primary" error codes are combined with the
+# "node is recovering" error codes (of which the "node is shutting down"
+# errors are a subset).
+_NOT_PRIMARY_CODES: frozenset[int] = (
+    frozenset(
+        [
+            10058,  # LegacyNotPrimary <=3.2 "not primary" error code
+            10107,  # NotWritablePrimary
+            13435,  # NotPrimaryNoSecondaryOk
+            11602,  # InterruptedDueToReplStateChange
+            13436,  # NotPrimaryOrSecondary
+            189,  # PrimarySteppedDown
+        ]
+    )
+    | _SHUTDOWN_CODES
+)
+# From the retryable writes spec.
+_RETRYABLE_ERROR_CODES: frozenset[int] = _NOT_PRIMARY_CODES | frozenset(
+    [
+        7,  # HostNotFound
+        6,  # HostUnreachable
+        89,  # NetworkTimeout
+        9001,  # SocketException
+        262,  # ExceededTimeLimit
+        134,  # ReadConcernMajorityNotAvailableYet
+    ]
+)
+
+_DUPLICATE_KEY_CODE: int = 11000
+# Server codes raised for findAndModify with upsert and other duplicate key errors.
+_DUPLICATE_KEY_CODES: frozenset[int] = frozenset([_DUPLICATE_KEY_CODE, 11001, 12582])
+_CURSOR_NOT_FOUND_CODE: int = 43
+_NAMESPACE_NOT_FOUND_CODE: int = 26
+
+# Server code raised when re-authentication is required
+_REAUTHENTICATION_REQUIRED_CODE: int = 391
+
+# Server code raised when authentication fails.
+_AUTHENTICATION_FAILURE_CODE: int = 18
+
 # HTTP status code for a successful response.
 _HTTP_OK = 200
 

@@ -76,6 +76,7 @@ from pymongo.client_options import ClientOptions
 from pymongo.client_session_shared import SessionOptions, TransactionOptions, _EmptyServerSession
 from pymongo.driver_info import DriverInfo
 from pymongo.errors import (
+    _RETRYABLE_ERROR_CODES,
     AutoReconnect,
     ClientBulkWriteException,
     ConfigurationError,
@@ -2974,7 +2975,7 @@ class _ClientConnectionRetryable(
                                 self._is_not_eligible_for_retry()
                                 or (
                                     isinstance(exc_to_check, OperationFailure)
-                                    and exc_code not in helpers_shared._RETRYABLE_ERROR_CODES
+                                    and exc_code not in _RETRYABLE_ERROR_CODES
                                 )
                             )
                         ):
