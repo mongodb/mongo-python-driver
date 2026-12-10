@@ -857,13 +857,16 @@ class GridFSBucket:
 
         Raises :exc:`~gridfs.errors.NoFile` if no file with the given filename exists.
 
+        Raises :exc:`~TypeError` if `filename` is not a string.
+
         :param filename: The name of the file to be deleted.
         :param session: a :class:`~pymongo.client_session.ClientSession`
 
         .. versionadded:: 4.12
         """
+        validate_string("filename", filename)
         _disallow_transactions(session)
-        files = self._files.find({"filename": filename}, {"_id": 1}, session=session)
+        files = self._files.find({"filename": {"$eq": filename}}, {"_id": 1}, session=session)
         file_ids = [file["_id"] for file in files]
         res = self._files.delete_many({"_id": {"$in": file_ids}}, session=session)
         self._chunks.delete_many({"files_id": {"$in": file_ids}}, session=session)
@@ -1063,15 +1066,18 @@ class GridFSBucket:
 
         Raises :exc:`~gridfs.errors.NoFile` if no file with the given filename exists.
 
+        Raises :exc:`~TypeError` if `filename` is not a string.
+
         :param filename: The filename of the file to be renamed.
         :param new_filename: The new name of the file.
         :param session: a :class:`~pymongo.client_session.ClientSession`
 
         .. versionadded:: 4.12
         """
+        validate_string("filename", filename)
         _disallow_transactions(session)
         result = self._files.update_many(
-            {"filename": filename}, {"$set": {"filename": new_filename}}, session=session
+            {"filename": {"$eq": filename}}, {"$set": {"filename": new_filename}}, session=session
         )
         if not result.matched_count:
             raise NoFile(
