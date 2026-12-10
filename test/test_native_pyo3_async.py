@@ -82,6 +82,20 @@ class TestNativePyO3AsyncLifecycle(unittest.IsolatedAsyncioTestCase):
         finally:
             await other.close()
 
+    async def test_primary_and_address_are_awaitable(self):
+        """Primary and address mirror AsyncMongoClient's async property shape.
+
+        The test harness awaits both in its replica-set branch
+        (test/asynchronous/__init__.py), so a sync property here breaks
+        every test that awaits them with a TypeError.
+        """
+        client = NativeAsyncMongoClient(HOST, PORT)
+        try:
+            self.assertEqual(await client.primary, (HOST, PORT))
+            self.assertEqual(await client.address, (HOST, PORT))
+        finally:
+            await client.close()
+
     async def test_cancel_mid_operation(self):
         """Cancelling an in-flight awaitable aborts it promptly.
 
