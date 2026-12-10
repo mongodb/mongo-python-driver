@@ -26,7 +26,7 @@ import weakref
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from pymongo import _csot, common, helpers_shared, periodic_executor
+from pymongo import _csot, common, periodic_executor
 from pymongo._telemetry import (
     _ServerSelectionTelemetry,
     log_server_selection_succeeded,
@@ -35,6 +35,8 @@ from pymongo.asynchronous.monitor import MonitorBase, SrvMonitor
 from pymongo.asynchronous.pool import Pool
 from pymongo.asynchronous.server import Server
 from pymongo.errors import (
+    _NOT_PRIMARY_CODES,
+    _SHUTDOWN_CODES,
     ConnectionFailure,
     InvalidOperation,
     NetworkTimeout,
@@ -630,8 +632,8 @@ class Topology(_AgnosticTopologyBase[Pool, Server]):
                 # Default error code if one does not exist.
                 default = 10107 if isinstance(error, NotPrimaryError) else None
                 err_code = error.details.get("code", default)  # type: ignore[union-attr]
-            if err_code in helpers_shared._NOT_PRIMARY_CODES:
-                is_shutting_down = err_code in helpers_shared._SHUTDOWN_CODES
+            if err_code in _NOT_PRIMARY_CODES:
+                is_shutting_down = err_code in _SHUTDOWN_CODES
                 if not self._settings.load_balanced:
                     await self._process_change(ServerDescription(address, error=error))
                 if is_shutting_down:

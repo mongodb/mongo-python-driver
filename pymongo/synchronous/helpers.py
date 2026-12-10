@@ -29,9 +29,9 @@ from typing import (
 
 from pymongo import _op_id
 from pymongo.errors import (
+    _REAUTHENTICATION_REQUIRED_CODE,
     OperationFailure,
 )
-from pymongo.helpers_shared import _REAUTHENTICATION_REQUIRED_CODE
 
 _IS_SYNC = True
 

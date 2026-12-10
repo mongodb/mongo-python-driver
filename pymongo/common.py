@@ -52,6 +52,11 @@ ORDERED_TYPES: Sequence[type[Any]] = (SON, OrderedDict)
 # Defaults until we connect to a server and get updated limits.
 MAX_BSON_SIZE = 16 * (1024**2)
 MAX_MESSAGE_SIZE = 48 * 1000 * 1000
+
+# MongoDB wire protocol header sizes.
+_MESSAGE_HEADER_SIZE = 16
+_COMPRESSION_HEADER_SIZE = 9
+_OP_COMPRESSED_MESSAGE_SIZE = _MESSAGE_HEADER_SIZE + _COMPRESSION_HEADER_SIZE
 MIN_WIRE_VERSION = 0
 MAX_WIRE_VERSION = 0
 MAX_WRITE_BATCH_SIZE = 100000
@@ -64,6 +69,16 @@ MAX_SUPPORTED_WIRE_VERSION = 29
 
 # MongoDB 7.1, the first release whose mongos continues an exhaust getMore stream.
 MONGOS_EXHAUST_WIRE_VERSION = 22
+
+# Wire versions for server feature gates.
+WIRE_VERSION_3_6 = 6
+WIRE_VERSION_5_0 = 13
+WIRE_VERSION_6_0 = 17
+WIRE_VERSION_7_0 = 21
+WIRE_VERSION_8_0 = 25
+
+_ONE_BILLION = 1e9
+_MAX_APP_NAME_LENGTH = 128
 
 # Frequency to call hello on servers, in seconds.
 HEARTBEAT_FREQUENCY = 10
@@ -298,7 +313,7 @@ def validate_positive_float(option: str, value: Any) -> float:
 
     # float('inf') doesn't work in 2.4 or 2.5 on Windows, so just cap floats at
     # one billion - this is a reasonable approximation for infinity
-    if not 0 < value < 1e9:
+    if not 0 < value < _ONE_BILLION:
         raise ValueError(f"{option} must be greater than 0 and less than one billion")
     return value
 
@@ -618,8 +633,8 @@ def validate_appname_or_none(option: str, value: Any) -> str | None:
         return value
     validate_string(option, value)
     # We need length in bytes, so encode utf8 first.
-    if len(value.encode("utf-8")) > 128:
-        raise ValueError(f"{option} must be <= 128 bytes")
+    if len(value.encode("utf-8")) > _MAX_APP_NAME_LENGTH:
+        raise ValueError(f"{option} must be <= {_MAX_APP_NAME_LENGTH} bytes")
     return value
 
 

@@ -29,6 +29,11 @@ from typing import (
 
 from pymongo import ASCENDING
 from pymongo.errors import (
+    _CURSOR_NOT_FOUND_CODE,
+    _DUPLICATE_KEY_CODE,
+    _DUPLICATE_KEY_CODES,
+    _MAX_TIME_MS_EXPIRED_CODE,
+    _NOT_PRIMARY_CODES,
     CursorNotFound,
     DuplicateKeyError,
     ExecutionTimeout,
@@ -49,48 +54,6 @@ if TYPE_CHECKING:
     from pymongo.pool_options import PoolOptions
     from pymongo.typings import _DocumentOut
 
-
-# From the SDAM spec, the "node is shutting down" codes.
-
-_SHUTDOWN_CODES: frozenset[int] = frozenset(
-    [
-        11600,  # InterruptedAtShutdown
-        91,  # ShutdownInProgress
-    ]
-)
-# From the SDAM spec, the "not primary" error codes are combined with the
-# "node is recovering" error codes (of which the "node is shutting down"
-# errors are a subset).
-_NOT_PRIMARY_CODES: frozenset[int] = (
-    frozenset(
-        [
-            10058,  # LegacyNotPrimary <=3.2 "not primary" error code
-            10107,  # NotWritablePrimary
-            13435,  # NotPrimaryNoSecondaryOk
-            11602,  # InterruptedDueToReplStateChange
-            13436,  # NotPrimaryOrSecondary
-            189,  # PrimarySteppedDown
-        ]
-    )
-    | _SHUTDOWN_CODES
-)
-# From the retryable writes spec.
-_RETRYABLE_ERROR_CODES: frozenset[int] = _NOT_PRIMARY_CODES | frozenset(
-    [
-        7,  # HostNotFound
-        6,  # HostUnreachable
-        89,  # NetworkTimeout
-        9001,  # SocketException
-        262,  # ExceededTimeLimit
-        134,  # ReadConcernMajorityNotAvailableYet
-    ]
-)
-
-# Server code raised when re-authentication is required
-_REAUTHENTICATION_REQUIRED_CODE: int = 391
-
-# Server code raised when authentication fails.
-_AUTHENTICATION_FAILURE_CODE: int = 18
 
 # Note - to avoid bugs from forgetting which if these is all lowercase and
 # which are camelCase, and at the same time avoid having to add a test for
@@ -313,15 +276,15 @@ def _check_command_response(
 
     # Other errors
     # findAndModify with upsert can raise duplicate key error
-    if code in (11000, 11001, 12582):
+    if code in _DUPLICATE_KEY_CODES:
         raise DuplicateKeyError(errmsg, code, response, max_wire_version)
-    elif code == 50:
+    elif code == _MAX_TIME_MS_EXPIRED_CODE:
         # Append timeout details to MaxTimeMSExpired responses.
         if pool_opts:
             timeout_details = _get_timeout_details(pool_opts)
             errmsg += format_timeout_details(timeout_details)
         raise ExecutionTimeout(errmsg, code, response, max_wire_version)
-    elif code == 43:
+    elif code == _CURSOR_NOT_FOUND_CODE:
         raise CursorNotFound(errmsg, code, response, max_wire_version)
 
     raise OperationFailure(errmsg, code, response, max_wire_version)
@@ -331,8 +294,8 @@ def _raise_last_write_error(write_errors: list[Any]) -> NoReturn:
     # If the last batch had multiple errors only report
     # the last error to emulate continue_on_error.
     error = write_errors[-1]
-    if error.get("code") == 11000:
-        raise DuplicateKeyError(error.get("errmsg"), 11000, error)
+    if error.get("code") == _DUPLICATE_KEY_CODE:
+        raise DuplicateKeyError(error.get("errmsg"), _DUPLICATE_KEY_CODE, error)
     raise WriteError(error.get("errmsg"), error.get("code"), error)
 
 
