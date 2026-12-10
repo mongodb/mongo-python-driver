@@ -22,13 +22,17 @@ records the codec spike this branch builds on.
 
 ## Prerequisites
 
-- Rust through rustup (the branch built with 1.100.x).
+- Rust through rustup (the branch built with 1.100.x). After installing
+  rustup, put cargo on PATH in each new shell: `source
+  "$HOME/.cargo/env"`.
 - Python 3.11 and uv (pyproject.toml pins the uv version). `just
   install` provisions them plus the pre-commit hooks.
 - A MongoDB 8.0 deployment. Sessions and transactions need a replica
   set; the run-server recipe below starts one.
 - Linux or macOS. The FFI artifact is `libmongodb.so` on Linux and
   `libmongodb.dylib` on macOS.
+- The `drivers-evergreen-tools` submodule (the setup scripts and the
+  run-server recipe use it): `git submodule update --init --depth 1`.
 
 ## Build
 

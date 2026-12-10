@@ -105,7 +105,7 @@ TOPOLOGY=replica_set MONGODB_VERSION=8.0 just run-server
 LIBMONGODB_PATH=$LIBMONGODB_PATH BSON_IMPL=rust .venv/bin/python -m pytest test/test_native_ffi_sync.py test/test_native_ffi_async.py -q
 ```
 
-54 tests: client lifecycle, CRUD (insert/find/update/replace/delete/
+74 tests: client lifecycle, CRUD (insert/find/update/replace/delete/
 bulk_write/aggregate/count/distinct), sessions, transactions (commit and
 abort), and cursors (multi-batch getMore, mid-iteration close) for both
 the sync and async native clients. Without `LIBMONGODB_PATH` they skip.
