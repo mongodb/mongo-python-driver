@@ -380,12 +380,7 @@ def test_non_standard_cov_tasks_have_no_cov_companions():
 
 
 def test_fuzz_task_wiring():
-    """Test the fuzz task wiring.
-
-    Four flows in one Fuzzing variant. A task's "pr" tag keeps it out of
-    mainline builds and selects it into PR patch builds, so the regression
-    task gates PRs and the full flows run only on mainline.
-    """
+    """Test the fuzz task wiring: regression runs on PRs, the full flows run only on mainline."""
     tasks = {task.name: task for task in all_tasks() if "fuzz" in (task.tags or [])}
     assert sorted(tasks) == [
         "fuzz-corpus-capture",
@@ -417,7 +412,7 @@ def test_fuzz_task_wiring():
     # The python flow goes through the "run tests" function: time-boxed
     # discovery on mainline.
     assert tasks["fuzz-python-full"].commands[-1].func == "run tests"
-    # The regression task covers both oracles: the python-side helper suite
+    # The regression task runs two checks: the python-side helper suite
     # on the regular build, then the whole corpus replayed under ASan.
     regression = tasks["fuzz-regression"].commands
     assert regression[0].params["args"] == [".evergreen/scripts/install-dependencies.sh"]
