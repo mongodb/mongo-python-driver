@@ -1,6 +1,20 @@
 Changelog
 =========
 
+Changes in Version 4.21.0 (YYYY/MM/DD)
+--------------------------------------
+
+Bug fixes
+.........
+
+- Fixed a bug where the ``document_class`` option raised an uninformative
+  ``TypeError: issubclass() arg 1 must be a class`` from the standard library
+  instead of the intended error message naming the option and the accepted
+  values when a non-class value, such as an instance or a string, was passed
+  (`PYTHON-6298`_).
+
+.. _PYTHON-6298: https://jira.mongodb.org/browse/PYTHON-6298
+
 Changes in Version 4.20.2 (2026/11/25)
 --------------------------------------
 
