@@ -450,15 +450,17 @@ The `fuzz/` directory holds coverage-guided fuzz tests for `bson`
 tests can only be run on Linux x86_64, the only platform with atheris
 wheels (CPython 3.12-3.14).
 
-- Regression test (runs on every PR):
-  `just setup-tests fuzz regression` then `just run-tests`.
-- Time-boxed fuzzing (runs daily on Evergreen): `just setup-tests fuzz fuzz`
-  then `just run-tests`.  Set `FUZZ_MAX_TIME` (seconds, default 300) to change
-  the per-target budget.
-- Nightly fuzzing captures coverage-increasing inputs into `fuzz/corpus/`
-  via an automated PR (PYTHON-6178); see [fuzz/README.md](fuzz/README.md).
+- Regression (runs on every PR): the `fuzz-regression` task runs the
+  python-side fuzz test suite and replays the whole corpus under ASan.
+  Local replays are covered in [fuzz/README.md](fuzz/README.md).
+- Time-boxed fuzzing for crash discovery (runs daily on Evergreen):
+  `just setup-tests fuzz fuzz` then `just run-tests`.  Set `FUZZ_MAX_TIME`
+  (seconds, default 300) to change the per-target budget.
+- Weekly capture (runs weekly on Evergreen): the `fuzz-corpus-capture`
+  task also fuzzes, then captures coverage-increasing inputs into
+  `fuzz/corpus/` via an automated PR (PYTHON-6178); see [fuzz/README.md](fuzz/README.md).
   To run that flow on demand, patch the task:
-  `evergreen patch --variant fuzz-rhel8 --task fuzz`.
+  `evergreen patch --variant fuzzing-rhel8 --task fuzz-corpus-capture`.
 
 ## Testing time-dependent operations
 
@@ -628,9 +630,13 @@ The other top-level files (e.g. `pymongo/network_layer.py`, `pymongo/pool_shared
 
 Run `pre-commit run --all-files synchro` before running tests to generate the latest version of the synchronous code.
 
-To prevent the `synchro` hook from accidentally overwriting code, it first checks to see whether a sync version
-of a file is changing and not its async counterpart, and will fail.
+To prevent the `synchro` hook from accidentally overwriting code, it first checks the files that differ from
+HEAD (via `git diff --name-only HEAD`) to see whether a sync version of a file is changing and not its async
+counterpart, and will fail. At commit time pre-commit stashes unstaged changes, so this is the set being
+committed; a brand-new async source is included once it is staged.
 In the unlikely scenario that you want to override this behavior, first export `OVERRIDE_SYNCHRO_CHECK=1`.
+When `tools/synchro.py` itself differs from HEAD, the hook regenerates all outputs, since a change to the
+generator can affect any of them.
 
 The `synchro` hook stages the generated files and copies into the working tree only those whose content changed, so
 a failed run leaves the working tree unchanged and stages nothing. If the hook reports a ruff failure on the

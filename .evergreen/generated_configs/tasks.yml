@@ -208,19 +208,105 @@ tasks:
   # Fuzz tests
   - name: fuzz-regression
     commands:
-      - func: run tests
-        vars:
-          TEST_NAME: fuzz
-          SUB_TEST_NAME: regression
-          UV_PYTHON: "3.13"
+      - command: subprocess.exec
+        params:
+          binary: bash
+          args:
+            - .evergreen/scripts/install-dependencies.sh
+          working_dir: src
+        type: test
+      - command: subprocess.exec
+        params:
+          binary: uv
+          args:
+            - run
+            - --extra
+            - test
+            - python
+            - -m
+            - pytest
+            - test/test_fuzz_shared.py
+            - -m
+            - default
+          working_dir: src
+        type: test
+      - command: subprocess.exec
+        params:
+          binary: bash
+          args:
+            - fuzz/build_native.sh
+          working_dir: src
+        type: test
+      - command: subprocess.exec
+        params:
+          binary: bash
+          args:
+            - fuzz/run_native.sh
+          working_dir: src
+          env:
+            FUZZ_MAX_TIME: "0"
+        type: test
     tags: [fuzz, fuzz-regression, pr]
-  - name: fuzz
+  - name: fuzz-python-full
     commands:
       - func: run tests
         vars:
           TEST_NAME: fuzz
           SUB_TEST_NAME: fuzz
           UV_PYTHON: "3.13"
+    tags: [fuzz, fuzz-python]
+  - name: fuzz-native-full
+    commands:
+      - command: subprocess.exec
+        params:
+          binary: bash
+          args:
+            - .evergreen/scripts/install-dependencies.sh
+          working_dir: src
+        type: test
+      - command: subprocess.exec
+        params:
+          binary: bash
+          args:
+            - fuzz/build_native.sh
+          working_dir: src
+        type: test
+      - command: subprocess.exec
+        params:
+          binary: bash
+          args:
+            - fuzz/run_native.sh
+          working_dir: src
+          include_expansions_in_env:
+            - FUZZ_MAX_TIME
+        type: test
+    tags: [fuzz, fuzz-native]
+  - name: fuzz-corpus-capture
+    commands:
+      - command: subprocess.exec
+        params:
+          binary: bash
+          args:
+            - .evergreen/scripts/install-dependencies.sh
+          working_dir: src
+        type: test
+      - command: subprocess.exec
+        params:
+          binary: bash
+          args:
+            - fuzz/build_native.sh
+          working_dir: src
+        type: test
+      - command: subprocess.exec
+        params:
+          binary: bash
+          args:
+            - fuzz/run_native.sh
+            - fuzz-scratch/corpus
+          working_dir: src
+          include_expansions_in_env:
+            - FUZZ_MAX_TIME
+        type: test
       - command: subprocess.exec
         params:
           binary: bash
@@ -234,7 +320,7 @@ tasks:
             - AWS_SECRET_ACCESS_KEY
             - AWS_SESSION_TOKEN
         type: test
-    tags: [fuzz, fuzz-nightly]
+    tags: [fuzz, fuzz-corpus-capture]
 
   # Getdata tests
   - name: getdata

@@ -13,7 +13,7 @@ repos:
     exclude: template.yaml
   - id: debug-statements
   - id: end-of-file-fixer
-    exclude: WHEEL
+    exclude: WHEEL|^fuzz/corpus/
     exclude_types: [json]
   - id: forbid-new-submodules
   - id: trailing-whitespace
@@ -41,8 +41,11 @@ repos:
       name: synchro
       entry: uv run --group unasync ./tools/synchro.py
       language: system
+      types: [python]
       require_serial: true
       always_run: true
+      # Changed files come from git; pre-commit chunks large file lists.
+      pass_filenames: false
     - id: synchro-stage-files
       name: synchro-stage-files
       entry: bash -c 'if [ -s .synchro-modified ]; then xargs git add < .synchro-modified || true; fi'
