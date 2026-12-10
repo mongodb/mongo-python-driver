@@ -1,5 +1,5 @@
 #!/bin/bash
-# Full-length performance runs for the PYTHON-6301 native Rust stack —
+# Full-length performance runs for the PYTHON-6314 native Rust stack —
 # one suite per task (SUITE=sync|async selects which).
 #
 # Runs one performance suite for both arms — the current driver and the
@@ -14,13 +14,9 @@
 # connects); the Evergreen task runs `run server` first. Locally:
 #   TOPOLOGY=replica_set MONGODB_VERSION=8.0 just run-server
 #
-# The FFI source comes from the fork branch below. Override at patch time
-# with --param FFI_REPO=... --param FFI_BRANCH=... if the branch moves.
 set -euo pipefail
 
 SUITE="${SUITE:?SUITE must be 'sync' or 'async'}"
-FFI_REPO="${FFI_REPO:-https://github.com/blink1073/mongo-rust-driver.git}"
-FFI_BRANCH="${FFI_BRANCH:-ffi-python-6301}"
 
 SCRIPT_DIR=$(dirname "${BASH_SOURCE:-$0}")
 SCRIPT_DIR="$(cd "$SCRIPT_DIR" > /dev/null 2>&1 && pwd)"
@@ -81,12 +77,10 @@ fi
 # packages that are not in uv.lock.
 uv sync ${UV_ARGS:-}
 
-# cffi is required by pymongo.native_bindings (and by the rbson
-# pointer-array tests) but is not part of the perf venv's dependency set.
-echo "=== Installing cffi and maturin ==="
+echo "=== Installing maturin ==="
 # setuptools: _setup.py (the explicit in-place C build below) imports it,
 # and the perf venv's dependency set does not carry it.
-uv pip install --python .venv/bin/python cffi maturin setuptools
+uv pip install --python .venv/bin/python maturin setuptools
 
 echo "=== Building the C extension in-place (both arms import _cbson) ==="
 # The hatch hook normally compiles _cbson during uv sync, but uv's wheel
@@ -108,44 +102,12 @@ echo "=== Differential codec suite (gate) ==="
 .venv/bin/python -m pytest rust/bson/tests/test_rbson.py \
   --junitxml=xunit-results/TEST-rbson.xml -q
 
-echo "=== Building libmongodb (FFI driver core) ==="
-FFI_DIR="$PWD/../mongo-rust-driver-ffi"
-if [ ! -d "$FFI_DIR" ]; then
-  git clone --depth 1 -b "$FFI_BRANCH" "$FFI_REPO" "$FFI_DIR"
-fi
-cd "$FFI_DIR"
-git fetch --depth 1 origin "$FFI_BRANCH" 2>/dev/null || true
-git checkout "$FFI_BRANCH"
-cargo build --release --features ffi -p mongodb
-export LIBMONGODB_PATH="$(pwd)/target/release/libmongodb.so"
-echo "LIBMONGODB_PATH=$LIBMONGODB_PATH"
-cd "$ROOT_DIR"
+echo "=== Building _rdriver (PyO3 bindings to the Rust driver) ==="
+.venv/bin/maturin develop --release -m rust/driver/Cargo.toml
 
 PERF_SUITE="perf_test.py"
 if [ "$SUITE" = "async" ]; then
   PERF_SUITE="async_perf_test.py"
-fi
-
-# PYTHON-6301 handoff micro-check (param AFFINITY_MICRO=1): time the
-# inline-routed ops (run_command, find_one) under the three handoff
-# modes — multi (spawn + park), spin (spawn + busy-poll), affinity
-# (inline block_on) — instead of the four full passes. The suite itself
-# cannot run under the current-thread runtime: callback-based ops
-# (drop_database, insert_many, ...) deadlock because nothing polls the
-# spawned tasks (see FINDINGS).
-if [ "${AFFINITY_MICRO:-}" = "1" ]; then
-  echo "=== FFI handoff micro-check: multi / spin / affinity ==="
-  export PYMONGO_NATIVE=1 BSON_IMPL=rust
-  micro_arm() {
-    echo "--- arm: $1 ---"
-    env "${@:2}" MICRO_ARM="$1" LIBMONGODB_PATH="$LIBMONGODB_PATH" \
-      .venv/bin/python test/performance/ffi_affinity_microbench.py
-  }
-  micro_arm "multi (spawn + park)"
-  micro_arm "spin (spawn + busy-poll)" MONGODB_FFI_SPIN=1
-  micro_arm "affinity (inline block_on)" MONGODB_FFI_CURRENT_THREAD_RUNTIME=1
-  echo "=== Affinity micro-check complete ==="
-  exit 0
 fi
 
 mkdir -p results
@@ -166,10 +128,19 @@ run_pass() {
   if [ "$native" = "native" ]; then
     envs+=(PYMONGO_NATIVE=1 BSON_IMPL=rust)
   fi
+  # TEST_SELECTOR is an optional pytest -k expression that picks a subset
+  # of the benchmarks (e.g. 'TestRunCommand or TestFindOneByID'); unset
+  # means the full suite. The selector must hit the same benchmarks in
+  # all four passes for the merge to mean anything.
+  local selector_args=()
+  if [ -n "${TEST_SELECTOR:-}" ]; then
+    selector_args+=(-k "$TEST_SELECTOR")
+  fi
   echo "=== PASS $output ==="
-  env "${envs[@]}" TEST_PATH="$TEST_PATH" LIBMONGODB_PATH="$LIBMONGODB_PATH" \
+  env "${envs[@]}" TEST_PATH="$TEST_PATH" \
     OUTPUT_FILE="results/$output" \
-    .venv/bin/python -m pytest "test/performance/$PERF_SUITE" -m perf -q
+    .venv/bin/python -m pytest "test/performance/$PERF_SUITE" -m perf -q \
+    "${selector_args[@]}"
 }
 
 run_pass "results_base_${SUITE}_a.json" base

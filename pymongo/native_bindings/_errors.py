@@ -12,180 +12,101 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Error conversion from native FFI errors to PyMongo exceptions."""
+"""Error conversion from _rdriver error payloads to PyMongo exceptions.
+
+The _rdriver layer raises _rdriver.RDriverError carrying a BSON document
+describing the driver error (code, codeName, message, errorLabels,
+writeErrors, writeConcernError). convert_error decodes that payload and
+maps it onto the pymongo exception hierarchy. Error labels (notably
+TransientTransactionError) must survive on EVERY mapped type:
+with_transaction's retry loop reads them.
+"""
 
 from __future__ import annotations
 
-from typing import List
+from typing import Any, List
 
 from pymongo.errors import (
     AutoReconnect,
     BulkWriteError,
-    ConfigurationError,
     DuplicateKeyError,
     InvalidOperation,
-    NetworkTimeout,
     OperationFailure,
     PyMongoError,
     ServerSelectionTimeoutError,
 )
 
-# Error type discriminators (from libmongodb.h)
-_ERROR_TYPE_SERVER = 0
-_ERROR_TYPE_INSERT_MANY = 1
-_ERROR_TYPE_BULK_WRITE = 2
-_ERROR_TYPE_IO = 3
-_ERROR_TYPE_SERVER_SELECTION = 4
-_ERROR_TYPE_TIMEOUT = 5
-_ERROR_TYPE_AUTH = 6
-_ERROR_TYPE_INVALID_ARGUMENT = 7
-_ERROR_TYPE_TRANSACTION = 8
-_ERROR_TYPE_INCOMPATIBLE_SERVER = 9
-_ERROR_TYPE_INVALID_RESPONSE = 10
-_ERROR_TYPE_CHANGE_STREAM = 11
-_ERROR_TYPE_SHUTDOWN = 12
 
-
-def _ffi_string(cdata) -> str | None:
-    """Convert a C string to Python string, or None if null."""
-    from pymongo.native_bindings._ffi import ffi
-
-    if cdata == ffi.NULL:
+def _decode_payload(args: Any) -> dict | None:
+    """Decode the RDriverError args into the error document, or None."""
+    if not args:
         return None
-    return ffi.string(cdata).decode("utf-8")
+    payload = args[0]
+    if not isinstance(payload, (bytes, bytearray)):
+        return None
+    import bson
+
+    return bson.decode(bytes(payload))
 
 
-def _extract_labels(labels_ptr, labels_len: int) -> List[str]:
-    """Extract error labels from FFI array."""
-    from pymongo.native_bindings._ffi import ffi
+def _details(labels: List[str], error: dict) -> dict | None:
+    """Build the details dict OperationFailure reads error labels from."""
+    details = {"errorLabels": labels} if labels else None
+    if error.get("baseBackoffMS") is not None:
+        details = dict(details or {})
+        details["baseBackoffMS"] = error["baseBackoffMS"]
+    return details
 
-    if labels_ptr == ffi.NULL or labels_len == 0:
-        return []
-    return [ffi.string(labels_ptr[i]).decode("utf-8") for i in range(labels_len)]
 
+def convert_error(exc: BaseException) -> PyMongoError:
+    """Convert an _rdriver.RDriverError to a PyMongo exception.
 
-def convert_error(error_ptr) -> PyMongoError:
-    """Convert an FFI Error pointer to a PyMongo exception.
-
-    Args:
-        error_ptr: Pointer to an Error struct from the native library.
-
-    Returns:
-        A PyMongo exception corresponding to the error type.
+    :param exc: The caught _rdriver exception; its ``args[0]`` holds the
+        BSON error payload.
+    :return: A PyMongo exception corresponding to the payload.
     """
-    from pymongo.native_bindings._ffi import ffi
+    error = _decode_payload(exc.args) or {}
+    message = error.get("message", "Unknown _rdriver error") or "Unknown _rdriver error"
+    code = error.get("code")
+    labels: List[str] = list(error.get("errorLabels", []))
 
-    if error_ptr == ffi.NULL:
-        return PyMongoError("Unknown error (null error pointer)")
+    error_type = error.get("type")
+    if error_type == "ServerSelection":
+        # errors={"errorLabels": ...} flows into has_error_label().
+        return ServerSelectionTimeoutError(message, errors={"errorLabels": labels})
+    if error_type == "Io":
+        return AutoReconnect(message, errors={"errorLabels": labels})
+    if error_type == "ConnectionPoolCleared":
+        return InvalidOperation(message, error_labels=labels)
 
-    error_type = error_ptr.error_type
-    error_union = error_ptr.error
+    # Duplicate-key write errors must surface as DuplicateKeyError to
+    # match PyMongo's exception hierarchy (the same code set pymongo's
+    # helpers treats as duplicate keys).
+    if code in (11000, 11001, 12582):
+        return DuplicateKeyError(message, code=code, details=_details(labels, error))
+    if code is not None:
+        return OperationFailure(message, code=code, details=_details(labels, error))
 
-    if error_type == _ERROR_TYPE_SERVER:
-        err = error_union.server
-        message = _ffi_string(err.message) or "Server error"
-        code = err.code
-        labels = _extract_labels(err.labels, err.labels_len)
-        # OperationFailure expects error_labels in details dict
-        details = {"errorLabels": labels} if labels else None
-        # Duplicate-key write errors must surface as DuplicateKeyError to
-        # match PyMongo's exception hierarchy. The Rust insert_one path
-        # routes through insert_many internally (PYTHON-6208), which
-        # flattens the write error into a server error — recover the
-        # distinction from the well-known duplicate-key codes (the same
-        # set pymongo.helpers treats as duplicate keys).
-        if code in (11000, 11001, 12582):
-            return DuplicateKeyError(message, code=code, details=details)
-        return OperationFailure(message, code=code, details=details)
-
-    elif error_type == _ERROR_TYPE_IO:
-        err = error_union.io
-        message = _ffi_string(err.message) or "I/O error"
-        return AutoReconnect(message)
-
-    elif error_type == _ERROR_TYPE_SERVER_SELECTION:
-        err = error_union.server_selection
-        message = _ffi_string(err.message) or "Server selection timeout"
-        return ServerSelectionTimeoutError(message)
-
-    elif error_type == _ERROR_TYPE_TIMEOUT:
-        err = error_union.timeout
-        message = _ffi_string(err.message) or "Operation timeout"
-        return NetworkTimeout(message)
-
-    elif error_type == _ERROR_TYPE_AUTH:
-        err = error_union.auth
-        message = _ffi_string(err.message) or "Authentication failed"
-        return OperationFailure(message, code=18)  # AuthenticationFailed code
-
-    elif error_type == _ERROR_TYPE_INVALID_ARGUMENT:
-        err = error_union.invalid_argument
-        message = _ffi_string(err.message) or "Invalid argument"
-        return ConfigurationError(message)
-
-    elif error_type == _ERROR_TYPE_TRANSACTION:
-        err = error_union.transaction
-        message = _ffi_string(err.message) or "Transaction error"
-        labels = _extract_labels(err.labels, err.labels_len)
-        details = {"errorLabels": labels} if labels else None
-        return OperationFailure(message, details=details)
-
-    elif error_type == _ERROR_TYPE_INCOMPATIBLE_SERVER:
-        err = error_union.incompatible_server
-        message = _ffi_string(err.message) or "Incompatible server"
-        return ConfigurationError(message)
-
-    elif error_type == _ERROR_TYPE_INVALID_RESPONSE:
-        err = error_union.invalid_response
-        message = _ffi_string(err.message) or "Invalid server response"
-        return OperationFailure(message)
-
-    elif error_type == _ERROR_TYPE_CHANGE_STREAM:
-        err = error_union.change_stream
-        message = _ffi_string(err.message) or "Change stream error"
-        return OperationFailure(message)
-
-    elif error_type == _ERROR_TYPE_SHUTDOWN:
-        return InvalidOperation("Client has been closed")
-
-    elif error_type in (_ERROR_TYPE_INSERT_MANY, _ERROR_TYPE_BULK_WRITE):
-        # InsertManyError and BulkWriteError share the write-errors shape
-        # (WriteError entries plus an optional WriteConcernError). Map them
-        # into pymongo's BulkWriteError details (PYTHON-6301).
-        from pymongo.native_bindings._ffi import ffi
-
-        if error_type == _ERROR_TYPE_INSERT_MANY:
-            err = error_union.insert_many
-            write_errors = err.write_errors
-            write_errors_len = err.write_errors_len
-            write_concern_error = err.write_concern_error
-        else:
-            err = error_union.bulk_write
-            write_errors = err.write_errors
-            write_errors_len = err.write_errors_len
-            write_concern_error = err.write_concern_error
-
-        details: dict = {
+    write_errors = error.get("writeErrors")
+    if write_errors:
+        bd: dict = {
             "writeErrors": [
                 {
-                    "index": write_errors[i].index,
-                    "code": write_errors[i].code,
-                    "errmsg": _ffi_string(write_errors[i].message) or "",
+                    "index": we.get("index", 0),
+                    "code": we.get("code", 0),
+                    "errmsg": we.get("errmsg", ""),
                 }
-                for i in range(write_errors_len)
+                for we in write_errors
             ],
             "writeConcernErrors": [],
         }
-        if write_concern_error != ffi.NULL:
-            # pymongo's BulkWriteError details use the plural list form
-            # (see BulkWriteError.timeout / ClientBulkWriteException).
-            details["writeConcernErrors"].append(
-                {
-                    "code": write_concern_error.code,
-                    "errmsg": _ffi_string(write_concern_error.message) or "",
-                }
+        wce = error.get("writeConcernError")
+        if wce:
+            bd["writeConcernErrors"].append(
+                {"code": wce.get("code", 0), "errmsg": wce.get("errmsg", "")}
             )
-        return BulkWriteError(details)
+        if labels:
+            bd["errorLabels"] = labels
+        return BulkWriteError(bd)
 
-    else:
-        return PyMongoError(f"Unknown error type: {error_type}")
+    return OperationFailure(message, code=code, details=_details(labels, error))

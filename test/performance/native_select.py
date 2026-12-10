@@ -1,9 +1,10 @@
-"""Selects the native Rust-FFI driver stack for the performance benchmarks.
+"""Selects the native Rust-PyO3 driver stack for the performance benchmarks.
 
 PYMONGO_NATIVE=1 replaces pymongo.MongoClient and pymongo.AsyncMongoClient
-with the native-FFI implementations before the perf modules import pymongo.
-The native stack is all-Rust: it requires BSON_IMPL=rust (Task 2 selector),
-which this module forces when unset and refuses to override when set to c.
+with the _rdriver-backed implementations before the perf modules import
+pymongo. The native stack is all-Rust: it requires BSON_IMPL=rust (Task 2
+selector), which this module forces when unset and refuses to override
+when set to c.
 """
 
 from __future__ import annotations
@@ -28,7 +29,10 @@ def select_native() -> bool:
     from test.performance import bson_impl_select  # applies the codec selection
 
     if not is_available():
-        raise RuntimeError("PYMONGO_NATIVE=1 but libmongodb was not found; set LIBMONGODB_PATH")
+        raise RuntimeError(
+            "PYMONGO_NATIVE=1 but _rdriver is not importable; "
+            "run: maturin develop --release -m rust/driver/Cargo.toml"
+        )
     import pymongo
 
     pymongo.MongoClient = NativeSyncMongoClient  # type: ignore[misc]

@@ -468,9 +468,10 @@ class TestSyncFFIEntryPoints(unittest.TestCase):
         # Error-path plumbing without a server: a null client surfaces
         # through out_error as an InvalidArgument PyMongoError, and the
         # out-result is never written.
+        from pymongo.native_bindings._ffi import ffi, get_lib
+
         from pymongo.errors import PyMongoError
         from pymongo.native_bindings._errors import convert_error
-        from pymongo.native_bindings._ffi import ffi, get_lib
 
         lib = get_lib()
         out_data = ffi.new("const uint8_t **")

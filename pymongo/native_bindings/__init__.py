@@ -12,60 +12,73 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Native bindings to libmongodb via cffi.
+"""Native bindings to the Rust MongoDB driver through the ``_rdriver`` PyO3 module.
 
-This module provides Python bindings to the native MongoDB driver core library,
-which handles connection pooling, server selection, wire protocol, command
-execution, retries, batching, sessions, and transactions.
+``NativeSyncMongoClient`` and ``NativeAsyncMongoClient`` wrap the Rust
+driver's own client: no cffi, no ``libmongodb``, no ``_cnative``. The
+Python boundary speaks raw BSON bytes; ``_rbson`` encodes and decodes
+them.
 
-High-level API:
-- NativeSyncMongoClient: Synchronous MongoDB client
-- NativeAsyncMongoClient: Asynchronous MongoDB client
-
-Low-level API:
-- NativeClient: Callback-based client (sync/async agnostic)
-- AsyncCallbackBridge: Wraps callbacks in asyncio.Future
-- SyncCallbackBridge: Wraps callbacks in threading.Event
+``is_available()`` reports whether the ``_rdriver`` extension module is
+importable.
 """
 
 from __future__ import annotations
 
-from pymongo.native_bindings._callbacks import AsyncCallbackBridge, SyncCallbackBridge
-from pymongo.native_bindings._client import NativeClient
-from pymongo.native_bindings._loader import get_library_path, is_available
-from pymongo.native_bindings.async_client import (
-    NativeAsyncCollection,
-    NativeAsyncCursor,
-    NativeAsyncDatabase,
-    NativeAsyncMongoClient,
-    NativeAsyncSession,
-)
-from pymongo.native_bindings.sync_client import (
-    NativeSyncCollection,
-    NativeSyncCursor,
-    NativeSyncDatabase,
-    NativeSyncMongoClient,
-    NativeSyncSession,
-    UnsupportedOperationError,
-)
+from typing import Any
+
+# Client classes live in submodules that import _rdriver at load time.
+# Import them lazily so `import pymongo.native_bindings` succeeds (and
+# is_available() can report False) when _rdriver is not built.
+_LAZY_EXPORTS = {
+    "NativeAsyncCollection": "async_client",
+    "NativeAsyncCursor": "async_client",
+    "NativeAsyncDatabase": "async_client",
+    "NativeAsyncMongoClient": "async_client",
+    "NativeAsyncSession": "async_client",
+    "NativeSyncCollection": "sync_client",
+    "NativeSyncCursor": "sync_client",
+    "NativeSyncDatabase": "sync_client",
+    "NativeSyncMongoClient": "sync_client",
+    "NativeSyncSession": "sync_client",
+    "UnsupportedOperationError": "sync_client",
+}
+
+
+def is_available() -> bool:
+    try:
+        import _rdriver  # noqa: F401
+
+        return True
+    except ImportError:
+        return False
+
+
+def __getattr__(name: str) -> Any:
+    submodule = _LAZY_EXPORTS.get(name)
+    if submodule is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    import importlib
+
+    module = importlib.import_module(f"pymongo.native_bindings.{submodule}")
+    return getattr(module, name)
+
+
+def __dir__() -> list[str]:
+    return sorted(globals().keys() | _LAZY_EXPORTS.keys())
+
 
 __all__ = [
-    "AsyncCallbackBridge",
     "NativeAsyncCollection",
     "NativeAsyncCursor",
     "NativeAsyncDatabase",
     "NativeAsyncMongoClient",
     "NativeAsyncSession",
-    "NativeClient",
     "NativeSyncCollection",
     "NativeSyncCursor",
     "NativeSyncDatabase",
-    # High-level API
     "NativeSyncMongoClient",
     "NativeSyncSession",
-    "SyncCallbackBridge",
     "UnsupportedOperationError",
-    "get_library_path",
-    # Low-level API
     "is_available",
 ]

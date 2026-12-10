@@ -36,6 +36,18 @@ pytestmark = pytest.mark.default
 
 OPTIONS = CodecOptions()
 
+try:
+    import cffi  # noqa: F401
+
+    _HAVE_CFFI = True
+except ImportError:
+    # cffi is removed from this branch (PYTHON-6314). The two
+    # _decode_all_from_ptrs tests below still use it to build pointer
+    # arrays, so they skip rather than error when it is absent.
+    _HAVE_CFFI = False
+
+_FFI_TEST = pytest.mark.skipif(not _HAVE_CFFI, reason="cffi is not installed")
+
 
 def encode_c(doc, check_keys=False, opts=OPTIONS, top_level=True):
     return _cbson._dict_to_bson(doc, check_keys, opts, top_level)
@@ -1454,6 +1466,7 @@ def test_noop_callable():
     assert _rbson._noop() is None
 
 
+@_FFI_TEST
 def test_decode_all_from_ptrs_matches_cbson():
     # Mirrors the prototype's _cnative._decode_batch: takes the address of
     # an FFI BsonArray (array of per-document pointers) and decodes each
@@ -1480,6 +1493,7 @@ def test_decode_all_from_ptrs_matches_cbson():
     assert decoded == expected
 
 
+@_FFI_TEST
 def test_decode_all_from_ptrs_rejects_lying_size_prefix():
     # A document whose size prefix lies beyond 16 MiB (or below the BSON
     # minimum) must be rejected, not turned into an oversized slice

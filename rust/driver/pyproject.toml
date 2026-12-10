@@ -1,0 +1,15 @@
+[build-system]
+requires = ["maturin>=1.15,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "pymongo-rdriver"
+version = "0.1.0"
+description = "Native PyO3 bindings to the Rust MongoDB driver (PYTHON-6314)"
+requires-python = ">=3.11"
+dependencies = []
+
+[tool.maturin]
+# The extension module is the top-level `_rdriver`: `import _rdriver`
+# yields the native module directly.
+module-name = "_rdriver"

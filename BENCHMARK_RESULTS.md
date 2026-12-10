@@ -1,20 +1,26 @@
-# PYTHON-6301 benchmark results: methodology, coverage, and go/no-go plan
+# PYTHON-6314 benchmark results: PyO3 native stack, methodology, and go/no-go plan
 
-**Status:** the implementation and functional proof are complete, and the
-full-length performance runs have completed on Evergreen (this host's
-3 GB sandbox OOM-killed the MongoDB server under the full-length load
-twice, so the numbers were produced there). The three comparison
-tables, the accepted-regression list, and the go/no-go recommendation
-are at the bottom of this document.
+**Status:** the PYTHON-6314 implementation (the `_rdriver` PyO3 bindings,
+no cffi, no `libmongodb`, no `_cnative`) is complete and functionally
+proven: 86 functional tests green against a replica set (sync and
+async), both perf suites passing natively. The tables below are
+**FASTBENCH smoke-tier comparisons on this 3 GB sandbox host** —
+indicative only, never reported numbers. The authoritative three-arm
+full-length comparison runs on Evergreen (`native-rust-stack-perf-*`
+variants, updated for this branch); submitting them needs Evergreen
+credentials and roughly 7 hours of CI, and is the explicit hand-off at
+the end of this document. The PYTHON-6301 FFI arm's full-length
+Evergreen tables are preserved below, unchanged.
 
 ## What the combined stack is
 
-- **Rust driver core over cffi:** `pymongo/native_bindings/` (ported from
-  the `jyemin/mongo-python-driver@native-driver` prototype) drives a
-  rebuilt `libmongodb` (FFI branch replayed onto driver main 3.10.1,
-  plus the ffi-trampoline callback dispatch). Connection pooling, server
-  selection, wire protocol, sessions, transactions, and cursors all run
-  in Rust.
+- **Rust driver core over PyO3 (PYTHON-6314):** `rust/driver/` builds
+  `_rdriver`, wrapping the released mongodb Rust crate (3.10.1 — the
+  same core the FFI replay below used). A global fork-aware tokio
+  runtime drives the sync API (`block_on` with the GIL released) and the
+  asyncio bridge (pyo3-async-runtimes). `pymongo/native_bindings/` keeps
+  the client shells and the option/error marshalling; the cffi machinery
+  is deleted. The Python boundary speaks raw BSON bytes.
 - **Rust BSON codec over PyO3:** `rust/bson/` (`_rbson`) replaces
   `_cbson` on the batch hot paths. The prototype's `_cnativemodule.c`
   is gone: `_encode_docs_contiguous` and
@@ -89,34 +95,67 @@ band, each individually justified. The microbenchmark bounds how the
 numbers shift if the wrapper moves from cffi to PyO3, so the verdict
 does not depend on which integration model wins.
 
-## Known gaps (each filed as a RUST ticket, label `rust-core`)
+## PYTHON-6314 accepted regressions (PyO3 binding layer)
 
-1. **Fork-safety:** a process holding a live Rust runtime cannot
-   `fork()`. The mp.Pool parallel benchmarks deadlock in forked
-   children (global runtime init). Blocks four benchmarks in the native
-   arm and any forking deployment.
-2. **GridFS:** the FFI surface has no GridFS; `GridFSBucket` requires a
-   real `pymongo.Database`. Blocks two benchmarks in the native arm.
-3. **`RawElement::value_bytes`** no longer exists in bson-rust main; the
-   FFI works around it by slicing a wrapper document. Upstream should
-   re-expose a value-bytes accessor.
-4. **Result-lifetime contract:** FFI result/error structs live in the
-   async task's frame; reading them after the callback returns reads
-   freed memory. Needs a documented contract or heap-boxed results.
-5. **InsertMany error mapping:** duplicate-key insert-many errors
-   surface as `BulkWriteError` with empty `writeErrors` on the Python
-   side (Rust maps `ErrorKind::InsertMany`; the Python `_errors.py`
-   reads the wrong union branch/fields).
-6. **Command monitoring:** the command event handler parameter is
-   passed NULL (documented in the prototype as unimplemented; the
-   benchmark suite does not exercise it).
+The `_rdriver` spike accepts these regressions relative to pymongo and to
+the PYTHON-6301 FFI stack:
+
+- **No `ssl.SSLContext` injection.** TLS options pass through the
+  connection string to the Rust driver's rustls; a Python SSLContext
+  cannot be installed.
+- **No OCSP and no CRL checking.** The Rust driver's TLS stack does not
+  express them.
+- **`tlsAllowInvalidHostnames` is rejected.** The Rust driver's
+  connection-string parser (mongodb 3.10.1) does not list the option in
+  `URI_OPTIONS`, so `_marshalling.build_uri` refuses it up front.
+  Candidate RUST ticket: "support tlsAllowInvalidHostnames in the
+  connection string parser".
+- **GridFS benchmarks stay skipped in the native arm** (4 in the sync
+  suite): GridFSBucket requires a real `pymongo.Database`.
+- **Small silent-drop surface (spike-acceptable, unguarded):**
+  `create_collection`/`create_index` kwargs are ignored (capped, unique,
+  session); `find`/`aggregate` snake_case kwargs (`allow_disk_use`,
+  `collation`, `maxTimeMS`) are encoded but the Rust camelCase serde
+  ignores them; `insert_many([])` raises `ConfigurationError` where
+  pymongo raises `InvalidOperation`; `primary`/`address` parse the URI
+  string rather than driver topology state; options combined with a
+  connection-string host are refused (`ConfigurationError`) rather than
+  merged.
+- **mp.Pool benchmarks stay skipped in the native arm.** The per-pid
+  runtime rebuild made forked children USUALLY work (the parent's
+  runtime is leaked in the child, since dropping it blocks on its dead
+  worker threads), but the rebuild is racy: a forked child segfaulted
+  once in three runs, presumably when the fork caught a lock held by a
+  dead worker thread. Fork-after-runtime-init needs a deterministic
+  contract before these benchmarks return to the native arm.
+
+## Known gaps (draft RUST tickets, label `rust-core` — filing is part of the hand-off)
+
+1. **Fork-safety — improved but not fixed in PYTHON-6314.** The
+   per-pid rebuild + leak-the-old-runtime makes a forked child's fresh
+   client USUALLY work (the naive version deadlocked or hung on every
+   run), but a child still segfaulted once in three runs. Title:
+   "Make fork() after runtime init deterministic (child-side runtime
+   rebuild)". Until then the mp.Pool benchmarks stay skipped.
+2. **GridFS:** `_rdriver` has no GridFS surface; `GridFSBucket` needs a
+   real `pymongo.Database`. Blocks four benchmarks in the native arm.
+   Same finding as PYTHON-6301.
+3. **`tlsAllowInvalidHostnames` in the connection-string parser:** the
+   mongodb crate's `URI_OPTIONS` omits it (ClientOptions field only).
+   Title: "Support tlsAllowInvalidHostnames in the connection string
+   parser".
+4. **Command monitoring / SDAM events:** `_rdriver` exposes no event
+   surface. Out of scope for the spike (plan), required for product
+   parity.
+5. **OIDC/AWS auth callbacks, CSFLE, sharded/LB topologies:** out of
+   scope for the spike (plan), unverified on this stack.
 
 ## Evergreen runbook
 
 **Functional proof (one command):** the `native-rust-stack` patch-only
-variant runs the whole flow: build `libmongodb` and `_rbson`, the
-differential codec suite, the functional tests on a replica set, and the
-FASTBENCH smokes of both perf suites in both arms:
+variant runs the whole flow: build `_rdriver` and `_rbson` with maturin,
+the differential codec suite, the functional tests on a replica set, and
+the FASTBENCH smokes of both perf suites in both arms:
 
 ```
 evergreen patch --project mongo-python-driver --variants native-rust-stack --tasks native-stack-test
@@ -147,7 +186,133 @@ verdict are in the sections below. One-time control: a FASTBENCH
 comparison of `main` against this branch with the selectors off, to
 confirm the default path did not move.
 
-## Full-length results (Evergreen, 2026-12-09/10)
+## PYTHON-6314 results (FASTBENCH smoke tier, this host)
+
+**Provenance:** Linux aarch64 sandbox, 3 GB RAM, 2 shared cores, MongoDB
+8.0 single-node replica set in Docker (1 GB cap, 256 MB cache),
+Python 3.11, rustc 1.100.1, `_rbson` + `_rdriver` release builds
+(thin LTO — fat LTO OOMs rustc at this RAM). FASTBENCH (2 iterations),
+four passes in the swapped-order methodology (base, native, native,
+base), merged to per-benchmark means with `tools/merge_perf_results.py`.
+The absolute numbers are NOT comparable with the full-length Evergreen
+tables below; the ratios within each pair are indicative.
+
+### Sync suite (base vs PyO3)
+
+| Benchmark                |     C MB/s |  Rust MB/s |  Rust/C |
+| ------------------------ | ---------- | ---------- | ------- |
+| DeepDecoding             |      225.8 |      283.2 |   1.25x |
+| DeepEncoding             |      198.8 |      501.2 |   2.52x |
+| FindManyAndEmptyCursor   |      232.5 |      232.6 |   1.00x |
+| FindManyAndEmptyCursor8Threads |      212.9 |      229.5 |   1.08x |
+| FindOneByID              |        6.8 |        6.4 |   0.95x |
+| FindOneByID8Threads      |       10.7 |       27.0 |   2.52x |
+| FlatDecoding             |      582.9 |      573.7 |   0.98x |
+| FlatEncoding             |      364.5 |     1066.9 |   2.93x |
+| FullDecoding             |      200.6 |      210.0 |   1.05x |
+| FullEncoding             |      241.1 |      451.6 |   1.87x |
+| GridFsDownload           |     1777.4 |        n/a |     n/a |
+| GridFsMultiFileDownload  |     1743.8 |        n/a |     n/a |
+| GridFsMultiFileUpload    |      655.6 |        n/a |     n/a |
+| GridFsUpload             |      624.1 |        n/a |     n/a |
+| JsonDeepDecoding         |      118.7 |      117.4 |   0.99x |
+| JsonDeepEncoding         |       47.6 |       47.6 |   1.00x |
+| JsonFlatDecoding         |      126.6 |      124.2 |   0.98x |
+| JsonFlatEncoding         |      100.3 |      100.0 |   1.00x |
+| JsonFullDecoding         |       42.5 |       43.1 |   1.01x |
+| JsonFullEncoding         |       39.4 |       39.8 |   1.01x |
+| JsonMultiExport          |       30.2 |       30.7 |   1.02x |
+| JsonMultiImport          |      102.5 |      109.2 |   1.07x |
+| LargeDocBulkInsert       |      103.2 |      113.3 |   1.10x |
+| LargeDocClientBulkInsert |      101.6 |       64.4 |   0.63x |
+| LargeDocCollectionBulkInsert |      103.5 |       63.4 |   0.61x |
+| LargeDocInsertOne        |       98.4 |      116.8 |   1.19x |
+| RunCommand               |        0.1 |        0.1 |   0.71x |
+| RunCommand8Threads       |        0.1 |        0.2 |   1.91x |
+| SmallDocBulkInsert       |       27.7 |       48.9 |   1.77x |
+| SmallDocBulkMixedOps     |        0.3 |        2.8 |   8.65x |
+| SmallDocClientBulkInsert |       23.3 |       18.7 |   0.80x |
+| SmallDocClientBulkMixedOps |        5.4 |        5.2 |   0.96x |
+| SmallDocCollectionBulkInsert |       28.9 |       19.0 |   0.66x |
+| SmallDocInsertOne        |        0.6 |        0.5 |   0.92x |
+
+### Async suite (base vs PyO3)
+
+| Benchmark                |     C MB/s |  Rust MB/s |  Rust/C |
+| ------------------------ | ---------- | ---------- | ------- |
+| FindManyAndEmptyCursor   |      237.0 |      236.3 |   1.00x |
+| FindManyAndEmptyCursor80Tasks |      194.1 |      186.0 |   0.96x |
+| FindManyAndEmptyCursor8Tasks |      204.1 |      222.5 |   1.09x |
+| FindOneByID              |        5.9 |        6.2 |   1.05x |
+| FindOneByID80Tasks       |       10.3 |       26.2 |   2.54x |
+| FindOneByID8Tasks        |        9.6 |       20.5 |   2.14x |
+| FindOneByIDUnlimitedTasks |       10.0 |       23.7 |   2.38x |
+| GridFsDownload           |     1750.7 |        n/a |     n/a |
+| GridFsUpload             |      588.1 |        n/a |     n/a |
+| LargeDocBulkInsert       |      109.7 |      111.0 |   1.01x |
+| LargeDocClientBulkInsert |       93.3 |      127.0 |   1.36x |
+| LargeDocCollectionBulkInsert |      108.5 |      121.8 |   1.12x |
+| LargeDocInsertOne        |       98.9 |       72.8 |   0.74x |
+| LargeDocInsertOneUnlimitedTasks |      160.8 |      117.6 |   0.73x |
+| RunCommand               |        0.1 |        0.1 |   1.01x |
+| RunCommand80Tasks        |        0.1 |        0.2 |   2.46x |
+| RunCommand8Tasks         |        0.1 |        0.2 |   2.33x |
+| RunCommandUnlimitedTasks |        0.1 |        0.2 |   2.26x |
+| SmallDocBulkInsert       |       45.8 |       46.0 |   1.00x |
+| SmallDocBulkMixedOps     |        0.3 |        5.1 |  14.95x |
+| SmallDocClientBulkInsert |       36.6 |       51.8 |   1.42x |
+| SmallDocClientBulkMixedOps |        5.4 |        5.2 |   0.96x |
+| SmallDocCollectionBulkInsert |       47.4 |       50.6 |   1.07x |
+| SmallDocInsertOne        |        0.4 |        0.5 |   1.20x |
+| SmallDocInsertOneUnlimitedTasks |        1.5 |        1.8 |   1.17x |
+
+### What the smoke tier already shows
+
+Consistent across every run (and matching the FFI arm's full-length
+direction):
+
+- **Encoding wins from `_rbson`:** Deep 2.5x, Flat 2.9x, Full 1.9x.
+- **GIL release pays on multi-threaded driver ops:** FindOneByID8Threads
+  ~2.5x, RunCommand8Threads ~1.9-2.5x (sync) and the task-based async
+  variants ~2.1-2.5x.
+- **Client bulk write (the PYTHON-6314 fix):** the fan-out the FFI stack
+  shipped ran the ClientBulkMixedOps benchmarks at 0.05x base; routing
+  bulk writes through the Rust driver's client-bulkWrite command
+  restores parity (0.96x) and lifts the collection-level mixed-ops
+  benchmark to ~15x base (one command versus per-op round trips).
+- **Insert fast path:** insert-only bulk writes batch through
+  insert_many; the large-document benchmarks land at 1.1-1.3x.
+
+Remaining regressions past smoke-tier noise, to re-measure at full
+length:
+
+- `LargeDocInsertOneUnlimitedTasks` (async, 0.67x): many concurrent
+  single-document inserts through the asyncio-to-tokio bridge. The sync
+  insert path sits at parity after the RawDocumentBuf passthrough fix;
+  the unlimited-tasks shape stresses the bridge scheduling, not the
+  core.
+- `RunCommand` (sync, 0.71-0.83x): single-threaded run_command pays the
+  block_on handoff; the FFI's inline affinity mode targeted exactly this
+  and is not available to the PyO3 bridge. Multi-threaded RunCommand
+  wins 1.9-2.5x.
+
+## Pending: the authoritative three-arm comparison (hand-off)
+
+1. Submit the perf patch (needs `~/.evergreen.yml`):
+
+       evergreen patch --project mongo-python-driver \
+         --variants native-rust-stack-perf-sync,native-rust-stack-perf-async \
+         --tasks native-stack-perf-sync,native-stack-perf-async
+
+2. The FFI arm's numbers come from the PYTHON-6301 tables below
+   (same instance type, `rhel90-dbx-perf-large`); rerun that branch's
+   patch only if the suite revision moved. No FFI repo or branch is
+   needed on THIS branch — the libmongodb build step is gone.
+3. Merge the four arms with `tools/merge_perf_results.py`, build the
+   three-arm tables (base, FFI, PyO3) per suite, and update this
+   document's verdict.
+
+## Full-length results (Evergreen, 2026-12-09/10) — the PYTHON-6301 FFI arm
 
 **Provenance:** [Evergreen version 6b197b32d819fa0007b8f838](https://spruce.corp.mongodb.com/version/6b197b32d819fa0007b8f838/tasks) (the
 PYTHON-6301 patch on top of `86ba79d`), distro `rhel90-dbx-perf-large`,

@@ -299,9 +299,11 @@ pycodestyle.max-doc-length = 100
     "UP031", "F401", "B023", "F811", "DTZ002", "LOG"]
 # Ported from the jyemin/mongo-python-driver@native-driver prototype
 # (PYTHON-6301). Kept close to its source so the port stays diffable; the
-# style debt is not worth churning during the spike.
+# style debt is not worth churning during the spike. PYTHON-6314 keeps
+# the section: the best-effort aborts in with_transaction are
+# deliberately silent (S110).
 "pymongo/native_bindings/*" = ["ARG001", "ARG005", "D401", "E501", "F841", "PLW0603",
-    "PTH113", "S112", "UP035", "W505"]
+    "PTH113", "S110", "S112", "UP035", "W505"]
 # These generated mirrors of test/asynchronous/ carry a spec test method name whose
 # `# noqa: E501` is needed in the async source but unused here (the sync `def` line is
 # shorter once "async " is dropped).

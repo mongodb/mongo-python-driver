@@ -31,7 +31,6 @@ def _bench(label: str, fn, iterations: int) -> float:
 
 def main() -> None:
     import _rbson
-
     from pymongo.native_bindings._ffi import ffi, get_lib
 
     lib = get_lib()

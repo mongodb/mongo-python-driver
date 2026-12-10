@@ -73,3 +73,5 @@ rust/**/target/
 
 # py-spy profile outputs (native_stack_profile.sh, uploaded from Evergreen)
 /profiles/
+# PYTHON-6314 benchmark run artifacts (full-length runs land on Evergreen)
+/results/

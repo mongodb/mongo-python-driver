@@ -12,10 +12,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Native synchronous MongoDB client implementation using FFI bindings.
+"""Native synchronous MongoDB client implementation over _rdriver.
 
-This module provides a MongoClient-like interface that uses the native
-driver library for all operations. Unsupported operations raise
+This module provides a MongoClient-like interface that runs on the Rust
+driver's own client through the _rdriver PyO3 module. The Python boundary
+speaks raw BSON bytes: documents are encoded here, handed to Rust, and
+decoded once on the way back with _rbson. Unsupported operations raise
 UnsupportedOperationError.
 """
 
@@ -23,258 +25,79 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Dict, List, Self
 
-# Rust-backed batch encode/decode hot paths (PYTHON-6301). The _rbson
-# codec provides the batch entry points the prototype got from
-# pymongo._cnative: _encode_docs_contiguous, _decode_all_from_ptrs.
 import _rbson
+import _rdriver
 
-import bson
 from bson import ObjectId
 from bson.codec_options import DEFAULT_CODEC_OPTIONS, CodecOptions
-from pymongo.native_bindings._callbacks import SyncCallbackBridge
-from pymongo.native_bindings._client import NativeClient
-from pymongo.native_bindings._ffi import cast_to_int, ffi
+from bson.raw_bson import RawBSONDocument
+from pymongo.native_bindings._errors import convert_error
+from pymongo.native_bindings._marshalling import (
+    build_uri,
+    encode_doc,
+    encode_docs_stream,
+    session_options_doc,
+    transaction_options_doc,
+)
 from pymongo.operations import DeleteOne, InsertOne, ReplaceOne, UpdateOne
-from pymongo.results import InsertManyResult, InsertOneResult
+from pymongo.results import BulkWriteResult, DeleteResult, InsertManyResult, InsertOneResult
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
 
 class UnsupportedOperationError(Exception):
-    """Raised when an operation is not supported by the native driver FFI."""
+    """Raised when an operation is not supported by the native driver."""
 
 
-def _read_preference_to_mode(rp) -> int:
-    """Convert a ReadPreference to FFI mode integer."""
-    if rp is None:
-        return 0  # Primary
-    if isinstance(rp, int):
-        return rp
-    # Handle ReadPreference objects
-    if hasattr(rp, "mode"):
-        return rp.mode
-    # Handle string names
-    mode_map = {
-        "primary": 0,
-        "primaryPreferred": 1,
-        "secondary": 2,
-        "secondaryPreferred": 3,
-        "nearest": 4,
-    }
-    return mode_map.get(str(rp), 0)
+def _is_rdriver_error(exc: BaseException) -> bool:
+    """Return True for the _rdriver exception (the binding's error payload)."""
+    return type(exc).__module__ == "_rdriver" and type(exc).__name__ == "RDriverError"
 
 
-def _build_native_client_kwargs(kwargs: Dict[str, Any]) -> Dict[str, Any]:
-    """Map PyMongo parameter names to NativeClient parameter names.
-
-    Shared by sync and async client implementations.
-    """
-    # Handle compressors list -> comma-separated string
-    compressors = kwargs.get("compressors")
-    if compressors and isinstance(compressors, (list, tuple)):
-        compressors = ",".join(compressors)
-
-    return {
-        # Connection settings
-        "app_name": kwargs.get("appName") or kwargs.get("appname"),
-        "compressors": compressors,
-        "direct_connection": kwargs.get("directConnection", False),
-        "load_balanced": kwargs.get("loadBalanced", False),
-        "max_pool_size": kwargs.get("maxPoolSize", -1),
-        "min_pool_size": kwargs.get("minPoolSize", -1),
-        "max_idle_time_ms": kwargs.get("maxIdleTimeMS", -1),
-        "connect_timeout_ms": kwargs.get("connectTimeoutMS", -1),
-        "socket_timeout_ms": kwargs.get("socketTimeoutMS", -1),
-        "server_selection_timeout_ms": kwargs.get("serverSelectionTimeoutMS", -1),
-        "local_threshold_ms": kwargs.get("localThresholdMS", -1),
-        "heartbeat_frequency_ms": kwargs.get("heartbeatFrequencyMS", -1),
-        "replica_set": kwargs.get("replicaSet"),
-        "read_preference_mode": _read_preference_to_mode(kwargs.get("readPreference")),
-        "srv_service_name": kwargs.get("srvServiceName"),
-        "srv_max_hosts": kwargs.get("srvMaxHosts", -1),
-        # Auth settings
-        "username": kwargs.get("username"),
-        "password": kwargs.get("password"),
-        "auth_source": kwargs.get("authSource"),
-        "auth_mechanism": kwargs.get("authMechanism"),
-        # TLS settings
-        "tls": kwargs.get("tls", False),
-        "tls_allow_invalid_certificates": kwargs.get("tlsAllowInvalidCertificates", False),
-        "tls_allow_invalid_hostnames": kwargs.get("tlsAllowInvalidHostnames", False),
-        "tls_ca_file": kwargs.get("tlsCAFile"),
-        "tls_cert_file": kwargs.get("tlsCertificateFile"),
-        "tls_certificate_key_file": kwargs.get("tlsCertificateKeyFile"),
-    }
+def _translate(func, *args, **kwargs):
+    """Call func and map an _rdriver.RDriverError onto pymongo exceptions."""
+    try:
+        return func(*args, **kwargs)
+    except Exception as exc:
+        if _is_rdriver_error(exc):
+            raise convert_error(exc) from None
+        raise
 
 
-# =============================================================================
-# FFI Callbacks - module level to avoid GC issues
-# =============================================================================
+def _decode(data: bytes, codec_options: CodecOptions):
+    """Decode one BSON document to Python (or a RawBSONDocument)."""
+    if codec_options.document_class is RawBSONDocument:
+        return RawBSONDocument(data)
+    return _rbson._bson_to_dict(data, codec_options)
 
 
-# Defined here and imported by async_client (the async client shares the
-# callback and converter definitions).
+def _decode_all(data: bytes, codec_options: CodecOptions) -> list:
+    """Decode a concatenated-BSON buffer into a list of documents."""
+    return _rbson._decode_all(data, codec_options)
 
 
-@ffi.callback("void(void*, const InsertOneResult*, const Error*)")
-def _insert_one_cb(userdata, result_ptr, error_ptr):
-    bridge = ffi.from_handle(userdata)
-    bridge.on_complete(result_ptr, error_ptr)
-
-
-@ffi.callback("void(void*, const InsertManyResult*, const Error*)")
-def _insert_many_cb(userdata, result_ptr, error_ptr):
-    bridge = ffi.from_handle(userdata)
-    bridge.on_complete(result_ptr, error_ptr)
-
-
-@ffi.callback("void(void*, const CursorResult*, const Error*)")
-def _find_cb(userdata, result_ptr, error_ptr):
-    bridge = ffi.from_handle(userdata)
-    bridge.on_complete(result_ptr, error_ptr)
-
-
-@ffi.callback("void(void*, const OwnedBson*, const Error*)")
-def _command_cb(userdata, result_ptr, error_ptr):
-    bridge = ffi.from_handle(userdata)
-    bridge.on_complete(result_ptr, error_ptr)
-
-
-@ffi.callback("void(void*, const Error*)")
-def _void_cb(userdata, error_ptr):
-    bridge = ffi.from_handle(userdata)
-    bridge.on_complete(None, error_ptr)
-
-
-@ffi.callback("void(void*, const UpdateResult*, const Error*)")
-def _update_cb(userdata, result_ptr, error_ptr):
-    bridge = ffi.from_handle(userdata)
-    bridge.on_complete(result_ptr, error_ptr)
-
-
-@ffi.callback("void(void*, const DeleteResult*, const Error*)")
-def _delete_cb(userdata, result_ptr, error_ptr):
-    bridge = ffi.from_handle(userdata)
-    bridge.on_complete(result_ptr, error_ptr)
-
-
-@ffi.callback("void(void*, uint64_t, const Error*)")
-def _count_cb(userdata, count, error_ptr):
-    bridge = ffi.from_handle(userdata)
-    bridge.on_complete(count, error_ptr)
-
-
-@ffi.callback("void(void*, const DistinctResult*, const Error*)")
-def _distinct_cb(userdata, result_ptr, error_ptr):
-    bridge = ffi.from_handle(userdata)
-    bridge.on_complete(result_ptr, error_ptr)
-
-
-# =============================================================================
-# Result Converters (shared with async_client)
-# =============================================================================
-
-
-def _convert_insert_one(result_ptr, codec_options: CodecOptions):
-    """Convert FFI InsertOneResult to inserted_id."""
-    if result_ptr == ffi.NULL:
-        return None
-    bv = result_ptr.inserted_id
-    if bv.bson_type == 0x07:  # ObjectId
-        return ObjectId(ffi.buffer(bv.data, bv.len)[:])
-    # Wrap other types in a doc to decode
-    data = ffi.buffer(bv.data, bv.len)[:]
-    elem = bytes([bv.bson_type]) + b"v\x00" + data
-    doc = (4 + len(elem) + 1).to_bytes(4, "little") + elem + b"\x00"
-    return bson.decode(doc, codec_options=codec_options).get("v")
-
-
-def _convert_command(result_ptr, codec_options: CodecOptions) -> Dict[str, Any]:
-    """Convert FFI OwnedBson to dict."""
-    if result_ptr == ffi.NULL:
-        return {}
-    return bson.decode(ffi.buffer(result_ptr.data, result_ptr.len)[:], codec_options=codec_options)
-
-
-def _convert_find(result_ptr, codec_options: CodecOptions):
-    """Convert FFI CursorResult to (cursor_handle, exhausted, docs)."""
-    if result_ptr == ffi.NULL:
-        return None, True, []
-    cursor = result_ptr.cursor
-    exhausted = result_ptr.exhausted
-    batch = result_ptr.first_batch
-    docs = []
-    if batch.data != ffi.NULL and batch.len > 0:
-        # Batch decode on the native side: first_batch.data is an array of
-        # per-document pointers (PYTHON-6301).
-        data_ptr = cast_to_int(batch.data)
-        docs = _rbson._decode_all_from_ptrs(data_ptr, batch.len, codec_options)
-    return cursor, exhausted, docs
-
-
-def _bson_value_to_python(bv, codec_options: CodecOptions) -> Any:
-    """Convert an FFI OwnedBsonValue to a Python value."""
-    if bv.bson_type == 0:
-        return None
-    if bv.bson_type == 0x07:
-        return ObjectId(ffi.buffer(bv.data, bv.len)[:])
-    # Wrap the raw value in a one-element document and decode it.
-    data = ffi.buffer(bv.data, bv.len)[:]
-    elem = bytes([bv.bson_type]) + b"v\x00" + data
-    doc = (4 + len(elem) + 1).to_bytes(4, "little") + elem + b"\x00"
-    return bson.decode(doc, codec_options=codec_options).get("v")
-
-
-def _convert_update(result_ptr, codec_options: CodecOptions):
-    """Convert FFI UpdateResult to a pymongo UpdateResult."""
-    from pymongo.results import UpdateResult
-
-    if result_ptr == ffi.NULL:
-        return UpdateResult({"n": 0, "nModified": 0}, True)
-    upserted_id = _bson_value_to_python(result_ptr.upserted_id, codec_options)
-    raw = {
-        "n": result_ptr.matched_count,
-        "nModified": result_ptr.modified_count,
-    }
-    if upserted_id is not None:
-        raw["upserted"] = upserted_id
-    return UpdateResult(raw, True)
-
-
-def _convert_delete(result_ptr, codec_options: CodecOptions):
-    """Convert FFI DeleteResult to a pymongo DeleteResult."""
-    from pymongo.results import DeleteResult
-
-    if result_ptr == ffi.NULL:
-        return DeleteResult({"n": 0}, True)
-    return DeleteResult({"n": result_ptr.deleted_count}, True)
-
-
-def _convert_count(result_ptr) -> int:
-    """Convert FFI CountCallback's uint64 to int."""
-    return int(result_ptr)
-
-
-def _convert_distinct(result_ptr, codec_options: CodecOptions) -> list:
-    """Convert FFI DistinctResult to a list of values."""
-    values = []
-    for i in range(result_ptr.len):
-        bv = result_ptr.values[i]
-        values.append(_bson_value_to_python(bv, codec_options))
-    return values
-
-
-# =============================================================================
-# NativeSyncMongoClient
-# =============================================================================
+def _find_options_doc(kwargs: Dict[str, Any], codec_options: CodecOptions) -> bytes:
+    """Encode find/aggregate option kwargs as a camelCase BSON options doc."""
+    options = {}
+    for name, value in kwargs.items():
+        if value is None:
+            continue
+        if name == "sort" and isinstance(value, list):
+            # A list of (field, direction) pairs encodes as an array; the
+            # server needs a sub-document, so convert preserving order.
+            options[name] = dict(value)
+        else:
+            options[name] = value
+    return encode_doc(options, codec_options)
 
 
 class NativeSyncMongoClient:
-    """Native synchronous MongoDB client using FFI bindings.
+    """Native synchronous MongoDB client backed by the Rust driver.
 
-    This client delegates all operations to the native driver library.
-    Operations not supported by the FFI raise UnsupportedOperationError.
+    All operations run on the Rust driver's client through the _rdriver
+    module. Operations the Rust binding does not expose raise
+    UnsupportedOperationError.
 
     Example::
 
@@ -293,23 +116,25 @@ class NativeSyncMongoClient:
     ):
         """Create a new native sync MongoDB client.
 
-        Args:
-            host: MongoDB host, host:port, or connection string.
-            port: MongoDB port (ignored if host contains ":" or "://").
-            **kwargs: Connection options (appName, directConnection, tls, etc.)
+        :param host: MongoDB host, host:port, or connection string.
+        :param port: MongoDB port (ignored if host contains ":" or "://").
+        :param kwargs: Connection options (appName, directConnection,
+            tls, and other connection-string options).
         """
-        # If host already has port or is a connection string, use as-is
-        if "://" in host or ":" in host:
-            hosts = host
-        else:
-            hosts = f"{host}:{port}"
-
-        self._native = NativeClient(hosts, **_build_native_client_kwargs(kwargs))
-        self._codec_options = kwargs.get("codec_options", DEFAULT_CODEC_OPTIONS)
+        self._codec_options = kwargs.pop("codec_options", DEFAULT_CODEC_OPTIONS)
+        uri = build_uri(host, port, kwargs)
+        self._uri = uri
+        self._native = _rdriver.SyncClient(uri)
+        self._closed = False
 
     def close(self) -> None:
-        """Close the client and release resources."""
-        self._native.close()
+        """Close the client and release resources.
+
+        Dropping the Rust client closes its connection pool; a second
+        close is a no-op.
+        """
+        self._closed = True
+        self._native = None
 
     def __enter__(self) -> Self:
         return self
@@ -318,7 +143,7 @@ class NativeSyncMongoClient:
         self.close()
 
     def __getitem__(self, name: str) -> NativeSyncDatabase:
-        """Get a database by name. ``client["db"]`` is equivalent to ``client.get_database("db")``."""
+        """Get a database by name; ``client["db"]`` is ``client.get_database("db")``."""
         return self.get_database(name)
 
     def __getattr__(self, name: str) -> NativeSyncDatabase:
@@ -333,7 +158,10 @@ class NativeSyncMongoClient:
 
         The spike's replica set is single-node, so the seed is the primary.
         """
-        first = self._native._hosts.split(",")[0]
+        seed = self._uri.split("//", 1)[-1].split("/?", 1)[0].split("/", 1)[0]
+        if "@" in seed:
+            seed = seed.split("@", 1)[1]
+        first = seed.split(",")[0]
         host, _, port = first.rpartition(":")
         return (host, int(port))
 
@@ -349,36 +177,21 @@ class NativeSyncMongoClient:
     def drop_database(self, name_or_db, session: NativeSyncSession | None = None) -> None:
         """Drop a database by name (or from a database object)."""
         db_name = name_or_db.name if hasattr(name_or_db, "name") else name_or_db
-        session_handle = session._handle if session else None
-        bridge = SyncCallbackBridge(lambda r: None)
-        self._native.drop_database(db_name, _void_cb, bridge.handle, session=session_handle)
-        bridge.wait()
+        _translate(self._native.drop_database, db_name)
 
     def bulk_write(self, operations: Sequence, ordered: bool = True, **kwargs: Any):
-        """Client-level bulk write: each operation carries its namespace."""
-        if not ordered:
-            raise UnsupportedOperationError(
-                "unordered bulk_write is not supported by the native stack; "
-                "operations run sequentially and stop on the first error"
-            )
+        """Client-level bulk write: each operation carries its namespace.
 
-        from pymongo.results import BulkWriteResult
-
-        counts = {"nInserted": 0, "nMatched": 0, "nModified": 0, "nRemoved": 0, "nUpserted": 0}
-
-        def coll_for_op(op):
-            if not getattr(op, "_namespace", None):
-                raise UnsupportedOperationError(
-                    "client bulk_write operations must carry a namespace"
-                )
-            db_name, _, coll_name = op._namespace.partition(".")
-            return self[db_name].get_collection(coll_name)
-
-        _bulk_write(
-            coll_for_op,
+        Insert-only streams batch through insert_many (the fast path);
+        mixed or non-insert streams run one client-bulkWrite command.
+        """
+        counts = _bulk_write_via_driver(
+            self._native,
             operations,
-            counts,
-            **kwargs,
+            default_namespace=None,
+            ordered=ordered,
+            codec_options=self._codec_options,
+            session=None,
         )
         return BulkWriteResult(counts, acknowledged=True)
 
@@ -387,9 +200,9 @@ class NativeSyncMongoClient:
     ) -> NativeSyncDatabase:
         """Get a database by name.
 
-        Args:
-            name: Database name.
-            codec_options: Optional codec options for encoding/decoding documents.
+        :param name: Database name.
+        :param codec_options: Optional codec options for encoding and
+            decoding documents.
         """
         return NativeSyncDatabase(self, name, codec_options or self._codec_options)
 
@@ -401,25 +214,14 @@ class NativeSyncMongoClient:
     ) -> NativeSyncSession:
         """Start a new client session.
 
-        Args:
-            causal_consistency: Enable causal consistency.
-            snapshot: Enable snapshot reads.
-            default_transaction_options: Default options for transactions.
-
-        Returns:
-            A session object that can be used with operations.
+        :param causal_consistency: Enable causal consistency.
+        :param snapshot: Enable snapshot reads.
+        :param default_transaction_options: Default options for
+            transactions.
+        :return: A session object that can be used with operations.
         """
-        handle = self._native.session_start(
-            causal_consistency=causal_consistency,
-            snapshot=snapshot,
-            default_transaction_options=default_transaction_options,
-        )
-        return NativeSyncSession(self, handle)
-
-
-# =============================================================================
-# NativeSyncDatabase
-# =============================================================================
+        options = session_options_doc(causal_consistency, snapshot, default_transaction_options)
+        return NativeSyncSession(self, _translate(self._native.start_session, options))
 
 
 class NativeSyncDatabase:
@@ -434,6 +236,11 @@ class NativeSyncDatabase:
     def name(self) -> str:
         """Database name."""
         return self._name
+
+    @property
+    def _native(self):
+        """The underlying _rdriver client."""
+        return self._client._native
 
     @property
     def client(self) -> NativeSyncMongoClient:
@@ -464,14 +271,12 @@ class NativeSyncDatabase:
     ) -> Dict[str, Any]:
         """Run a database command.
 
-        Args:
-            command: Command name (string) or command document.
-            value: Value for the command when `command` is a string
-                (mirrors Database.command, e.g. ``command("getParameter", "*")``).
-            **kwargs: Additional command arguments.
-
-        Returns:
-            Command result document.
+        :param command: Command name (string) or command document.
+        :param value: Value for the command when `command` is a string
+            (mirrors Database.command, e.g.
+            ``command("getParameter", "*")``).
+        :param kwargs: Additional command arguments.
+        :return: Command result document.
         """
         if isinstance(command, str):
             cmd_doc = {command: value if value is not None else 1, **kwargs}
@@ -479,20 +284,13 @@ class NativeSyncDatabase:
             cmd_doc = dict(command)
             cmd_doc.update(kwargs)
 
-        cmd_bytes = bson.encode(cmd_doc, codec_options=self._codec_options)
-
-        # Synchronous no-callback entry point (PYTHON-6301): the async
-        # client keeps the callback bridge; the sync client blocks inline,
-        # skipping the bridge's condvar park/unpark and the callback
-        # thread's GIL handoff.
-        result_bytes = self._client._native.run_command_sync(self._name, cmd_bytes)
-        return bson.decode(result_bytes, codec_options=self._codec_options)
+        cmd_bytes = encode_doc(cmd_doc, self._codec_options)
+        result_bytes = _translate(self._client._native.run_command, self._name, cmd_bytes, None)
+        return _decode(result_bytes, self._codec_options)
 
     def drop(self) -> None:
         """Drop this database."""
-        bridge = SyncCallbackBridge(lambda r: None)
-        self._client._native.drop_database(self._name, _void_cb, bridge.handle)
-        bridge.wait()
+        _translate(self._client._native.drop_database, self._name)
 
     def create_collection(self, name: str, **kwargs) -> NativeSyncCollection:
         """Explicitly create a collection; returns the collection handle."""
@@ -503,11 +301,6 @@ class NativeSyncDatabase:
         """Drop a collection by name (or from a collection object)."""
         coll_name = name_or_coll.name if hasattr(name_or_coll, "name") else name_or_coll
         self.get_collection(coll_name).drop(session=session)
-
-
-# =============================================================================
-# NativeSyncCollection
-# =============================================================================
 
 
 class NativeSyncCollection:
@@ -524,6 +317,11 @@ class NativeSyncCollection:
         return self._name
 
     @property
+    def _native(self):
+        """The underlying _rdriver client."""
+        return self._database._client._native
+
+    @property
     def database(self) -> NativeSyncDatabase:
         """The database that owns this collection."""
         return self._database
@@ -532,10 +330,6 @@ class NativeSyncCollection:
     def full_name(self) -> str:
         """Full namespace (database.collection)."""
         return f"{self._database.name}.{self._name}"
-
-    # -------------------------------------------------------------------------
-    # Insert Operations
-    # -------------------------------------------------------------------------
 
     def insert_one(
         self,
@@ -546,41 +340,27 @@ class NativeSyncCollection:
     ) -> InsertOneResult:
         """Insert a single document.
 
-        Args:
-            document: The document to insert.
-            bypass_document_validation: If True, skip document validation.
-            session: Optional client session for transaction support.
-
-        Returns:
-            InsertOneResult with inserted_id.
+        :param document: The document to insert.
+        :param bypass_document_validation: If True, skip document
+            validation.
+        :param session: Optional client session for transaction support.
+        :return: InsertOneResult with inserted_id.
         """
-        # Add _id if not present
         doc = dict(document)
         if "_id" not in doc:
             doc["_id"] = ObjectId()
 
-        doc_bytes = bson.encode(doc, codec_options=self._codec_options)
-        session_handle = session._handle if session else None
-
-        # Synchronous no-callback entry point (PYTHON-6301); see
-        # NativeSyncDatabase.command.
-        bson_type, id_bytes = self._database._client._native.insert_one_sync(
+        doc_bytes = encode_doc(doc, self._codec_options)
+        reply = _translate(
+            self._native.insert_one,
             self._database.name,
             self._name,
             doc_bytes,
-            bypass_document_validation=bypass_document_validation,
-            session=session_handle,
+            session._session if session else None,
         )
-        # Decode the returned _id value (same wire format the callback
-        # converters use: ObjectId bytes raw, other types wrapped in a
-        # one-field document).
-        if bson_type == 0x07:  # ObjectId
-            inserted_id = ObjectId(id_bytes)
-        else:
-            elem = bytes([bson_type]) + b"v\x00" + id_bytes
-            wrapped = (4 + len(elem) + 1).to_bytes(4, "little") + elem + b"\x00"
-            inserted_id = bson.decode(wrapped, codec_options=self._codec_options).get("v")
-        return InsertOneResult(inserted_id or doc["_id"], acknowledged=True)
+        decoded = _decode(reply, self._codec_options)
+        inserted_id = decoded.get("inserted_id", doc["_id"])
+        return InsertOneResult(inserted_id, acknowledged=True)
 
     def insert_many(
         self,
@@ -592,17 +372,14 @@ class NativeSyncCollection:
     ) -> InsertManyResult:
         """Insert multiple documents.
 
-        Args:
-            documents: Sequence of documents to insert.
-            ordered: If True, stop on first error.
-            bypass_document_validation: If True, skip document validation.
-            session: Optional client session for transaction support.
-
-        Returns:
-            InsertManyResult with inserted_ids.
+        :param documents: Sequence of documents to insert.
+        :param ordered: If True, stop on first error.
+        :param bypass_document_validation: If True, skip document
+            validation.
+        :param session: Optional client session for transaction support.
+        :return: InsertManyResult with inserted_ids.
         """
-        # Add _ids if not present (must happen in Python to track inserted_ids)
-        # Modify documents in place like PyMongo does
+        # Add _ids here to track inserted_ids client-side (matching PyMongo).
         documents = list(documents)
         id_list = []
         for doc in documents:
@@ -610,33 +387,15 @@ class NativeSyncCollection:
                 doc["_id"] = ObjectId()
             id_list.append(doc["_id"])
 
-        # Encode to BSON into one contiguous buffer; derive per-document
-        # addresses from the returned offsets (PYTHON-6301).
-        buffer, offsets = _rbson._encode_docs_contiguous(documents, self._codec_options)
-        base = int(ffi.cast("uintptr_t", ffi.from_buffer("const uint8_t[]", buffer)))
-        pointer_list = [base + off for off in offsets]
-
-        session_handle = session._handle if session else None
-
-        bridge = SyncCallbackBridge(lambda r: None)  # IDs already tracked client-side
-        self._database._client._native.insert_many(
+        stream = encode_docs_stream(documents, self._codec_options)
+        _translate(
+            self._native.insert_many_raw,
             self._database.name,
             self._name,
-            buffer,
-            pointer_list,
-            _insert_many_cb,
-            bridge.handle,
-            bridge._refs,  # keepalive
-            ordered=ordered,
-            bypass_document_validation=bypass_document_validation,
-            session=session_handle,
+            stream,
+            session._session if session else None,
         )
-        bridge.wait()  # We already have the IDs from preparation
-        return InsertManyResult(list(id_list), acknowledged=True)
-
-    # -------------------------------------------------------------------------
-    # Find Operations
-    # -------------------------------------------------------------------------
+        return InsertManyResult(id_list, acknowledged=True)
 
     def find_one(
         self,
@@ -646,50 +405,24 @@ class NativeSyncCollection:
     ) -> Dict[str, Any] | None:
         """Find a single document.
 
-        Args:
-            filter: Query filter.
-            session: Optional client session for transaction support.
-            **kwargs: Additional options (projection, sort, etc.)
-
-        Returns:
-            The document, or None if not found.
+        :param filter: Query filter.
+        :param session: Optional client session for transaction support.
+        :param kwargs: Additional options (projection, sort, etc).
+        :return: The document, or None if not found.
         """
-        # Fast path: the synchronous no-callback entry point (PYTHON-6301)
-        # covers the common filter/projection/sort cases in one round trip
-        # with no cursor machinery and no bridge.
-        if set(kwargs) <= {"projection", "sort"}:
-            filter_doc = filter or {}
-            filter_bytes = bson.encode(filter_doc, codec_options=self._codec_options)
-
-            projection_bytes = None
-            if kwargs.get("projection"):
-                projection_bytes = bson.encode(
-                    kwargs["projection"], codec_options=self._codec_options
-                )
-
-            sort_bytes = None
-            if kwargs.get("sort"):
-                sort_spec = kwargs["sort"]
-                sort_doc = dict(sort_spec) if isinstance(sort_spec, list) else sort_spec
-                sort_bytes = bson.encode(sort_doc, codec_options=self._codec_options)
-
-            session_handle = session._handle if session else None
-            raw = self._database._client._native.find_one_sync(
-                self._database.name,
-                self._name,
-                filter_bytes,
-                projection=projection_bytes,
-                sort=sort_bytes,
-                session=session_handle,
-            )
-            if raw is None:
-                return None
-            return bson.decode(raw, codec_options=self._codec_options)
-
-        # Fallback: exotic options go through the cursor path.
-        for doc in self.find(filter, limit=1, session=session, **kwargs):
-            return doc
-        return None
+        filter_bytes = encode_doc(filter or {}, self._codec_options)
+        options = _find_options_doc(kwargs, self._codec_options)
+        raw = _translate(
+            self._native.find_one,
+            self._database.name,
+            self._name,
+            filter_bytes,
+            options,
+            session._session if session else None,
+        )
+        if raw is None:
+            return None
+        return _decode(raw, self._codec_options)
 
     def find(
         self,
@@ -704,73 +437,44 @@ class NativeSyncCollection:
     ) -> NativeSyncCursor:
         """Find documents matching a filter.
 
-        Args:
-            filter: Query filter.
-            projection: Fields to include/exclude.
-            skip: Number of documents to skip.
-            limit: Maximum documents to return.
-            sort: Sort specification.
-            batch_size: Number of documents per batch.
-            session: Optional client session for transaction support.
-
-        Returns:
-            Cursor to iterate over results.
+        :param filter: Query filter.
+        :param projection: Fields to include/exclude.
+        :param skip: Number of documents to skip.
+        :param limit: Maximum documents to return.
+        :param sort: Sort specification.
+        :param batch_size: Number of documents per batch.
+        :param session: Optional client session for transaction support.
+        :return: Cursor to iterate over results.
         """
-        filter_doc = filter or {}
-        filter_bytes = bson.encode(filter_doc, codec_options=self._codec_options)
-
-        proj_bytes = None
-        if projection:
-            proj_bytes = bson.encode(projection, codec_options=self._codec_options)
-
-        sort_bytes = None
+        filter_bytes = encode_doc(filter or {}, self._codec_options)
+        options_kwargs: Dict[str, Any] = dict(kwargs)
+        if projection is not None:
+            options_kwargs["projection"] = projection
+        if skip:
+            options_kwargs["skip"] = skip
+        if limit:
+            options_kwargs["limit"] = limit
         if sort:
-            # Convert list of tuples to dict
-            sort_doc = dict(sort) if isinstance(sort, list) else sort
-            sort_bytes = bson.encode(sort_doc, codec_options=self._codec_options)
-
-        session_handle = session._handle if session else None
-
-        bridge = SyncCallbackBridge(lambda r: _convert_find(r, self._codec_options))
-        self._database._client._native.find(
+            options_kwargs["sort"] = sort
+        if batch_size > 0:
+            options_kwargs["batchSize"] = batch_size
+        options = _find_options_doc(options_kwargs, self._codec_options)
+        cursor = _translate(
+            self._native.find,
             self._database.name,
             self._name,
             filter_bytes,
-            _find_cb,
-            bridge.handle,
-            projection=proj_bytes,
-            sort=sort_bytes,
-            skip=skip,
-            limit=limit,
-            batch_size=batch_size,
-            session=session_handle,
+            options,
+            session._session if session else None,
         )
-        cursor_handle, exhausted, first_batch = bridge.wait()
-        return NativeSyncCursor(
-            self._database._client._native,
-            cursor_handle,
-            exhausted,
-            first_batch,
-            self._codec_options,
-            session_handle,
-        )
-
-    # -------------------------------------------------------------------------
-    # Drop
-    # -------------------------------------------------------------------------
+        return NativeSyncCursor(cursor, self._codec_options)
 
     def drop(self, session: NativeSyncSession | None = None) -> None:
         """Drop this collection.
 
-        Args:
-            session: Optional client session for transaction support.
+        :param session: Optional client session for transaction support.
         """
-        session_handle = session._handle if session else None
-        bridge = SyncCallbackBridge(lambda r: None)
-        self._database._client._native.drop_collection(
-            self._database.name, self._name, _void_cb, bridge.handle, session=session_handle
-        )
-        bridge.wait()
+        _translate(self._native.drop_collection, self._database.name, self._name)
 
     def create_index(self, keys, session: NativeSyncSession | None = None, **kwargs: Any) -> str:
         """Create a single index; returns the index name.
@@ -786,7 +490,6 @@ class NativeSyncCollection:
         else:
             key_doc = SON(keys)
             name = "_".join(f"{k}_{v}" for k, v in keys)
-        session_handle = session._handle if session else None
         cmd_doc = SON(
             [
                 ("createIndexes", self._name),
@@ -795,10 +498,6 @@ class NativeSyncCollection:
         )
         self._database.command(cmd_doc)
         return name
-
-    # -------------------------------------------------------------------------
-    # Update / Delete / Aggregate / Count / Distinct
-    # -------------------------------------------------------------------------
 
     def update_one(
         self,
@@ -815,7 +514,6 @@ class NativeSyncCollection:
             update,
             many=False,
             upsert=upsert,
-            bypass_document_validation=bypass_document_validation,
             session=session,
         )
 
@@ -834,7 +532,6 @@ class NativeSyncCollection:
             update,
             many=True,
             upsert=upsert,
-            bypass_document_validation=bypass_document_validation,
             session=session,
         )
 
@@ -844,36 +541,38 @@ class NativeSyncCollection:
         update,
         many: bool,
         upsert: bool,
-        bypass_document_validation: bool,
         session,
     ):
         if isinstance(update, list):
-            update_doc = None
-            pipeline = [bson.encode(stage, codec_options=self._codec_options) for stage in update]
+            # Encode as ONE all-numeric-keyed wrapper document, not a
+            # concatenated stream: the Rust side parses a single document
+            # here and classifies all-numeric keys as a pipeline of stage
+            # documents (a genuine update document with all-numeric string
+            # keys is ambiguous under the same heuristic).
+            update_bytes = encode_doc(
+                {str(i): stage for i, stage in enumerate(update)}, self._codec_options
+            )
         else:
-            update_doc = bson.encode(update or {}, codec_options=self._codec_options)
-            pipeline = []
+            update_bytes = encode_doc(update or {}, self._codec_options)
 
-        filter_bytes = bson.encode(filter_doc or {}, codec_options=self._codec_options)
-        session_handle = session._handle if session else None
-        keepalive: list = []
-
-        bridge = SyncCallbackBridge(lambda r: _convert_update(r, self._codec_options))
-        self._database._client._native.update(
+        filter_bytes = encode_doc(filter_doc or {}, self._codec_options)
+        raw = _translate(
+            self._native.update,
             self._database.name,
             self._name,
             filter_bytes,
-            update_doc,
-            pipeline,
-            _update_cb,
-            bridge.handle,
-            many=many,
-            upsert=upsert,
-            bypass_document_validation=bypass_document_validation,
-            session=session_handle,
-            keepalive=keepalive,
+            update_bytes,
+            many,
+            upsert,
+            session._session if session else None,
         )
-        return bridge.wait()
+        decoded = _decode(raw, self._codec_options)
+        from pymongo.results import UpdateResult
+
+        result_raw = {"n": decoded.get("n", 0), "nModified": decoded.get("nModified", 0)}
+        if "upserted" in decoded:
+            result_raw["upserted"] = decoded["upserted"]
+        return UpdateResult(result_raw, True)
 
     def replace_one(
         self,
@@ -885,23 +584,24 @@ class NativeSyncCollection:
         **kwargs: Any,
     ):
         """Replace a single document matching the filter."""
-        filter_bytes = bson.encode(filter or {}, codec_options=self._codec_options)
-        replacement_bytes = bson.encode(replacement or {}, codec_options=self._codec_options)
-        session_handle = session._handle if session else None
-
-        bridge = SyncCallbackBridge(lambda r: _convert_update(r, self._codec_options))
-        self._database._client._native.replace_one(
+        filter_bytes = encode_doc(filter or {}, self._codec_options)
+        replacement_bytes = encode_doc(replacement or {}, self._codec_options)
+        raw = _translate(
+            self._native.replace_one,
             self._database.name,
             self._name,
             filter_bytes,
             replacement_bytes,
-            _update_cb,
-            bridge.handle,
-            upsert=upsert,
-            bypass_document_validation=bypass_document_validation,
-            session=session_handle,
+            upsert,
+            session._session if session else None,
         )
-        return bridge.wait()
+        decoded = _decode(raw, self._codec_options)
+        from pymongo.results import UpdateResult
+
+        result_raw = {"n": decoded.get("n", 0), "nModified": decoded.get("nModified", 0)}
+        if "upserted" in decoded:
+            result_raw["upserted"] = decoded["upserted"]
+        return UpdateResult(result_raw, True)
 
     def delete_one(
         self,
@@ -922,20 +622,17 @@ class NativeSyncCollection:
         return self._delete(filter, many=True, session=session)
 
     def _delete(self, filter_doc, many: bool, session):
-        filter_bytes = bson.encode(filter_doc or {}, codec_options=self._codec_options)
-        session_handle = session._handle if session else None
-
-        bridge = SyncCallbackBridge(lambda r: _convert_delete(r, self._codec_options))
-        self._database._client._native.delete(
+        filter_bytes = encode_doc(filter_doc or {}, self._codec_options)
+        raw = _translate(
+            self._native.delete,
             self._database.name,
             self._name,
             filter_bytes,
-            _delete_cb,
-            bridge.handle,
-            many=many,
-            session=session_handle,
+            many,
+            session._session if session else None,
         )
-        return bridge.wait()
+        decoded = _decode(raw, self._codec_options)
+        return DeleteResult({"n": decoded.get("n", 0)}, True)
 
     def aggregate(
         self,
@@ -944,31 +641,17 @@ class NativeSyncCollection:
         **kwargs: Any,
     ) -> NativeSyncCursor:
         """Run an aggregation pipeline against this collection."""
-        pipeline_bytes = [
-            bson.encode(stage, codec_options=self._codec_options) for stage in pipeline
-        ]
-        session_handle = session._handle if session else None
-        keepalive: list = []
-
-        bridge = SyncCallbackBridge(lambda r: _convert_find(r, self._codec_options))
-        self._database._client._native.aggregate(
+        stream = encode_docs_stream(pipeline, self._codec_options)
+        options = _find_options_doc(kwargs, self._codec_options)
+        cursor = _translate(
+            self._native.aggregate,
             self._database.name,
             self._name,
-            pipeline_bytes,
-            _find_cb,
-            bridge.handle,
-            session=session_handle,
-            keepalive=keepalive,
+            stream,
+            options,
+            session._session if session else None,
         )
-        cursor_handle, exhausted, first_batch = bridge.wait()
-        return NativeSyncCursor(
-            self._database._client._native,
-            cursor_handle,
-            exhausted,
-            first_batch,
-            self._codec_options,
-            session_handle,
-        )
+        return NativeSyncCursor(cursor, self._codec_options)
 
     def count_documents(
         self,
@@ -977,19 +660,24 @@ class NativeSyncCollection:
         **kwargs: Any,
     ) -> int:
         """Count documents matching the filter."""
-        filter_bytes = bson.encode(filter, codec_options=self._codec_options) if filter else None
-        session_handle = session._handle if session else None
-
-        bridge = SyncCallbackBridge(_convert_count)
-        self._database._client._native.count_documents(
+        filter_bytes = encode_doc(filter or {}, self._codec_options)
+        raw = _translate(
+            self._native.count_documents,
             self._database.name,
             self._name,
             filter_bytes,
-            _count_cb,
-            bridge.handle,
-            session=session_handle,
+            session._session if session else None,
         )
-        return bridge.wait()
+        return int(_decode(raw, self._codec_options).get("n", 0))
+
+    def estimated_document_count(
+        self,
+        session: NativeSyncSession | None = None,
+        **kwargs: Any,
+    ) -> int:
+        """Estimate the number of documents in this collection."""
+        raw = _translate(self._native.estimated_document_count, self._database.name, self._name)
+        return int(_decode(raw, self._codec_options).get("n", 0))
 
     def distinct(
         self,
@@ -999,20 +687,16 @@ class NativeSyncCollection:
         **kwargs: Any,
     ) -> list:
         """Find the distinct values of a field."""
-        filter_bytes = bson.encode(filter, codec_options=self._codec_options) if filter else None
-        session_handle = session._handle if session else None
-
-        bridge = SyncCallbackBridge(lambda r: _convert_distinct(r, self._codec_options))
-        self._database._client._native.distinct(
+        filter_bytes = encode_doc(filter or {}, self._codec_options)
+        raw = _translate(
+            self._native.distinct,
             self._database.name,
             self._name,
             key,
             filter_bytes,
-            _distinct_cb,
-            bridge.handle,
-            session=session_handle,
+            session._session if session else None,
         )
-        return bridge.wait()
+        return _decode(raw, self._codec_options).get("values", [])
 
     def bulk_write(
         self,
@@ -1022,201 +706,172 @@ class NativeSyncCollection:
         session: NativeSyncSession | None = None,
         **kwargs: Any,
     ):
-        """Bulk write by fanning out to the per-operation FFI entry points.
+        """Bulk write through the driver's batched write paths.
 
         Supports InsertOne, UpdateOne, ReplaceOne, and DeleteOne models.
+        Insert-only streams batch through insert_many (the fast path);
+        mixed or non-insert streams run one client-bulkWrite command.
         Ordered semantics: the first error stops the batch.
         """
-        if not ordered:
-            raise UnsupportedOperationError(
-                "unordered bulk_write is not supported by the native stack; "
-                "operations run sequentially and stop on the first error"
-            )
-        counts = {"nInserted": 0, "nMatched": 0, "nModified": 0, "nRemoved": 0, "nUpserted": 0}
-        _bulk_write(
-            lambda op: self,
+        counts = _bulk_write_via_driver(
+            self._native,
             operations,
-            counts,
-            bypass_document_validation=bypass_document_validation,
+            default_namespace=self.full_name,
+            ordered=ordered,
+            codec_options=self._codec_options,
             session=session,
         )
-        from pymongo.results import BulkWriteResult
-
         return BulkWriteResult(counts, acknowledged=True)
 
 
-# =============================================================================
-# Bulk write fan-out (shared by collection and client bulk_write)
-# =============================================================================
+def _encode_bulk_models(operations, default_namespace, codec_options):
+    """Encode bulk operation models into one contiguous BSON stream.
 
+    Each model becomes a document shaped {type, ns, document|filter|update|
+    replacement, upsert}; _rdriver maps them onto the Rust driver's
+    WriteModel list and runs one client-bulkWrite command.
 
-def _apply_bulk_op(coll, op, counts, bypass_document_validation=False, session=None):
-    """Apply one non-insert bulk operation model against a native collection."""
-    if isinstance(op, InsertOne):
-        raise UnsupportedOperationError("inserts go through the batching fan-out")
-    elif isinstance(op, UpdateOne):
-        result = coll._update(
-            op._filter,
-            op._doc,
-            many=False,
-            upsert=bool(op._upsert),
-            bypass_document_validation=bypass_document_validation,
-            session=session,
-        )
-        counts["nMatched"] += result.matched_count
-        counts["nModified"] += result.modified_count
-        if result.upserted_id is not None:
-            counts["nUpserted"] += 1
-    elif isinstance(op, ReplaceOne):
-        result = coll.replace_one(
-            op._filter,
-            op._doc,
-            upsert=bool(op._upsert),
-            bypass_document_validation=bypass_document_validation,
-            session=session,
-        )
-        counts["nMatched"] += result.matched_count
-        counts["nModified"] += result.modified_count
-        if result.upserted_id is not None:
-            counts["nUpserted"] += 1
-    elif isinstance(op, DeleteOne):
-        result = coll._delete(op._filter, many=False, session=session)
-        counts["nRemoved"] += result.deleted_count
-    else:
-        raise UnsupportedOperationError(
-            f"{type(op).__name__} is not supported by native bulk_write"
-        )
+    :param operations: Sequence of InsertOne, UpdateOne, ReplaceOne, or
+        DeleteOne models.
+    :param default_namespace: Namespace for models that carry none (the
+        collection-level path); client-level passes None so a
+        namespace-less model errors.
+    :param codec_options: Codec options for encoding the model documents.
 
-
-def _bulk_write(coll_for_op, operations, counts, bypass_document_validation=False, session=None):
-    """Fan out bulk operations, batching consecutive inserts.
-
-    The FFI has no bulk_write entry point, but per-operation round trips
-    would misrepresent the stack (ten thousand sequential inserts versus
-    one batched command). Consecutive InsertOne models resolved to the
-    same namespace therefore go through insert_many — the same batched
-    path as TestSmallDocBulkInsert's healthy number.
+    :raises UnsupportedOperationError: For an unsupported model type or a
+        client-level model without a namespace.
     """
-    pending: list = []
-    pending_ns = None
-
-    def flush() -> None:
-        nonlocal pending, pending_ns, pending_coll
-        if pending:
-            pending_coll.insert_many(
-                [op._doc for op in pending],
-                bypass_document_validation=bypass_document_validation,
-                session=session,
-            )
-            counts["nInserted"] += len(pending)
-            pending = []
-            pending_ns = None
-            pending_coll = None
-
+    models = []
     for op in operations:
+        ns = getattr(op, "_namespace", None) or default_namespace
+        if not ns:
+            raise UnsupportedOperationError("client bulk_write operations must carry a namespace")
         if isinstance(op, InsertOne):
-            coll = coll_for_op(op)
-            # Batch on the RESOLVED namespace, not collection object
-            # identity: the client-level fan-out resolves a fresh
-            # collection object per operation.
-            ns = op._namespace or coll.full_name
-            if pending and ns != pending_ns:
-                flush()
-            pending.append(op)
-            pending_ns = ns
-            pending_coll = coll
+            model = {"type": "insert", "ns": ns, "document": op._doc}
+        elif isinstance(op, UpdateOne):
+            model = {
+                "type": "update",
+                "ns": ns,
+                "filter": op._filter,
+                "update": op._doc,
+                "upsert": bool(op._upsert),
+            }
+        elif isinstance(op, ReplaceOne):
+            model = {
+                "type": "replace",
+                "ns": ns,
+                "filter": op._filter,
+                "replacement": op._doc,
+                "upsert": bool(op._upsert),
+            }
+        elif isinstance(op, DeleteOne):
+            model = {"type": "delete", "ns": ns, "filter": op._filter}
         else:
-            flush()
-            _apply_bulk_op(coll_for_op(op), op, counts, bypass_document_validation, session)
-    flush()
+            raise UnsupportedOperationError(
+                f"{type(op).__name__} is not supported by native bulk_write"
+            )
+        models.append(model)
+    return encode_docs_stream(models, codec_options)
 
 
-# =============================================================================
-# NativeSyncCursor
-# =============================================================================
+def _bulk_write_via_driver(
+    native,
+    operations,
+    default_namespace,
+    ordered,
+    codec_options,
+    session,
+):
+    """Run a bulk write through the driver's batched write paths.
 
+    Insert-only, single-namespace streams (the bulk-insert benchmarks'
+    shape) batch through insert_many_raw — one insert command, no
+    client-bulkWrite overhead on the large-document path. Any other
+    shape runs one client-bulkWrite command, which batches mixed models
+    the per-operation fan-out never could. Unordered bulk writes always
+    take the client-bulkWrite path: the insert_many fast path is
+    ordered-only.
 
-@ffi.callback("void(void*, bool, BsonArray, const Error*)")
-def _get_more_cb(userdata, exhausted, data, error_ptr):
-    bridge = ffi.from_handle(userdata)
-    bridge.on_complete((exhausted, data), error_ptr)
+    :return: The counts document for BulkWriteResult.
+    """
+    ops = list(operations)
+    ns = default_namespace
+    if ops and ordered and all(isinstance(op, InsertOne) for op in ops):
+        namespaces = {
+            name for op in ops if (name := getattr(op, "_namespace", None) or default_namespace)
+        }
+        if len(namespaces) == 1:
+            ns = namespaces.pop()
+            db_name, _, coll_name = ns.partition(".")
+            docs = [op._doc for op in ops]
+            stream = encode_docs_stream(docs, codec_options)
+            _translate(native.insert_many_raw, db_name, coll_name, stream, session)
+            return {
+                "nInserted": len(docs),
+                "nMatched": 0,
+                "nModified": 0,
+                "nRemoved": 0,
+                "nUpserted": 0,
+                "upserted": [],
+            }
+    stream = _encode_bulk_models(ops, default_namespace=ns, codec_options=codec_options)
+    reply = _translate(native.bulk_write, stream, ordered, session)
+    return _decode(reply, codec_options)
 
 
 class NativeSyncCursor:
-    """Native synchronous cursor for iterating find results."""
+    """Native synchronous cursor for iterating find results.
+
+    Iteration drains the Rust cursor in batches: each _fetch_batch call
+    asks _rdriver for up to _BATCH_DOCS documents in one BSON buffer and
+    decodes the batch in one _rbson._decode_all call.
+    """
+
+    _BATCH_DOCS = 512
 
     def __init__(
         self,
-        native_client: NativeClient,
-        cursor_handle,
-        exhausted: bool,
-        first_batch: List[Dict[str, Any]],
+        cursor,
         codec_options: CodecOptions,
-        session_handle=None,
     ):
-        self._native = native_client
-        self._cursor = cursor_handle
-        self._exhausted = exhausted
-        self._buffer = first_batch  # Use list directly, no copy
-        self._index = 0
+        self._cursor = cursor
         self._codec_options = codec_options
-        self._session = session_handle
+        self._buffer: List[Dict[str, Any]] = []
+        self._index = 0
+        self._done = False
         self._closed = False
 
     def __iter__(self) -> NativeSyncCursor:
         return self
 
     def __next__(self) -> Dict[str, Any]:
-        if self._index < len(self._buffer):
-            doc = self._buffer[self._index]
-            self._buffer[self._index] = None  # Allow GC
-            self._index += 1
-            return doc
-
-        if self._exhausted or self._closed:
-            raise StopIteration
-
-        self._fetch_batch()
-
-        if self._index < len(self._buffer):
-            doc = self._buffer[self._index]
-            self._buffer[self._index] = None  # Allow GC
-            self._index += 1
-            return doc
-
-        raise StopIteration
+        if self._index >= len(self._buffer):
+            if self._done or self._closed:
+                raise StopIteration
+            self._fetch_batch()
+            if self._index >= len(self._buffer):
+                raise StopIteration
+        doc = self._buffer[self._index]
+        self._buffer[self._index] = None  # Allow GC
+        self._index += 1
+        return doc
 
     def _fetch_batch(self) -> None:
-        """Fetch the next batch from the server."""
-        if self._exhausted or self._closed or self._cursor == ffi.NULL:
+        """Fetch the next batch from the Rust cursor."""
+        if self._closed:
             return
-
-        codec_opts = self._codec_options
-
-        def convert(result):
-            exhausted, batch = result
-            if batch.data == ffi.NULL or batch.len == 0:
-                return exhausted, []
-
-            # Batch decode on the native side (PYTHON-6301).
-            data_ptr = cast_to_int(batch.data)
-            docs = _rbson._decode_all_from_ptrs(data_ptr, batch.len, codec_opts)
-            return exhausted, docs
-
-        bridge = SyncCallbackBridge(convert)
-        self._native.cursor_get_more(
-            self._cursor, _get_more_cb, bridge.handle, session=self._session
-        )
-        self._exhausted, new_docs = bridge.wait()
-        # Replace buffer with new batch
-        self._buffer = new_docs
+        buf, done = _translate(self._cursor.next_batch, self._BATCH_DOCS)
+        self._buffer = _decode_all(buf, self._codec_options) if buf else []
         self._index = 0
+        self._done = done
 
     def close(self) -> None:
-        """Close the cursor."""
-        if not self._closed and self._cursor != ffi.NULL:
-            self._native.cursor_close(self._cursor)
+        """Close the cursor (kills it server-side)."""
+        if not self._closed:
             self._closed = True
+            if self._cursor is not None:
+                _translate(self._cursor.close)
+            self._buffer = []
 
     def __enter__(self) -> Self:
         return self
@@ -1229,23 +884,16 @@ class NativeSyncCursor:
         return list(self)
 
 
-# =============================================================================
-# NativeSyncSession
-# =============================================================================
-
-
-@ffi.callback("void(void*, const Error*)")
-def _txn_cb(userdata, error_ptr):
-    bridge = ffi.from_handle(userdata)
-    bridge.on_complete(None, error_ptr)
-
-
 class NativeSyncSession:
     """Native synchronous client session for transactions."""
 
-    def __init__(self, client: NativeSyncMongoClient, handle):
+    #: Upper bound on with_transaction retries while the error carries the
+    #: TransientTransactionError label.
+    _MAX_WRITE_RETRIES = 5
+
+    def __init__(self, client: NativeSyncMongoClient, session):
         self._client = client
-        self._handle = handle
+        self._session = session
         self._ended = False
 
     def __enter__(self) -> Self:
@@ -1257,38 +905,90 @@ class NativeSyncSession:
     @property
     def session_id(self):
         """The session ID."""
-        return self._handle
+        return self._session
 
     def end_session(self) -> None:
-        """End the session."""
-        if not self._ended and self._handle is not None:
-            self._client._native.session_end(self._handle)
-            self._ended = True
+        """End the session.
+
+        The Rust ClientSession aborts any open transaction and returns
+        the server session to the pool when dropped, so ending just
+        releases the handle here.
+        """
+        self._ended = True
 
     def start_transaction(self, options: Dict[str, Any] | None = None) -> None:
         """Start a new transaction.
 
-        Args:
-            options: Transaction options dict with read_concern, write_concern,
-                     read_preference, max_commit_time_ms.
+        :param options: Transaction options dict with read_concern,
+            write_concern, or read_preference.
 
-        Raises:
-            OperationFailure: If transactions are not supported (e.g., standalone server).
+        :raises OperationFailure: If transactions are not supported
+            (e.g., a standalone server).
         """
-        bridge = SyncCallbackBridge(lambda r: None)
-        self._client._native.session_start_transaction(
-            self._handle, _txn_cb, bridge.handle, options=options
-        )
-        bridge.wait()
+        _translate(self._session.start_transaction, transaction_options_doc(options))
 
     def commit_transaction(self) -> None:
         """Commit the current transaction."""
-        bridge = SyncCallbackBridge(lambda r: None)
-        self._client._native.session_commit_transaction(self._handle, _txn_cb, bridge.handle)
-        bridge.wait()
+        _translate(self._session.commit_transaction)
 
     def abort_transaction(self) -> None:
         """Abort the current transaction."""
-        bridge = SyncCallbackBridge(lambda r: None)
-        self._client._native.session_abort_transaction(self._handle, _txn_cb, bridge.handle)
-        bridge.wait()
+        _translate(self._session.abort_transaction)
+
+    def with_transaction(self, callback, options: Dict[str, Any] | None = None):
+        """Run callback in a transaction, retrying transient failures.
+
+        Mirrors pymongo's with_transaction: start a transaction, run the
+        callback, commit; abort on any callback failure (including
+        CancelledError and KeyboardInterrupt) and re-raise non-transient
+        errors, retrying only errors labeled TransientTransactionError.
+        Commit failures labeled UnknownTransactionCommitResult retry the
+        commit through a full transaction retry (the native stack does
+        not yet label commits that way, so this rides on the connection
+        failure path).
+        """
+        import time
+
+        from pymongo.errors import ConnectionFailure, PyMongoError
+
+        for attempt in range(self._MAX_WRITE_RETRIES + 1):
+            self.start_transaction(options)
+            try:
+                result = callback(self)
+            except BaseException as exc:
+                # Abort on ANY failure: a session left in-transaction is
+                # poisoned ("transaction already in progress").
+                try:
+                    self.abort_transaction()
+                except Exception:
+                    pass
+                # pymongo labels connection failures transient when the
+                # transaction was active (the driver-side label arrives
+                # only on server replies).
+                if isinstance(exc, ConnectionFailure):
+                    exc._add_error_label("TransientTransactionError")
+                if isinstance(exc, PyMongoError) and exc.has_error_label(
+                    "TransientTransactionError"
+                ):
+                    time.sleep(min(0.1 * 2**attempt, 1.0))
+                    continue
+                raise
+            try:
+                self.commit_transaction()
+            except PyMongoError as exc:
+                if isinstance(exc, ConnectionFailure):
+                    exc._add_error_label("TransientTransactionError")
+                if exc.has_error_label("TransientTransactionError") or exc.has_error_label(
+                    "UnknownTransactionCommitResult"
+                ):
+                    # The transaction is still open after a failed
+                    # commit, so abort it before restarting.
+                    try:
+                        self.abort_transaction()
+                    except Exception:
+                        pass
+                    time.sleep(min(0.1 * 2**attempt, 1.0))
+                    continue
+                raise
+            return result
+        raise PyMongoError("with_transaction: too many transient failures")

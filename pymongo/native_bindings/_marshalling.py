@@ -12,149 +12,222 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""BSON and options marshalling between Python and native FFI."""
+"""Options and BSON marshalling between Python and _rdriver.
+
+The Python boundary speaks raw BSON bytes: documents are encoded here
+and decoded once on the way back. Client options are marshalled into a
+MongoDB connection string for the Rust driver to parse.
+"""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, List
+from typing import Any, Dict
+from urllib.parse import quote_plus
 
 import bson
 from bson.codec_options import DEFAULT_CODEC_OPTIONS, CodecOptions
 from bson.raw_bson import RawBSONDocument
-from pymongo.native_bindings._ffi import ffi
+from pymongo.errors import ConfigurationError
 
-if TYPE_CHECKING:
-    from collections.abc import Sequence
+# Options dropped because the Rust driver (or the spike) cannot express
+# them: codec_options/document_class are Python-side concerns.
+_PY_ONLY_OPTIONS = frozenset({"codec_options", "document_class", "_async_class"})
+
+# Option name aliases accepted for convenience.
+_ALIASES = {
+    "appname": "appName",
+    "j": "journal",
+}
+
+# ReadPreference mode ints to URI names.
+_MODE_NAMES = {
+    0: "primary",
+    1: "primaryPreferred",
+    2: "secondary",
+    3: "secondaryPreferred",
+    4: "nearest",
+}
 
 
-class BsonMarshaller:
-    """Handles BSON serialization/deserialization for FFI boundary."""
+def encode_doc(doc: Any, codec_options: CodecOptions) -> bytes:
+    """Encode a document (dict or RawBSONDocument) to BSON bytes."""
+    if isinstance(doc, RawBSONDocument):
+        return bytes(doc.raw)
+    return bson.encode(doc, codec_options=codec_options)
 
-    def __init__(self, codec_options: CodecOptions | None = None):
-        """Initialize with codec options.
 
-        Args:
-            codec_options: BSON codec options for encoding/decoding.
-        """
-        self.codec_options = codec_options or DEFAULT_CODEC_OPTIONS
+def encode_docs_stream(docs: Any, codec_options: CodecOptions) -> bytes:
+    """Encode a sequence of documents into one contiguous BSON stream.
 
-    def to_bson_struct(self, doc: Any) -> tuple:
-        """Convert a document to FFI Bson struct.
+    The documents are wrapped in a BSON array which _rbson converts to
+    concatenated per-document bytes for the Rust driver to split.
+    """
+    wrapped = {str(i): doc for i, doc in enumerate(docs)}
+    array_bytes = bson.encode(wrapped, codec_options=codec_options)
+    import _rbson
 
-        Args:
-            doc: A dict, RawBSONDocument, or BSON-encodable object.
+    return _rbson._array_of_documents_to_buffer(array_bytes)
 
-        Returns:
-            Tuple of (Bson struct, bytes buffer to keep alive).
-        """
-        if isinstance(doc, RawBSONDocument):
-            data = bytes(doc.raw)
+
+def build_uri(host: str, port: int, kwargs: Dict[str, Any]) -> str:
+    """Map MongoClient kwargs onto a MongoDB connection string.
+
+    :param host: Host, host:port, or full connection string.
+    :param port: Port when host carries no port of its own.
+    :param kwargs: Connection options; consumed in place.
+    :return: The connection string for _rdriver.SyncClient.
+    :raises ConfigurationError: For options the native stack cannot
+        express.
+    """
+    if "://" in host:
+        # Merging kwargs over a parsed connection string is upstream
+        # behavior the spike does not implement; silently ignoring them
+        # would misconfigure the client, so refuse loudly.
+        remaining = sorted(k for k in kwargs if k not in _PY_ONLY_OPTIONS and not k.startswith("_"))
+        if remaining:
+            raise ConfigurationError(
+                f"options cannot be combined with a connection-string host: {', '.join(remaining)}"
+            )
+        return host
+
+    unknown = sorted(
+        k
+        for k in kwargs
+        if k not in _PY_ONLY_OPTIONS
+        and not k.startswith("_")
+        and k not in _URI_OPTIONS
+        and k not in ("username", "password")
+    )
+    if unknown:
+        raise ConfigurationError(
+            f"option(s) not supported by the native stack: {', '.join(unknown)}"
+        )
+
+    params = {}
+    for name in _URI_OPTIONS:
+        if name in kwargs:
+            value = kwargs[name]
+            if value is None:
+                continue
+            params[name] = value
+    if "appname" in kwargs:
+        params["appName"] = kwargs["appname"]
+
+    if ":" in host:
+        hosts = host
+    else:
+        hosts = f"{host}:{port}"
+
+    auth_part = ""
+    if kwargs.get("username") is not None:
+        auth_part = quote_plus(str(kwargs["username"]))
+        if kwargs.get("password") is not None:
+            auth_part += f":{quote_plus(str(kwargs['password']))}"
+        auth_part += "@"
+
+    parts = []
+    for name, param_value in params.items():
+        if isinstance(param_value, bool):
+            strval = "true" if param_value else "false"
+        elif name == "readPreference" and hasattr(param_value, "mode"):
+            strval = _MODE_NAMES.get(param_value.mode, "primary")
         else:
-            data = bson.encode(doc, codec_options=self.codec_options)
+            strval = str(param_value)
+        parts.append(f"{name}={quote_plus(strval)}")
+    query = "&".join(parts)
+    return f"mongodb://{auth_part}{hosts}/?{query}" if query else f"mongodb://{auth_part}{hosts}/"
 
-        bson_struct = ffi.new("Bson *")
-        # Keep data alive - caller must hold reference to returned tuple
-        bson_struct.data = ffi.from_buffer(data)
-        bson_struct.len = len(data)
-        return bson_struct, data
 
-    def from_bson_struct(self, bson_struct) -> Any:
-        """Convert an FFI Bson struct to a Python document.
+def session_options_doc(
+    causal_consistency: bool,
+    snapshot: bool,
+    default_transaction_options: Dict[str, Any] | None,
+) -> bytes:
+    """Encode SessionOptions kwargs as a BSON payload for _rdriver."""
+    doc: Dict[str, Any] = {"causalConsistency": causal_consistency, "snapshot": snapshot}
+    if default_transaction_options:
+        doc["defaultTransactionOptions"] = _transaction_options(default_transaction_options)
+    return encode_doc(doc, DEFAULT_CODEC_OPTIONS)
 
-        Args:
-            bson_struct: A Bson or OwnedBson struct from FFI.
 
-        Returns:
-            Decoded document according to codec_options.
-        """
-        if bson_struct == ffi.NULL:
-            return None
+def transaction_options_doc(options: Dict[str, Any] | None) -> bytes:
+    """Encode TransactionOptions kwargs as a BSON payload for _rdriver."""
+    if not options:
+        return b""
+    return encode_doc(_transaction_options(options), DEFAULT_CODEC_OPTIONS)
 
-        data = ffi.buffer(bson_struct.data, bson_struct.len)[:]
 
-        if self.codec_options.document_class is RawBSONDocument:
-            return RawBSONDocument(data)
-        return bson.decode(data, codec_options=self.codec_options)
+def _transaction_options(options: Dict[str, Any]) -> Dict[str, Any]:
+    """Map TransactionOptions kwargs to the camelCase BSON document.
 
-    def from_bson_value(self, bson_value) -> Any:
-        """Convert an FFI BsonValue to a Python value.
+    The result matches what the Rust driver's TransactionOptions
+    deserializes from.
+    """
+    doc: Dict[str, Any] = {}
+    read_concern = options.get("read_concern")
+    if read_concern is not None:
+        doc["readConcern"] = (
+            read_concern.document if hasattr(read_concern, "document") else dict(read_concern)
+        )
+    write_concern = options.get("write_concern")
+    if write_concern is not None:
+        doc["writeConcern"] = (
+            write_concern.document if hasattr(write_concern, "document") else dict(write_concern)
+        )
+    read_preference = options.get("read_preference")
+    if read_preference is not None:
+        doc["readPreference"] = _read_preference_doc(read_preference)
+    if options.get("max_commit_time_ms") is not None:
+        raise ConfigurationError("maxCommitTimeMS is not supported by the native spike")
+    return doc
 
-        Args:
-            bson_value: A BsonValue or OwnedBsonValue struct from FFI.
 
-        Returns:
-            Decoded BSON value.
-        """
-        if bson_value == ffi.NULL:
-            return None
+def _read_preference_doc(read_preference: Any) -> Dict[str, Any]:
+    """Map a ReadPreference object to a {mode: name} document.
 
-        # Wrap in a document to decode, then extract the value
-        # BSON format: length (4) + type (1) + key + null + value + null
-        bson_type = bson_value.bson_type
-        data = ffi.buffer(bson_value.data, bson_value.len)[:]
+    The result matches what the Rust driver's ReadPreference
+    deserializes from.
+    """
+    if isinstance(read_preference, dict):
+        return read_preference
+    mode = getattr(read_preference, "mode", None)
+    name = _MODE_NAMES.get(mode) if mode is not None else str(read_preference)
+    return {"mode": name or "primary"}
 
-        # Build a minimal BSON document containing just this value
-        # Document: length (4 bytes) + element + terminator (1 byte)
-        # Element: type (1 byte) + key (cstring) + value
-        key = b"v\x00"  # "v" + null terminator
-        element = bytes([bson_type]) + key + data
-        doc_len = 4 + len(element) + 1
-        doc_bytes = doc_len.to_bytes(4, "little") + element + b"\x00"
 
-        decoded = bson.decode(doc_bytes)
-        return decoded.get("v")
-
-    def to_bson_array(self, docs: Sequence[Any]) -> tuple:
-        """Convert a sequence of documents to FFI BsonArray.
-
-        Args:
-            docs: Sequence of documents.
-
-        Returns:
-            Tuple of (BsonArray struct, list of buffers to keep alive).
-        """
-        buffers = []
-        pointers = []
-
-        for doc in docs:
-            if isinstance(doc, RawBSONDocument):
-                data = bytes(doc.raw)
-            else:
-                data = bson.encode(doc, codec_options=self.codec_options)
-            buffers.append(data)
-            pointers.append(ffi.from_buffer(data))
-
-        # Create array of pointers
-        ptr_array = ffi.new("uint8_t*[]", pointers)
-
-        array_struct = ffi.new("BsonArray *")
-        array_struct.data = ptr_array
-        array_struct.len = len(docs)
-
-        return array_struct, (buffers, ptr_array)
-
-    def from_bson_array(self, bson_array) -> List[Any]:
-        """Convert an FFI BsonArray to a list of Python documents.
-
-        Args:
-            bson_array: A BsonArray struct from FFI.
-
-        Returns:
-            List of decoded documents.
-        """
-        if bson_array.data == ffi.NULL or bson_array.len == 0:
-            return []
-
-        docs = []
-        for i in range(bson_array.len):
-            ptr = bson_array.data[i]
-            # Read BSON document length from first 4 bytes
-            length = int.from_bytes(ffi.buffer(ptr, 4)[:], "little")
-            data = ffi.buffer(ptr, length)[:]
-
-            if self.codec_options.document_class is RawBSONDocument:
-                docs.append(RawBSONDocument(data))
-            else:
-                docs.append(bson.decode(data, codec_options=self.codec_options))
-
-        return docs
+# Connection-string options the spike passes through to the Rust driver.
+_URI_OPTIONS = frozenset(
+    {
+        "authMechanism",
+        "authSource",
+        "compressors",
+        "connectTimeoutMS",
+        "directConnection",
+        "heartbeatFrequencyMS",
+        "journal",
+        "loadBalanced",
+        "localThresholdMS",
+        "maxIdleTimeMS",
+        "maxPoolSize",
+        "maxStalenessSeconds",
+        "minPoolSize",
+        "readConcernLevel",
+        "readPreference",
+        "replicaSet",
+        "retryWrites",
+        "retryReads",
+        "serverSelectionTimeoutMS",
+        "socketTimeoutMS",
+        "tls",
+        "tlsAllowInvalidCertificates",
+        # tlsAllowInvalidHostnames is NOT accepted by the Rust driver's
+        # connection-string parser (mongodb 3.10.1); it is a documented
+        # accepted regression (PYTHON-6314).
+        "tlsCAFile",
+        "tlsCertificateKeyFile",
+        "w",
+        "wtimeoutMS",
+        "zlibCompressionLevel",
+        "appName",
+    }
+)

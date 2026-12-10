@@ -329,23 +329,26 @@ def test_run_tests_env_carries_crypt_shared():
     assert "LIBMONGOCRYPT_URL" in includes, includes
 
 
-def test_native_stack_perf_env_carries_ffi_knobs():
-    """The perf script's env carries the FFI experiment knobs.
+def test_native_stack_perf_env_drops_ffi_knobs():
+    """The perf script's env no longer carries the FFI experiment knobs.
 
     The 2026-12-07 Evergreen agent exports whitelisted-but-undefined
     expansions as EMPTY env vars, which aborts every `uv python find`
     (PYTHON-6301); anything the script branches on must be whitelisted
     here, and anything whitelisted must be defined (the perf variants
-    define UV_PYTHON_PREFERENCE for exactly that reason).
+    define UV_PYTHON_PREFERENCE for exactly that reason). The PYTHON-6314
+    PyO3 stack drops the cffi layer, so its experiment knobs must go.
     """
     tasks = (
         generate_config.create_native_stack_perf_tasks()
         + generate_config.create_native_stack_perf_314t_tasks()
     )
-    expected = {
+    removed = {
         "MONGODB_FFI_CURRENT_THREAD_RUNTIME",
         "MONGODB_FFI_SPIN",
         "AFFINITY_MICRO",
+        "FFI_REPO",
+        "FFI_BRANCH",
     }
     for task in tasks:
         perf_cmd = task.commands[1]
@@ -353,8 +356,8 @@ def test_native_stack_perf_env_carries_ffi_knobs():
             perf_cmd.params["args"]
         )
         includes = perf_cmd.params["include_expansions_in_env"]
-        missing = expected - set(includes)
-        assert not missing, (task.name, missing, includes)
+        leftover = removed & set(includes)
+        assert not leftover, (task.name, leftover, includes)
 
 
 def test_native_stack_profile_env_is_defined():

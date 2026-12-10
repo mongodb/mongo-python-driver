@@ -375,15 +375,11 @@ tasks:
             - UV_PYTHON
             - UV_PYTHON_PREFERENCE
             - SUITE
-            - FFI_REPO
-            - FFI_BRANCH
             - NUM_ITERATIONS
             - MIN_ITERATION_TIME
             - MAX_ITERATION_TIME
             - NUM_DOCS
-            - MONGODB_FFI_CURRENT_THREAD_RUNTIME
-            - MONGODB_FFI_SPIN
-            - AFFINITY_MICRO
+            - TEST_SELECTOR
         type: test
       - func: upload native stack perf artifacts
         vars:
@@ -411,15 +407,11 @@ tasks:
             - UV_PYTHON
             - UV_PYTHON_PREFERENCE
             - SUITE
-            - FFI_REPO
-            - FFI_BRANCH
             - NUM_ITERATIONS
             - MIN_ITERATION_TIME
             - MAX_ITERATION_TIME
             - NUM_DOCS
-            - MONGODB_FFI_CURRENT_THREAD_RUNTIME
-            - MONGODB_FFI_SPIN
-            - AFFINITY_MICRO
+            - TEST_SELECTOR
         type: test
       - func: upload native stack perf artifacts
         vars:
@@ -445,15 +437,11 @@ tasks:
             - UV_PYTHON
             - UV_PYTHON_PREFERENCE
             - SUITE
-            - FFI_REPO
-            - FFI_BRANCH
             - NUM_ITERATIONS
             - MIN_ITERATION_TIME
             - MAX_ITERATION_TIME
             - NUM_DOCS
-            - MONGODB_FFI_CURRENT_THREAD_RUNTIME
-            - MONGODB_FFI_SPIN
-            - AFFINITY_MICRO
+            - TEST_SELECTOR
         type: test
       - func: upload native stack perf artifacts
         vars:
@@ -509,8 +497,6 @@ tasks:
           include_expansions_in_env:
             - UV_PYTHON
             - UV_PYTHON_PREFERENCE
-            - FFI_REPO
-            - FFI_BRANCH
         type: test
       - func: upload test results
     tags: [native-stack-test]

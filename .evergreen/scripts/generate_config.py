@@ -497,8 +497,8 @@ def create_bson_codec_compare_variants():
 
 
 def create_native_stack_variants():
-    # Patch-only variant (no batchtime): exercises the PYTHON-6301 native
-    # Rust stack — builds libmongodb (the FFI driver core) and _rbson (the
+    # Patch-only variant (no batchtime): exercises the PYTHON-6314 native
+    # Rust stack — builds _rdriver (the PyO3 bindings) and _rbson (the
     # Rust BSON codec), runs the functional tests on a replica set, and
     # FASTBENCH-smokes both performance suites in both arms. Not a perf
     # measurement (FASTBENCH is 2 iterations), so the perf host's
@@ -1099,10 +1099,10 @@ def create_search_index_tasks():
 
 
 def create_native_stack_tasks():
-    """Exercise the PYTHON-6301 native Rust stack end to end.
+    """Exercise the PYTHON-6314 native Rust stack end to end.
 
-    Builds libmongodb (the FFI driver core, from FFI_BRANCH) and _rbson,
-    runs the differential codec suite, the native-stack functional tests
+    Builds _rdriver (PyO3 bindings to the Rust driver) and _rbson, runs
+    the differential codec suite, the native-stack functional tests
     (lifecycle, CRUD, sessions, transactions, cursors — sync and async)
     against a replica set, and FASTBENCH-smokes both performance suites in
     both arms.
@@ -1120,14 +1120,10 @@ def create_native_stack_tasks():
     # The script drives uv itself (setup-tests.sh + the pytest runs), so
     # the pinned-uv variables must be in its environment (the script
     # sources setup-dev-env.sh to put the pinned uv first on PATH).
-    # FFI_REPO/FFI_BRANCH select the FFI branch to build (default: the
-    # fork's ffi-python-6301); override them at patch time.
     test_func = get_subprocess_exec(
         include_expansions_in_env=[
             "UV_PYTHON",
             "UV_PYTHON_PREFERENCE",
-            "FFI_REPO",
-            "FFI_BRANCH",
         ],
         args=[".evergreen/scripts/native_stack_test.sh"],
     )
@@ -1166,27 +1162,15 @@ def _native_stack_perf_task(suite: str, python_version: str, name_suffix: str = 
             "UV_PYTHON",
             "UV_PYTHON_PREFERENCE",
             "SUITE",
-            "FFI_REPO",
-            "FFI_BRANCH",
             # Benchmark knobs for a quick approximation tier; unset on
             # the full-length run (the suites' defaults apply).
             "NUM_ITERATIONS",
             "MIN_ITERATION_TIME",
             "MAX_ITERATION_TIME",
             "NUM_DOCS",
-            # PYTHON-6301 experiment knobs, read by the Rust driver's
-            # runtime.rs / sync_ops.rs (inert for the base arm, which
-            # never loads libmongodb): the env-gated current-thread
-            # runtime, and the spin-wait oneshot (isolates the
-            # futex-wake component of the cross-thread handoff).
-            "MONGODB_FFI_CURRENT_THREAD_RUNTIME",
-            "MONGODB_FFI_SPIN",
-            # AFFINITY_MICRO=1 switches the task to the handoff
-            # micro-check (multi / spin / affinity arms) instead of the
-            # four full passes — the suite cannot run under the
-            # current-thread runtime (callback ops deadlock, see
-            # FINDINGS).
-            "AFFINITY_MICRO",
+            # Optional pytest -k expression picking a subset of the
+            # benchmarks; unset means the full suite.
+            "TEST_SELECTOR",
         ],
         args=[".evergreen/scripts/native_stack_full_perf.sh"],
     )

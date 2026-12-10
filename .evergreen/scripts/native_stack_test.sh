@@ -1,23 +1,18 @@
 #!/bin/bash
-# Build and exercise the native Rust stack (PYTHON-6301): the FFI driver
-# core (libmongodb) plus the Rust-backed BSON codec (_rbson).
+# Build and exercise the native Rust stack (PYTHON-6314): the PyO3
+# bindings to the Rust driver (_rdriver) plus the Rust-backed BSON codec
+# (_rbson).
 #
-# Provisions the perf test environment, builds libmongodb from the FFI
-# branch, builds _rbson, runs the differential codec suite and the
-# native-stack functional tests against the replica set the task started,
-# then FASTBENCH-smokes both performance suites in both arms.
+# Provisions the perf test environment, builds _rdriver and _rbson with
+# maturin, runs the differential codec suite and the native-stack
+# functional tests against the replica set the task started, then
+# FASTBENCH-smokes both performance suites in both arms.
 #
 # Requires the MongoDB server started (the functional tests' setUpClass
 # connects; transactions require the replica set). The Evergreen task runs
 # `run server` first with TOPOLOGY=replica_set. Locally:
 #   TOPOLOGY=replica_set MONGODB_VERSION=8.0 just run-server
-#
-# The FFI source comes from the fork branch below. Override at patch time
-# with -v FFI_REPO=... -v FFI_BRANCH=... if the branch moves.
 set -euo pipefail
-
-FFI_REPO="${FFI_REPO:-https://github.com/blink1073/mongo-rust-driver.git}"
-FFI_BRANCH="${FFI_BRANCH:-ffi-python-6301}"
 
 SCRIPT_DIR=$(dirname "${BASH_SOURCE:-$0}")
 SCRIPT_DIR="$(cd "$SCRIPT_DIR" > /dev/null 2>&1 && pwd)"
@@ -61,10 +56,9 @@ fi
 # packages that are not in uv.lock.
 uv sync ${UV_ARGS:-}
 
-# cffi is required by pymongo.native_bindings (and by the rbson
-# pointer-array tests) but is not part of the perf venv's dependency set.
-echo "=== Installing cffi and maturin ==="
-uv pip install cffi maturin
+# maturin builds the extension modules; cffi is gone from this branch.
+echo "=== Installing maturin ==="
+uv pip install maturin
 
 echo "=== Building _rbson (Rust BSON codec) ==="
 # Target the building machine's CPU: cargo only discovers a crate-local
@@ -80,38 +74,28 @@ echo "=== Differential codec suite ==="
 .venv/bin/python -m pytest rust/bson/tests/test_rbson.py \
   --junitxml=xunit-results/TEST-rbson.xml -q
 
-echo "=== Building libmongodb (FFI driver core) ==="
-FFI_DIR="$PWD/../mongo-rust-driver-ffi"
-if [ ! -d "$FFI_DIR" ]; then
-  git clone --depth 1 -b "$FFI_BRANCH" "$FFI_REPO" "$FFI_DIR"
-fi
-cd "$FFI_DIR"
-git fetch --depth 1 origin "$FFI_BRANCH" 2>/dev/null || true
-git checkout "$FFI_BRANCH"
-cargo build --release --features ffi -p mongodb
-LIBMONGODB_PATH="$(pwd)/target/release/libmongodb.so"
-echo "LIBMONGODB_PATH=$LIBMONGODB_PATH"
-cd "$ROOT_DIR"
+echo "=== Building _rdriver (PyO3 bindings to the Rust driver) ==="
+.venv/bin/maturin develop --release -m rust/driver/Cargo.toml
 
 echo "=== Native stack functional tests (replica set) ==="
 # Lifecycle, CRUD, sessions, transactions, cursors — sync and async.
-LIBMONGODB_PATH="$LIBMONGODB_PATH" .venv/bin/python -m pytest \
-  test/test_native_ffi_sync.py --junitxml=xunit-results/TEST-native-sync.xml -q
-LIBMONGODB_PATH="$LIBMONGODB_PATH" .venv/bin/python -m pytest \
-  test/test_native_ffi_async.py --junitxml=xunit-results/TEST-native-async.xml -q
+.venv/bin/python -m pytest \
+  test/test_native_pyo3_sync.py --junitxml=xunit-results/TEST-native-sync.xml -q
+.venv/bin/python -m pytest \
+  test/test_native_pyo3_async.py --junitxml=xunit-results/TEST-native-async.xml -q
 
 echo "=== FASTBENCH smoke: both perf suites, both arms ==="
 # The functional proof for the benchmark harness: the base arms must pass
 # fully; the native arms pass the driver-level benchmarks and record the
-# documented skips (GridFS, the mp.Pool parallel benchmarks).
+# documented skips (GridFS).
 FASTBENCH=1 TEST_PATH="$TEST_PATH" .venv/bin/python -m pytest \
   test/performance/perf_test.py -m perf -q
 FASTBENCH=1 TEST_PATH="$TEST_PATH" .venv/bin/python -m pytest \
   test/performance/async_perf_test.py -m perf -q
-FASTBENCH=1 TEST_PATH="$TEST_PATH" LIBMONGODB_PATH="$LIBMONGODB_PATH" \
+FASTBENCH=1 TEST_PATH="$TEST_PATH" \
   PYMONGO_NATIVE=1 BSON_IMPL=rust .venv/bin/python -m pytest \
   test/performance/perf_test.py -m perf -q
-FASTBENCH=1 TEST_PATH="$TEST_PATH" LIBMONGODB_PATH="$LIBMONGODB_PATH" \
+FASTBENCH=1 TEST_PATH="$TEST_PATH" \
   PYMONGO_NATIVE=1 BSON_IMPL=rust .venv/bin/python -m pytest \
   test/performance/async_perf_test.py -m perf -q
 

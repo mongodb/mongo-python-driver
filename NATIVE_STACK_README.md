@@ -1,38 +1,43 @@
-# Native Rust stack prototype (PYTHON-6301)
+# Native Rust stack prototype (PYTHON-6314)
 
 Build, test, and benchmark the prototype from a clean clone of this
-branch. The stack has two Rust parts behind the existing PyMongo API:
+branch. The stack runs the standard PyMongo benchmark suites entirely
+on native PyO3 bindings to the Rust driver:
 
-- **Rust driver core over cffi:** `pymongo/native_bindings/` drives
-  `libmongodb`, built from the `ffi-python-6301` branch of
-  [mongodb/mongo-rust-driver](https://github.com/mongodb/mongo-rust-driver).
-  Connection pooling, server selection, the wire protocol, sessions,
-  transactions, and cursors run in Rust.
+- **Rust driver core over PyO3:** `rust/driver/` builds `_rdriver`,
+  which wraps the released [mongodb Rust
+  crate](https://github.com/mongodb/mongo-rust-driver) (3.10.1, the
+  same core the PYTHON-6301 FFI replay used). Connection pooling,
+  server selection, the wire protocol, sessions, transactions, and
+  cursors run in Rust. The sync API blocks on the crate's global
+  fork-aware tokio runtime with the GIL released; the async API bridges
+  asyncio through pyo3-async-runtimes.
 - **Rust BSON codec over PyO3:** `rust/bson/` builds `_rbson`, which
   replaces the C codec (`_cbson`) on the batch encode and decode hot
   paths. A differential suite checks it against `_cbson` byte for byte.
+
+No cffi, no `libmongodb`, no `_cnative`. The Python boundary speaks raw
+BSON bytes: `_rbson` encodes and decodes them, `_rdriver` hands BSON
+bytes back, and results are decoded once in Python.
 
 `PYMONGO_NATIVE=1` swaps the native clients in before the benchmarks
 import `pymongo`, and forces `BSON_IMPL=rust`. Defaults are untouched: a
 plain checkout behaves exactly like `main`.
 
-Read `BENCHMARK_RESULTS.md` for the full-length Evergreen results, the
-regression analysis, and the go/no-go verdict. `RUST_CORE_SPIKE.md`
-records the codec spike this branch builds on.
+Read `BENCHMARK_RESULTS.md` for the results, the regression analysis,
+and the go/no-go verdict. `RUST_CORE_SPIKE.md` records the codec spike
+this branch builds on.
 
 ## Prerequisites
 
-- Rust through rustup (the branch built with 1.100.x). After installing
+- Rust through rustup (the branch built with 1.100.1). After installing
   rustup, put cargo on PATH in each new shell: `source
   "$HOME/.cargo/env"`.
 - Python 3.11 and uv (pyproject.toml pins the uv version). `just
   install` provisions them plus the pre-commit hooks.
 - A MongoDB 8.0 deployment. Sessions and transactions need a replica
   set; the run-server recipe below starts one.
-- Linux or macOS. The FFI artifact is `libmongodb.so` on Linux and
-  `libmongodb.dylib` on macOS.
-- The `drivers-evergreen-tools` submodule (the setup scripts and the
-  run-server recipe use it): `git submodule update --init --depth 1`.
+- Linux or macOS.
 
 ## Build
 
@@ -45,34 +50,21 @@ bash .evergreen/scripts/setup-tests.sh perf sync
 . .evergreen/scripts/test-env.sh
 uv sync ${UV_ARGS:-}
 
-# Python-side extensions.
-uv pip install --python .venv/bin/python cffi maturin setuptools
+# Python-side C extensions (the base arm imports _cbson).
+uv pip install --python .venv/bin/python maturin setuptools
 export PYMONGO_C_EXT_MUST_BUILD=1
 .venv/bin/python _setup.py build_ext -i
 
-# _rbson, targeted at this machine's CPU.
+# _rbson and _rdriver, targeted at this machine's CPU.
 export RUSTFLAGS="-C target-cpu=native"
 .venv/bin/maturin develop --release -m rust/bson/Cargo.toml
+.venv/bin/maturin develop --release -m rust/driver/Cargo.toml
 ```
 
 `PYMONGO_C_EXT_MUST_BUILD=1` makes a failed C extension build fatal.
 Set it every time: `uv sync` can serve a cached pure-Python pymongo
 wheel, and a missing `_cbson` surfaces later as a confusing
 differential-gate failure.
-
-Then build the FFI driver core (a shallow clone, about two minutes):
-
-```
-git clone --depth 1 -b ffi-python-6301 \
-  https://github.com/blink1073/mongo-rust-driver.git \
-  ../mongo-rust-driver-ffi
-cd ../mongo-rust-driver-ffi
-cargo build --release --features ffi -p mongodb
-export LIBMONGODB_PATH="$PWD/target/release/libmongodb.so"
-cd -
-```
-
-`LIBMONGODB_PATH` is how every command below finds the driver core.
 
 ## Test
 
@@ -98,14 +90,15 @@ Manual equivalents:
 
 # Native functional tests: lifecycle, CRUD, sessions, transactions,
 # and cursors, sync and async.
-LIBMONGODB_PATH="$LIBMONGODB_PATH" .venv/bin/python -m pytest \
-  test/test_native_ffi_sync.py test/test_native_ffi_async.py -q
+.venv/bin/python -m pytest \
+  test/test_native_pyo3_sync.py test/test_native_pyo3_async.py -q
 ```
 
 ## Benchmark
 
 The base arm runs plain PyMongo. The native arm adds the selector
-variables and `LIBMONGODB_PATH`:
+variables (no library path — the extension modules are installed in the
+venv):
 
 ```
 # Base arm
@@ -113,7 +106,7 @@ TEST_PATH="$TEST_PATH" .venv/bin/python -m pytest \
   test/performance/perf_test.py -m perf -q
 
 # Native arm
-PYMONGO_NATIVE=1 BSON_IMPL=rust LIBMONGODB_PATH="$LIBMONGODB_PATH" \
+PYMONGO_NATIVE=1 BSON_IMPL=rust \
   TEST_PATH="$TEST_PATH" .venv/bin/python -m pytest \
   test/performance/perf_test.py -m perf -q
 ```
@@ -126,24 +119,9 @@ per-benchmark means) is automated by the Evergreen tasks and described
 in `BENCHMARK_RESULTS.md`. Use `async_perf_test.py` for the async
 suite.
 
-Two micro-benchmarks measure single-operation costs:
-
-```
-# FFI call overhead. No server needed.
-LIBMONGODB_PATH="$LIBMONGODB_PATH" .venv/bin/python \
-  test/performance/ffi_overhead_microbench.py
-
-# Handoff decomposition: run_command and find_one under the three
-# runtime modes. Needs the server. The multi and spin arms work with
-# the default build; the affinity arm needs libmongodb built from the
-# ffi-thread-affinity branch.
-PYMONGO_NATIVE=1 BSON_IMPL=rust LIBMONGODB_PATH="$LIBMONGODB_PATH" \
-  .venv/bin/python test/performance/ffi_affinity_microbench.py
-```
-
-The runtime modes are env-gated: the default build is the multi arm,
-`MONGODB_FFI_SPIN=1` selects the spin arm, and
-`MONGODB_FFI_CURRENT_THREAD_RUNTIME=1` selects the affinity arm.
+TLS smoke: point `MONGODB_TLS_URI` at a TLS-enabled server (certificates
+live in `test/certificates/`) and run
+`pytest test/test_native_pyo3_sync.py -k TLS`.
 
 ## Evergreen
 
@@ -160,32 +138,26 @@ evergreen patch -p mongo-python-driver \
   -v native-rust-stack-perf-sync -v native-rust-stack-perf-async \
   -v native-rust-stack-perf-sync-314t -t all -f -y
 
-# Handoff micro-check (multi, spin, and affinity arms, ~15 min).
-evergreen patch -p mongo-python-driver -v native-rust-stack-perf-sync \
-  -t all -f -y --param FFI_BRANCH=ffi-thread-affinity \
-  --param AFFINITY_MICRO=1
-
 # py-spy native profiles of the hot sync benchmarks.
 evergreen patch -p mongo-python-driver -v native-rust-stack-profile \
   -t all -f -y
 ```
 
-The sync and async full-length tasks run in parallel on separate hosts
-and take roughly 2.5 and 5.5 hours. Benchmark knobs override the
-defaults at patch time, so `--param NUM_ITERATIONS=10 --param
-MIN_ITERATION_TIME=3 --param MAX_ITERATION_TIME=6` produces a quick
-approximation tier.
+`evergreen` needs `~/.evergreen.yml` (an Evergreen API key). Each patch
+prints the UI link; the perf tasks run roughly 2.5 hours (sync) and 4.5
+to 5.5 hours (async) at the full-length defaults.
 
-## Selector semantics and known gaps
+## Stack layout
 
-`PYMONGO_NATIVE=1` replaces `pymongo.MongoClient` and
-`pymongo.AsyncMongoClient` with the native implementations at import
-time and forces `BSON_IMPL=rust`; it refuses `BSON_IMPL=c`. With the
-selector off, the checkout behaves byte-for-byte like `main`.
-
-Known gaps, each with a drafted RUST ticket: fork-safety (the mp.Pool
-benchmarks skip on the native arm), GridFS (the FFI surface has none),
-unordered client `bulk_write` (raises `UnsupportedOperation`), the
-result-lifetime contract, InsertMany error mapping, and command
-monitoring. `BENCHMARK_RESULTS.md` lists the measured impact and the
-ticket list.
+- `rust/bson/` — `_rbson`, the Rust BSON codec (from PYTHON-6301).
+- `rust/driver/` — `_rdriver`, the PyO3 bindings: a global fork-aware
+  tokio runtime, the sync and async client surfaces, and the raw-BSON
+  boundary (`run_command`, CRUD, cursors, sessions, transactions, client
+  bulk write).
+- `pymongo/native_bindings/` — the client shells: option marshalling
+  (`_marshalling.py`, kwargs to a connection string), error mapping
+  (`_errors.py`, `_rdriver.RDriverError` BSON payloads to pymongo
+  exceptions), and the sync/async client classes.
+- `test/performance/` — the selector (`native_select.py`) and the perf
+  suites; `test/test_native_pyo3_{sync,async}.py` are the functional
+  suites.
