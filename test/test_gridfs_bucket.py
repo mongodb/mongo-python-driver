@@ -129,6 +129,16 @@ class TestGridfs(IntegrationTest):
         self.assertEqual(0, self.db.fs.files.count_documents({}))
         self.assertEqual(0, self.db.fs.chunks.count_documents({}))
 
+    def test_delete_by_name_with_injected_filename_does_not_delete_other_files(self):
+        bucket = self.fs
+        file1_bytes = b"hello"
+        bucket.upload_from_stream("test_filename", file1_bytes)
+
+        with self.assertRaises(TypeError):
+            bucket.delete_by_name({"filename": {"$ne": "nonexistent"}})  # type: ignore[arg-type]
+
+        self.assertEqual(file1_bytes, (bucket.open_download_stream_by_name("test_filename")).read())
+
     def test_empty_file(self):
         oid = self.fs.upload_from_stream("test_filename", b"")
         self.assertEqual(b"", (self.fs.open_download_stream(oid)).read())
@@ -433,6 +443,18 @@ class TestGridfs(IntegrationTest):
         with self.assertRaises(NoFile):
             self.fs.open_download_stream_by_name("first_name")
         self.assertEqual(b"testing", (self.fs.open_download_stream_by_name("second_name")).read())
+
+    def test_rename_by_name_with_injected_filename_does_not_rename_other_files(self):
+        bucket = self.fs
+        file1_bytes = b"testing"
+        bucket.upload_from_stream("first_name", file1_bytes)
+
+        with self.assertRaises(TypeError):
+            bucket.rename_by_name({"filename": {"$ne": "nonexistent"}}, "second_name")  # type: ignore[arg-type]
+
+        self.assertEqual(file1_bytes, (bucket.open_download_stream_by_name("first_name")).read())
+        with self.assertRaises(NoFile):
+            bucket.open_download_stream_by_name("second_name")
 
     @patch("gridfs.synchronous.grid_file._UPLOAD_BUFFER_SIZE", 5)
     def test_abort(self):
