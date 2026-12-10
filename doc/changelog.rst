@@ -15,6 +15,19 @@ Bug fixes
 
 .. _PYTHON-6298: https://jira.mongodb.org/browse/PYTHON-6298
 
+Changes in Version 4.20.3 (2026/12/10)
+--------------------------------------
+
+Bug fixes
+.........
+
+- Fixed a bug where :meth:`~gridfs.GridFSBucket.delete_by_name` and
+  :meth:`~gridfs.GridFSBucket.rename_by_name` accepted a non-string
+  ``filename`` and treated a dict as query criteria. They now raise
+  :exc:`TypeError` (`CVE-2026-149921`_).
+
+.. _CVE-2026-149921: https://vulnogram.org/seaview/?CVE-2026-149921
+
 Changes in Version 4.20.2 (2026/11/25)
 --------------------------------------
 
