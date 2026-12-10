@@ -23,9 +23,10 @@ SANITIZER_FILES = [
     "test/test_client.py",
 ]
 
-# The clang (14.0.6) that built the toolchain's sanitizer interpreters on the
-# rhel87 build host. Extensions must use the same version: a newer clang
-# emits references the interpreter's runtime does not export.
+# The image's module clang builds the extensions (clang 15.0.7 on rhel8.8).
+# The interpreters were built with clang 14.0.6 (rhel87 toolchain host):
+# -fno-sanitize=function covers the ASan/UBSan drift, but clang >= 15 lowers
+# TSan mem intrinsics to __tsan_mem* the clang-14 runtime does not export.
 CLANG = "/usr/bin/clang"
 CLANGXX = "/usr/bin/clang++"
 
@@ -66,9 +67,9 @@ def configure_env(sub_test_name: str, test_args: str) -> str:
         )
     if not Path(CLANG).is_file():
         raise RuntimeError(
-            f"Compiler not found at {CLANG}: the llvm-toolset module clang "
-            "that built the toolchain's sanitizer interpreters. The task "
-            "image must provide it (PYTHON-6067)."
+            f"Compiler not found at {CLANG}: the image's module clang, "
+            "which builds the sanitizer extensions. The task image must "
+            "provide it."
         )
     # Clear stale artifacts: build_ext reuses them by mtime (same ABI tag).
     shutil.rmtree(ROOT / "build", ignore_errors=True)

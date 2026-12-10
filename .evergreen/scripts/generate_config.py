@@ -414,15 +414,17 @@ def create_fuzz_variants():
 
 def create_sanitizer_variants() -> list[BuildVariant]:
     # Sanitizer checks on every PR (PYTHON-6048, PYTHON-6168). The host needs
-    # the instrumented interpreters, the clang that built them
-    # (setup_sanitizer.CLANG), and memory for ASan's ~6GiB worst case.
+    # the instrumented interpreters, the clang that builds the extensions
+    # (setup_sanitizer.CLANG), and memory for ASan's ~6GiB worst case. The
+    # rhel8.8 image builds with the rhel8.7 playbook, so it installs the
+    # same toolchain interpreters.
     host = DEFAULT_HOST
     return [
         create_variant(
             [".sanitizer"],
             get_variant_name("Sanitizer", host),
             host=host,
-            run_on="rhel87-large",
+            run_on="rhel8.8-large",
             version=MAX_VERSION,
             tags=["pr"],
         )

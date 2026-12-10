@@ -716,10 +716,11 @@ def test_sanitizer_task_wiring():
     """PYTHON-6048/PYTHON-6168: pr-tagged sanitizer tasks, selected by one variant.
 
     Each task is selected by exactly one variant that pins MAX_VERSION and
-    runs on a rhel8.7 large host, which carries the llvm-toolset-14 module
-    clang that built the interpreters and has the memory headroom ASan
-    needs. VERSION stays off the tasks so they are exempt from the pr
-    COVERAGE rule (coverage under sanitizers is not useful).
+    runs on a rhel8.8 large host: the rhel8.8 image is built with the
+    rhel8.7 playbook, so it installs the same toolchain interpreters, and
+    the large pool has the memory headroom ASan needs. VERSION stays off
+    the tasks so they are exempt from the pr COVERAGE rule (coverage under
+    sanitizers is not useful).
     """
     tasks = [task for task in all_tasks() if "sanitizer" in (task.tags or [])]
     assert {task.name for task in tasks} == {
@@ -739,7 +740,7 @@ def test_sanitizer_task_wiring():
         assert "VERSION" not in vars_
         variants = [v for v in all_variants() if variant_selects(v, task)]
         assert len(variants) == 1
-    assert variants[0].run_on == ["rhel87-large"]
+    assert variants[0].run_on == ["rhel8.8-large"]
     assert (variants[0].expansions or {}).get("VERSION") == generate_config_utils.MAX_VERSION
 
 
