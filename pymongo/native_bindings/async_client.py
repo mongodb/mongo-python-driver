@@ -711,26 +711,42 @@ class NativeAsyncCollection:
         session: NativeAsyncSession | None = None,
         **kwargs,
     ):
-        """Bulk write by fanning out to the per-operation FFI entry points.
+        """Bulk write with mixed operation models.
 
-        Supports InsertOne, UpdateOne, ReplaceOne, and DeleteOne models.
-        Ordered semantics: the first error stops the batch.
+        Ordered all-insert batches go through the batched insert_many
+        path. Every other mix (and unordered batches) runs as one
+        server-side bulkWrite round trip through the mongo_bulk_write
+        FFI entry point (MongoDB 8.0+), with this collection's
+        namespace on each operation.
         """
-        if not ordered:
-            raise UnsupportedOperationError(
-                "unordered bulk_write is not supported by the native stack; "
-                "operations run sequentially and stop on the first error"
-            )
-        counts = {"nInserted": 0, "nMatched": 0, "nModified": 0, "nRemoved": 0, "nUpserted": 0}
-        await _bulk_write(
-            lambda op: self,
-            operations,
-            counts,
-            bypass_document_validation=bypass_document_validation,
-            session=session,
-        )
         from pymongo.results import BulkWriteResult
 
+        operations = list(operations)
+        counts = {"nInserted": 0, "nMatched": 0, "nModified": 0, "nRemoved": 0, "nUpserted": 0}
+        if ordered and all(isinstance(op, InsertOne) for op in operations):
+            await _bulk_write(
+                lambda op: self,
+                operations,
+                counts,
+                bypass_document_validation=bypass_document_validation,
+                session=session,
+            )
+            return BulkWriteResult(counts, acknowledged=True)
+
+        models = _build_bulk_write_ops(operations, default_ns=self.full_name)
+        bridge = AsyncCallbackBridge(_convert_bulk_write_result)
+        refs: list = []
+        self._database._client._native.bulk_write(
+            models,
+            _bulk_write_cb,
+            bridge.handle,
+            refs,
+            ordered=ordered,
+            bypass_document_validation=bypass_document_validation,
+            session=session._handle if session else None,
+        )
+        bridge._refs.extend(refs)
+        counts = await bridge.future
         return BulkWriteResult(counts, acknowledged=True)
 
 

@@ -1057,26 +1057,42 @@ class NativeSyncCollection:
         session: NativeSyncSession | None = None,
         **kwargs: Any,
     ):
-        """Bulk write by fanning out to the per-operation FFI entry points.
+        """Bulk write with mixed operation models.
 
-        Supports InsertOne, UpdateOne, ReplaceOne, and DeleteOne models.
-        Ordered semantics: the first error stops the batch.
+        Ordered all-insert batches go through the batched insert_many
+        path. Every other mix (and unordered batches) runs as one
+        server-side bulkWrite round trip through the mongo_bulk_write
+        FFI entry point (MongoDB 8.0+), with this collection's
+        namespace on each operation.
         """
-        if not ordered:
-            raise UnsupportedOperationError(
-                "unordered bulk_write is not supported by the native stack; "
-                "operations run sequentially and stop on the first error"
-            )
-        counts = {"nInserted": 0, "nMatched": 0, "nModified": 0, "nRemoved": 0, "nUpserted": 0}
-        _bulk_write(
-            lambda op: self,
-            operations,
-            counts,
-            bypass_document_validation=bypass_document_validation,
-            session=session,
-        )
         from pymongo.results import BulkWriteResult
 
+        operations = list(operations)
+        counts = {"nInserted": 0, "nMatched": 0, "nModified": 0, "nRemoved": 0, "nUpserted": 0}
+        if ordered and all(isinstance(op, InsertOne) for op in operations):
+            _bulk_write(
+                lambda op: self,
+                operations,
+                counts,
+                bypass_document_validation=bypass_document_validation,
+                session=session,
+            )
+            return BulkWriteResult(counts, acknowledged=True)
+
+        models = _build_bulk_write_ops(operations, default_ns=self.full_name)
+        bridge = SyncCallbackBridge(_convert_bulk_write_result)
+        refs: list = []
+        self._database._client._native.bulk_write(
+            models,
+            _bulk_write_cb,
+            bridge.handle,
+            refs,
+            ordered=ordered,
+            bypass_document_validation=bypass_document_validation,
+            session=session._handle if session else None,
+        )
+        bridge._refs.extend(refs)
+        counts = bridge.wait()
         return BulkWriteResult(counts, acknowledged=True)
 
 
@@ -1085,11 +1101,12 @@ class NativeSyncCollection:
 # =============================================================================
 
 
-def _build_bulk_write_ops(operations):
-    """Encode client-level bulk_write operations to FFI model documents.
+def _build_bulk_write_ops(operations, default_ns=None):
+    """Encode bulk_write operations to FFI model documents.
 
-    Each operation must carry a namespace (client-level semantics). The
-    models follow the server bulkWrite op shape (see ffi/bulk_write.rs):
+    Each operation carries a namespace: either its own (client-level
+    semantics) or the caller's default_ns (collection-level bulk_write).
+    The models follow the server bulkWrite op shape (see ffi/bulk_write.rs):
     one of the "insert"/"update"/"replace"/"delete" keys plus "ns".
     """
     from pymongo.collation import validate_collation_or_none
@@ -1097,7 +1114,7 @@ def _build_bulk_write_ops(operations):
 
     ops = []
     for op in operations:
-        ns = getattr(op, "_namespace", None)
+        ns = getattr(op, "_namespace", None) or default_ns
         if not ns:
             raise UnsupportedOperationError("client bulk_write operations must carry a namespace")
         if isinstance(op, InsertOne):

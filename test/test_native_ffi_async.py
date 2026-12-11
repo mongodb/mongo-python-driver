@@ -185,6 +185,28 @@ class TestNativeFFIAsyncCRUD(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(UnsupportedOperationError):
             await self.coll.bulk_write([object()])
 
+    async def test_bulk_write_insert_only_batches(self):
+        """Ordered all-insert collection ops keep the insert_many batching path."""
+        result = await self.coll.bulk_write([InsertOne({"_id": i}) for i in range(3)])
+        self.assertEqual(result.bulk_api_result["nInserted"], 3)
+        self.assertEqual(await self.coll.count_documents({}), 3)
+
+    async def test_bulk_write_unordered(self):
+        """Unordered collection-level mixed ops run in one bulkWrite round trip."""
+        with self.assertRaises(BulkWriteError) as ctx:
+            await self.coll.bulk_write(
+                [
+                    InsertOne({"_id": 1, "x": 1}),
+                    InsertOne({"_id": 1, "x": 9}),
+                    UpdateOne({"x": 1}, {"$set": {"y": 1}}),
+                ],
+                ordered=False,
+            )
+        write_errors = ctx.exception.details["writeErrors"]
+        self.assertEqual(write_errors[0]["code"], 11000)
+        # Unordered semantics: the non-conflicting ops still applied.
+        self.assertEqual(await self.coll.find_one({"_id": 1}), {"_id": 1, "x": 1, "y": 1})
+
     async def test_client_bulk_write_requires_namespace(self):
         with self.assertRaises(UnsupportedOperationError):
             await self.client.bulk_write([InsertOne({"x": 1})])
