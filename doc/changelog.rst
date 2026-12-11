@@ -7,6 +7,11 @@ Changes in Version 4.21.0 (YYYY/MM/DD)
 Bug fixes
 .........
 
+- Fixed a race between a server monitor's background thread and connection
+  pool teardown during
+  :meth:`~pymongo.synchronous.mongo_client.MongoClient.close`. Closing a
+  client now waits (with a bounded timeout) for its monitor threads to stop
+  before returning (`PYTHON-1634`_).
 - Fixed a bug where the ``document_class`` option raised an uninformative
   ``TypeError: issubclass() arg 1 must be a class`` from the standard library
   instead of the intended error message naming the option and the accepted
@@ -14,6 +19,7 @@ Bug fixes
   (`PYTHON-6298`_).
 
 .. _PYTHON-6298: https://jira.mongodb.org/browse/PYTHON-6298
+.. _PYTHON-1634: https://jira.mongodb.org/browse/PYTHON-1634
 
 Changes in Version 4.20.3 (2026/12/10)
 --------------------------------------

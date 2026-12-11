@@ -25,6 +25,7 @@ import sys
 import threading
 import time
 import unittest
+import warnings
 from asyncio import StreamReader, StreamWriter
 from pathlib import Path
 from typing import Any
@@ -797,7 +798,7 @@ class TestServerRemovalHardening(AsyncUnitTest):
 
         async def remove_victim():
             async with topology._lock:
-                with patch.object(victim, "close", cancelling_close):
+                with patch.object(victim, "signal_close", cancelling_close):
                     await topology._update_servers()
 
         task = asyncio.create_task(remove_victim())
@@ -827,6 +828,245 @@ class TestServerRemovalHardening(AsyncUnitTest):
             await task
 
         self.assertTrue(victim.pool.closed)
+
+
+class TestForkRecovery(AsyncUnitTest):
+    async def test_fork_recovery_signals_monitors(self):
+        # After a fork the async monitor tasks belong to the parent's event
+        # loop and can never stop: the recovery path must signal them rather
+        # than join them (each join would burn its timeout for nothing).
+        topology = await create_mock_topology("mongodb://a:27017,b:27017")
+        calls = []
+
+        async def spy_close():
+            calls.append("close")
+
+        async def spy_signal_close():
+            calls.append("signal_close")
+
+        server = topology._servers[("a", 27017)]
+        with (
+            patch.object(server, "close", spy_close),
+            patch.object(server, "signal_close", spy_signal_close),
+            warnings.catch_warnings(),
+        ):
+            warnings.simplefilter("ignore")
+            topology._pid = os.getpid() - 1
+            await topology.open()
+
+        if _IS_SYNC:
+            self.assertEqual(calls, ["close"])
+        else:
+            self.assertEqual(calls, ["signal_close"])
+
+
+class TestMonitorCleanup(AsyncUnitTest):
+    @unittest.skipUnless(not _IS_SYNC, "PYTHON-6168: task cancellation is async-only")
+    async def test_cleanup_cancellation_requeues_monitor(self):
+        # A cancelled cleanup must requeue the monitor it was closing, so a
+        # later cleanup (including client shutdown) can finish joining it.
+        topology = await create_mock_topology("mongodb://a:27017,b:27017")
+        victim = topology._servers[("a", 27017)]._monitor
+        other = topology._servers[("b", 27017)]._monitor
+
+        async def cancelling_close():
+            asyncio.current_task().cancel()
+            await asyncio.sleep(0)
+
+        with patch.object(victim, "close", cancelling_close):
+            topology._monitor_tasks.append(victim)
+            topology._monitor_tasks.append(other)
+            task = asyncio.create_task(topology.cleanup_monitors())
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+
+        self.assertIn(victim, topology._monitor_tasks)
+        self.assertNotIn(other, topology._monitor_tasks)
+
+        # A later cleanup finishes the job.
+        await topology.cleanup_monitors()
+        self.assertEqual(topology._monitor_tasks, [])
+
+    @unittest.skipUnless(not _IS_SYNC, "PYTHON-6168: task interleaving is async-only")
+    async def test_cleanup_concurrent_caller_skips_in_flight_cleanup(self):
+        # A concurrent cleanup returns immediately: the running cleanup owns
+        # the queue.
+        topology = await create_mock_topology("mongodb://a:27017,b:27017")
+        first = topology._servers[("a", 27017)]._monitor
+        second = topology._servers[("b", 27017)]._monitor
+        in_flight = asyncio.Event()
+        release = asyncio.Event()
+        first_done = asyncio.Event()
+        second_done = asyncio.Event()
+
+        async def slow_close():
+            in_flight.set()
+            await release.wait()
+            first_done.set()
+
+        async def fast_close():
+            second_done.set()
+
+        with patch.object(first, "close", slow_close), patch.object(second, "close", fast_close):
+            topology._monitor_tasks.append(first)
+            cleanup = asyncio.create_task(topology.cleanup_monitors())
+            await in_flight.wait()
+
+            # The concurrent caller returns before the second close runs.
+            await topology.cleanup_monitors()
+            self.assertFalse(second_done.is_set())
+
+            topology._monitor_tasks.append(second)
+            release.set()
+            await cleanup
+            self.assertTrue(first_done.is_set())
+            self.assertTrue(second_done.is_set())
+            self.assertEqual(topology._monitor_tasks, [])
+
+    async def test_cleanup_skips_when_cleanup_lock_held(self):
+        # A caller returns immediately when another cleanup holds the lock,
+        # leaving its monitors queued for the running cleanup to drain.
+        topology = await create_mock_topology("mongodb://a:27017,b:27017")
+        monitor = topology._servers[("a", 27017)]._monitor
+        topology._monitor_tasks.append(monitor)
+        if _IS_SYNC:
+            topology._cleanup_lock.acquire()
+        else:
+            await topology._cleanup_lock.acquire()
+        await topology.cleanup_monitors()
+        self.assertIn(monitor, topology._monitor_tasks)
+        topology._cleanup_lock.release()
+        await topology.cleanup_monitors()
+        self.assertEqual(topology._monitor_tasks, [])
+
+    async def test_cleanup_releases_cleanup_lock(self):
+        # The cleanup lock must be released when cleanup_monitors returns,
+        # including on the nonblocking acquire path in the sync driver.
+        topology = await create_mock_topology("mongodb://a:27017,b:27017")
+        monitor = topology._servers[("a", 27017)]._monitor
+        topology._monitor_tasks.append(monitor)
+        await topology.cleanup_monitors()
+        self.assertFalse(topology._cleanup_lock.locked())
+        await topology.cleanup_monitors()
+        self.assertFalse(topology._cleanup_lock.locked())
+        self.assertEqual(topology._monitor_tasks, [])
+
+    async def test_cleanup_drains_monitors_appended_in_flight(self):
+        # The drain runs until the queue is empty, even when a server is
+        # signaled while an earlier close is still joining.
+        topology = await create_mock_topology("mongodb://a:27017,b:27017")
+        first = topology._servers[("a", 27017)]._monitor
+        second = topology._servers[("b", 27017)]._monitor
+        if _IS_SYNC:
+            in_flight = threading.Event()
+            second_appended = threading.Event()
+            second_done = threading.Event()
+
+            def slow_close():
+                in_flight.set()
+                second_appended.wait(timeout=5)
+                second_done.set()
+
+            def fast_close():
+                second_done.set()
+        else:
+            in_flight = asyncio.Event()
+            second_done = asyncio.Event()
+
+            async def slow_close():
+                in_flight.set()
+                await asyncio.sleep(0.2)
+                second_done.set()
+
+            async def fast_close():
+                second_done.set()
+
+        with patch.object(first, "close", slow_close), patch.object(second, "close", fast_close):
+            topology._monitor_tasks.append(first)
+            if _IS_SYNC:
+                drain = threading.Thread(target=topology.cleanup_monitors)
+                drain.start()
+            else:
+                drain = asyncio.create_task(topology.cleanup_monitors())
+            # Signal the second monitor while the first close is in flight.
+            if _IS_SYNC:
+                in_flight.wait()
+            else:
+                await in_flight.wait()
+            topology._monitor_tasks.append(second)
+            if _IS_SYNC:
+                second_appended.set()
+                drain.join(timeout=5)
+            else:
+                await drain
+
+        self.assertTrue(second_done.is_set())
+        self.assertEqual(topology._monitor_tasks, [])
+
+    async def test_cleanup_requeues_monitor_whose_close_fails(self):
+        # A monitor whose close() raises stays queued for a later cleanup,
+        # the failure is logged, and the other monitors still drain.
+        topology = await create_mock_topology("mongodb://a:27017,b:27017")
+        victim = topology._servers[("a", 27017)]._monitor
+        other = topology._servers[("b", 27017)]._monitor
+        if _IS_SYNC:
+
+            def failing_close():
+                raise RuntimeError("close failed")
+
+        else:
+
+            async def failing_close():
+                raise RuntimeError("close failed")
+
+        with patch.object(victim, "close", failing_close):
+            topology._monitor_tasks.append(victim)
+            topology._monitor_tasks.append(other)
+            with self.assertLogs("pymongo.topology", level="ERROR") as logs:
+                await topology.cleanup_monitors()
+            self.assertIn("Failed to close monitor", logs.output[0])
+
+        self.assertIn(victim, topology._monitor_tasks)
+        self.assertNotIn(other, topology._monitor_tasks)
+
+        # A later cleanup, with close() unpatched, drains it.
+        await topology.cleanup_monitors()
+        self.assertEqual(topology._monitor_tasks, [])
+
+    async def test_select_servers_cleanup_gate(self):
+        # Only the async driver reaps monitor tasks in select_servers(); a
+        # sync user operation must not inherit the heartbeat's cleanup work.
+        topology = await create_mock_topology("mongodb://a:27017,b:27017")
+        monitor = topology._servers[("a", 27017)]._monitor
+        topology._monitor_tasks.append(monitor)
+
+        calls = []
+        if _IS_SYNC:
+
+            def fake_cleanup():
+                calls.append(True)
+
+            def fake_loop(*args, **kwargs):
+                return []
+
+        else:
+
+            async def fake_cleanup():
+                calls.append(True)
+
+            async def fake_loop(*args, **kwargs):
+                return []
+
+        with (
+            patch.object(topology, "cleanup_monitors", fake_cleanup),
+            patch.object(topology, "_select_servers_loop", fake_loop),
+        ):
+            await topology.select_servers(writable_server_selector, "test")
+
+        if _IS_SYNC:
+            self.assertEqual(calls, [])
+        else:
+            self.assertEqual(len(calls), 1)
 
 
 # Generate unified tests.
