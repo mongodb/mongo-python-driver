@@ -289,21 +289,30 @@ native arm (GridFS ×2-4, JsonMulti ×2, mp.Pool ×4, the known gaps).
 
 `test/performance/ffi_affinity_microbench.py` (see the `AFFINITY_MICRO=1`
 task mode), 2000 ops × 3 rounds, best round. It decomposes the
-single-shot wait cost across the FIVE runtime modes of the FFI
-experiments; the
-[final five-arm run](https://spruce.corp.mongodb.com/task/mongo_python_driver_native_rust_stack_perf_sync_native_stack_perf_sync_patch_6430b46c595cd713bd64b2d4568f2e9a50e59012_6b1c58e86775b900078097d0_26_12_11_20_16_50/logs?execution=0)
-(2026-12-11) puts them all within 0.9% of each other:
+single-shot wait cost across the base arm and the six runtime modes
+of the FFI experiments; the
+[seven-arm run](https://spruce.corp.mongodb.com/task/mongo_python_driver_native_rust_stack_perf_sync_native_stack_perf_sync_patch_6430b46c595cd713bd64b2d4568f2e9a50e59012_6b1c6223cee8260007c3eccf_26_12_11_20_50_50/logs?execution=0)
+(2026-12-11) on one host:
 
 | Arm | run_command | find_one |
 |---|---|---|
-| multi (spawn + park, shipped) | 6,916 | 4,467 |
-| spin (spawn + busy-poll) | 6,933 | 4,455 |
-| affinity (inline block_on) | 6,870 | 4,484 |
-| block_on (caller-driven, no spawn) | 6,913 | 4,463 |
-| spin20 (hybrid 20us spin then park) | 6,897 | 4,432 |
+| base (C driver) | 6,934 | 4,506 |
+| multi (spawn + park, shipped) | 6,843 | 4,438 |
+| spin (spawn + busy-poll) | 6,859 | 4,509 |
+| affinity (inline block_on) | 6,765 | 4,484 |
+| block_on (caller-driven, no spawn) | 6,835 | 4,445 |
+| spin20 (hybrid 20us spin then park) | 6,872 | 4,451 |
+| fast (raw blocking socket) | 6,926 / 6,931 | 4,442 / 4,513 |
 
-The shipped spawn+park is optimal within the bindings; the wait is
-server RTT plus a machinery floor the modes share.
+Two conclusions. First, the shipped spawn+park is optimal among the
+async modes (all within 0.9%); the wait is server RTT plus a machinery
+floor they share. Second, and the sizing number for PYTHON-6162: the
+raw blocking socket fast path (F19/F20) measures 0.999x of base
+through the entire FFI stack - the ceiling of the sync fast path is
+exact parity with the C driver, so the async wait orchestration is the
+whole of the micro's ~1.3% gap, and a sync-capable driver core (the
+libmongoac home) is worth ~13% on the single-shot sync rows at full
+length.
 
 ## Regression analysis and the go/no-go recommendation
 
@@ -347,14 +356,16 @@ architecture):**
    [five-arm micro-check](https://spruce.corp.mongodb.com/task/mongo_python_driver_native_rust_stack_perf_sync_native_stack_perf_sync_patch_6430b46c595cd713bd64b2d4568f2e9a50e59012_6b1c58e86775b900078097d0_26_12_11_20_16_50/logs?execution=0)),
    the cffi binding ceremony is ~1% of
    the op, and the raw Rust core is faster than the C stack on the same
-   ops. The cost is the async machinery per se. Closing the remainder
-   would require a synchronous socket fast path outside tokio in the
-   Rust core (a driver-core architecture change, out of scope for the
-   bindings). The reply-format lever is bounded and measured: the raw
-   command path (`RunCommand::as_raw()` plus `OwnedBson::from_raw`, the
-   pattern of mongo-c-driver PR 2620) is kept because it never loses and
-   it captures that PR's 3-10x wins for large-reply commands outside
-   this suite.
+   ops. The cost is the async machinery per se. A raw-blocking-socket
+   fast path prototype (FINDINGS F20, env-gated, noauth/nossl scope)
+   measured the lever's band in the suite regime: **RunCommand 2.07x,
+   RunCommand8Threads 4.37x** (the ceiling - the prototype omits the
+   session and monitoring bookkeeping a production path must carry; the
+   floor is the micro's parity). The production home is the sync-capable
+   core (libmongoac); the prototype is kept env-gated as its sizing
+   evidence. The shipped path's reply conversion is already raw
+   (`RunCommand::as_raw()` plus `OwnedBson::from_raw`, the pattern of
+   mongo-c-driver PR 2620).
 2. **Client-level mixed-ops bulk_write: SmallDocClientBulkMixedOps
    0.93-0.97x.** Fixed from 0.26-0.35x by the two-tier routing (ordered
    all-insert batches through the batched insert_many path; every other

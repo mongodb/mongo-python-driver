@@ -160,8 +160,10 @@ mkdir -p results
 # iterations, 30/60s floors, 10000 docs). The task passes them through so
 # a patch can run a quick approximation tier (--param NUM_ITERATIONS=10
 # --param MIN_ITERATION_TIME=3 --param MAX_ITERATION_TIME=6); unset means
-# the full-length defaults.
-echo "Benchmark knobs: NUM_ITERATIONS=${NUM_ITERATIONS:-unset(default)} MIN_ITERATION_TIME=${MIN_ITERATION_TIME:-unset(default)} MAX_ITERATION_TIME=${MAX_ITERATION_TIME:-unset(default)} NUM_DOCS=${NUM_DOCS:-unset(default)}"
+# the full-length defaults. BENCH_FILTER narrows the suite to matching
+# benchmarks (a pytest -k expression, e.g. BENCH_FILTER=TestRunCommand
+# also matches TestRunCommand8Threads); unset means the whole suite.
+echo "Benchmark knobs: NUM_ITERATIONS=${NUM_ITERATIONS:-unset(default)} MIN_ITERATION_TIME=${MIN_ITERATION_TIME:-unset(default)} MAX_ITERATION_TIME=${MAX_ITERATION_TIME:-unset(default)} NUM_DOCS=${NUM_DOCS:-unset(default)} BENCH_FILTER=${BENCH_FILTER:-unset(all benchmarks)}"
 
 # Full-length runs (four passes in swapped order — base, native, native,
 # base — on this host. Each pass takes roughly half an hour at the
@@ -172,10 +174,10 @@ run_pass() {
   if [ "$native" = "native" ]; then
     envs+=(PYMONGO_NATIVE=1 BSON_IMPL=rust)
   fi
-  echo "=== PASS $output ==="
+  echo "=== PASS $output${BENCH_FILTER:+ (filter: $BENCH_FILTER)} ==="
   env "${envs[@]}" TEST_PATH="$TEST_PATH" LIBMONGODB_PATH="$LIBMONGODB_PATH" \
     OUTPUT_FILE="results/$output" \
-    .venv/bin/python -m pytest "test/performance/$PERF_SUITE" -m perf -q
+    .venv/bin/python -m pytest "test/performance/$PERF_SUITE" -m perf ${BENCH_FILTER:+-k "$BENCH_FILTER"} -q
 }
 
 run_pass "results_base_${SUITE}_a.json" base

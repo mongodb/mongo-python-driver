@@ -1210,6 +1210,10 @@ def _native_stack_perf_task(suite: str, python_version: str, name_suffix: str = 
             "MONGODB_FFI_SYNC_BLOCK_ON",
             "MONGODB_FFI_SYNC_SPIN_US",
             "MONGODB_FFI_SYNC_FAST",
+            # A pytest -k expression narrowing the suite (e.g.
+            # BENCH_FILTER=TestRunCommand also matches its 8Threads
+            # sibling); unset means the whole suite.
+            "BENCH_FILTER",
             # AFFINITY_MICRO=1 switches the task to the handoff
             # micro-check (multi / spin / affinity arms) instead of the
             # four full passes — the suite cannot run under the
