@@ -482,9 +482,7 @@ class TestGridfs(AsyncIntegrationTest):
         await bucket.upload_from_stream("first_name", file1_bytes)
 
         with self.assertRaises(TypeError):
-            await bucket.rename_by_name(
-                {"filename": {"$ne": "nonexistent"}}, "second_name"
-            )  # type: ignore[arg-type]
+            await bucket.rename_by_name({"filename": {"$ne": "nonexistent"}}, "second_name")  # type: ignore[arg-type]
 
         self.assertEqual(
             file1_bytes, await (await bucket.open_download_stream_by_name("first_name")).read()
