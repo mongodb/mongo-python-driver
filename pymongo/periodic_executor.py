@@ -183,7 +183,6 @@ class PeriodicExecutor:
         self._lock = _create_lock()
         # Wakes the run loop immediately on close(). The lock is fork-tracked.
         self._stop_condition = _create_condition(_create_lock())
-        self._stop_flag = False
         # The run-loop thread's ident, to detect a re-entrant close().
         self._run_loop_ident: int | None = None
 
@@ -209,8 +208,6 @@ class PeriodicExecutor:
                     pass
             self._thread_will_exit = False
             self._stopped = False
-            # Reset even when reusing a live thread: a set flag would spin it.
-            self._stop_flag = False
         started: Any = False
         try:
             started = self._thread and self._thread.is_alive()
@@ -262,17 +259,16 @@ class PeriodicExecutor:
         close() also runs as a weakref callback during garbage collection, so
         this never blocks. The notify is skipped when the lock is held or the
         callback re-enters the waiter's thread, and the waiter notices the
-        flag at its next poll.
+        close at its next poll.
         """
         # A GC callback can run once the interpreter is finalizing, when the
-        # threading module's globals are already None: set the flag lock-free.
+        # threading module's globals are already None: return without
+        # blocking.
         ident = threading.get_ident() if threading else None
         if ident is None or self._run_loop_ident == ident:
-            self._stop_flag = True
             return
         if self._stop_condition.acquire(False):
             try:
-                self._stop_flag = True
                 self._stop_condition.notify_all()
             finally:
                 self._stop_condition.release()
@@ -324,8 +320,6 @@ class PeriodicExecutor:
                 try:
                     while not self._stopped and time.monotonic() < deadline:
                         with self._stop_condition:
-                            if self._stop_flag:
-                                break  # Closed.
                             self._stop_condition.wait(self._min_interval)
                         if self._event:
                             break  # Early wake.
