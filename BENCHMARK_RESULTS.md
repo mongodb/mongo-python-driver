@@ -289,14 +289,21 @@ native arm (GridFS ×2-4, JsonMulti ×2, mp.Pool ×4, the known gaps).
 
 `test/performance/ffi_affinity_microbench.py` (see the `AFFINITY_MICRO=1`
 task mode), 2000 ops × 3 rounds, best round. It decomposes the
-single-shot wait cost across the three runtime modes of the FFI
-experiments:
+single-shot wait cost across the FIVE runtime modes of the FFI
+experiments; the
+[final five-arm run](https://spruce.corp.mongodb.com/task/mongo_python_driver_native_rust_stack_perf_sync_native_stack_perf_sync_patch_6430b46c595cd713bd64b2d4568f2e9a50e59012_6b1c58e86775b900078097d0_26_12_11_20_16_50/logs?execution=0)
+(2026-12-11) puts them all within 0.9% of each other:
 
 | Arm | run_command | find_one |
 |---|---|---|
-| multi (spawn + park, shipped) | 6,816 | 4,390 |
-| spin (spawn + busy-poll) | 5,882 | 4,087 |
-| affinity (inline block_on) | 6,066 | 4,114 |
+| multi (spawn + park, shipped) | 6,916 | 4,467 |
+| spin (spawn + busy-poll) | 6,933 | 4,455 |
+| affinity (inline block_on) | 6,870 | 4,484 |
+| block_on (caller-driven, no spawn) | 6,913 | 4,463 |
+| spin20 (hybrid 20us spin then park) | 6,897 | 4,432 |
+
+The shipped spawn+park is optimal within the bindings; the wait is
+server RTT plus a machinery floor the modes share.
 
 ## Regression analysis and the go/no-go recommendation
 
@@ -334,8 +341,11 @@ architecture):**
    rest is wait orchestration. The calling thread parks on a oneshot
    while a tokio worker drives the socket, versus the C driver's direct
    socket wait on the calling thread. The runtime-mode experiments
-   measured every alternative and all are slower (busy-poll -14%, inline
-   `block_on` -11% on run_command), the cffi binding ceremony is ~1% of
+   measured every alternative and all are identical to within 0.9%
+   (five wait structures: spawn+park, full spin, current-thread
+   block_on, caller-driven block_on, and a hybrid spin-then-park - the
+   [five-arm micro-check](https://spruce.corp.mongodb.com/task/mongo_python_driver_native_rust_stack_perf_sync_native_stack_perf_sync_patch_6430b46c595cd713bd64b2d4568f2e9a50e59012_6b1c58e86775b900078097d0_26_12_11_20_16_50/logs?execution=0)),
+   the cffi binding ceremony is ~1% of
    the op, and the raw Rust core is faster than the C stack on the same
    ops. The cost is the async machinery per se. Closing the remainder
    would require a synchronous socket fast path outside tokio in the

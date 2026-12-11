@@ -385,6 +385,7 @@ tasks:
             - MONGODB_FFI_SPIN
             - MONGODB_FFI_SYNC_BLOCK_ON
             - MONGODB_FFI_SYNC_SPIN_US
+            - MONGODB_FFI_SYNC_FAST
             - AFFINITY_MICRO
         type: test
       - func: upload native stack perf artifacts
@@ -423,6 +424,7 @@ tasks:
             - MONGODB_FFI_SPIN
             - MONGODB_FFI_SYNC_BLOCK_ON
             - MONGODB_FFI_SYNC_SPIN_US
+            - MONGODB_FFI_SYNC_FAST
             - AFFINITY_MICRO
         type: test
       - func: upload native stack perf artifacts
@@ -459,6 +461,7 @@ tasks:
             - MONGODB_FFI_SPIN
             - MONGODB_FFI_SYNC_BLOCK_ON
             - MONGODB_FFI_SYNC_SPIN_US
+            - MONGODB_FFI_SYNC_FAST
             - AFFINITY_MICRO
         type: test
       - func: upload native stack perf artifacts

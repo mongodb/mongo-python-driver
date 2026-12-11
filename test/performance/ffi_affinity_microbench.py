@@ -57,9 +57,12 @@ def _bench(fn, label: str) -> float:
 
 
 def main() -> int:
-    if os.environ.get("PYMONGO_NATIVE", "0") != "1":
-        print("ERROR: run with PYMONGO_NATIVE=1 BSON_IMPL=rust (native arm only)", file=sys.stderr)
-        return 2
+    native = os.environ.get("PYMONGO_NATIVE", "0") == "1"
+    if not native:
+        # The base arm: the unmodified client (the C driver + _cbson),
+        # measurable in the same task as the native arms so the ratios
+        # share one host and process shape.
+        pass
 
     import pymongo
 
@@ -78,7 +81,7 @@ def main() -> int:
     ]
 
     print(
-        f"arm: {os.environ.get('MICRO_ARM', 'unnamed')} "
+        f"arm: {os.environ.get('MICRO_ARM', 'native' if native else 'base')} "
         f"({OPS_PER_ROUND} ops x {ROUNDS} rounds, best round)"
     )
     rc = _bench(lambda: db.command("ping"), "run_command")
@@ -91,7 +94,8 @@ def main() -> int:
         "RESULT "
         + json.dumps(
             {
-                "arm": os.environ.get("MICRO_ARM", "unnamed"),
+                "arm": os.environ.get("MICRO_ARM", "native" if native else "base"),
+                "native": native,
                 "run_command_ops_per_s": rc,
                 "find_one_ops_per_s": fo,
             }
