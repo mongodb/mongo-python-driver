@@ -145,6 +145,8 @@ if [ "${AFFINITY_MICRO:-}" = "1" ]; then
   micro_arm "multi (spawn + park)"
   micro_arm "spin (spawn + busy-poll)" MONGODB_FFI_SPIN=1
   micro_arm "affinity (inline block_on)" MONGODB_FFI_CURRENT_THREAD_RUNTIME=1
+  micro_arm "block_on (caller-driven, no spawn)" MONGODB_FFI_SYNC_BLOCK_ON=1
+  micro_arm "spin20 (hybrid 20us spin then park)" MONGODB_FFI_SYNC_SPIN_US=20
   echo "=== Affinity micro-check complete ==="
   exit 0
 fi

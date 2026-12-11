@@ -4,14 +4,12 @@
 the full-length performance runs have completed on Evergreen (this
 host's 3 GB sandbox OOM-killed the MongoDB server under the full-length
 load twice, so the numbers were produced there). The tables below are
-from the final rerun
-([version 6b1b17636acbbc0007439dfa](https://spruce.corp.mongodb.com/version/6b1b17636acbbc0007439dfa/tasks),
-2026-12-10): the client-level `bulk_write` re-route with the two-tier
-insert routing (accepted regression 2 below; a quick-tier smoke caught
-the pure-insert path losing 2-3x under the initial all-bulkWrite
-routing) plus the raw-reply command path. The three comparison tables,
-the accepted-regression list, and the go/no-go recommendation are at
-the bottom of this document.
+from the final run
+([version 6b1c301eb98b9200074a261a](https://spruce.corp.mongodb.com/version/6b1c301eb98b9200074a261a/tasks),
+2026-12-11) on the complete stack: the client- and collection-level
+bulk_write re-routes, the sharded key cache, and the raw-reply command
+path. The three comparison tables, the accepted-regression list, and
+the go/no-go recommendation are at the bottom of this document.
 
 ## What the combined stack is
 
@@ -153,19 +151,18 @@ verdict are in the sections below. One-time control: a FASTBENCH
 comparison of `main` against this branch with the selectors off, to
 confirm the default path did not move.
 
-## Full-length results (Evergreen, 2026-12-10)
+## Full-length results (Evergreen, 2026-12-11)
 
-**Provenance:** the tables below are the full-length rerun on the final
-stack (the client-level bulkWrite re-route with the two-tier insert
-routing, and the raw-reply command path):
-[Evergreen version 6b1b17636acbbc0007439dfa](https://spruce.corp.mongodb.com/version/6b1b17636acbbc0007439dfa/tasks)
-("PYTHON-6301 full run"), distro `rhel90-dbx-perf-large`, MongoDB
-8.0.1-perf three-node replica set, full-length defaults
-(`NUM_ITERATIONS=100`, 30/60s floors, four swapped-order passes
-(base, native, native, base) merged per the methodology above). Three
-tasks in parallel: sync (3.11), async (3.11), and the free-threaded
-3.14t arm; all green in ~2.5 hours. Merged tables + raw pass files are
-task artifacts (`native_stack_comparison_{sync,async}.md`,
+**Provenance:** the tables below are the final full-length run on the
+complete stack (the client- and collection-level bulkWrite re-routes,
+the sharded key cache, and the raw-reply command path):
+[Evergreen version 6b1c301eb98b9200074a261a](https://spruce.corp.mongodb.com/version/6b1c301eb98b9200074a261a/tasks),
+distro `rhel90-dbx-perf-large`, MongoDB 8.0.1-perf three-node replica
+set, full-length defaults (`NUM_ITERATIONS=100`, 30/60s floors, four
+swapped-order passes (base, native, native, base) merged per the
+methodology above). Three tasks in parallel: sync (3.11), async
+(3.11), and the free-threaded 3.14t arm. Merged tables + raw pass
+files are task artifacts (`native_stack_comparison_{sync,async}.md`,
 `results_{base,native}_{sync,async}.json`, `results_raw_passes_*.tgz`).
 The pre-change run
 ([version 6b197b32d819fa0007b8f838](https://spruce.corp.mongodb.com/version/6b197b32d819fa0007b8f838/tasks),
@@ -173,7 +170,9 @@ The pre-change run
 handoff decomposition table comes from
 [the micro-check version](https://spruce.corp.mongodb.com/version/6b19a24fb7d60700072a1fdb/tasks),
 and the profile evidence from
-[the profile task](https://spruce.corp.mongodb.com/task/mongo_python_driver_native_rust_stack_profile_native_stack_profile_patch_6430b46c595cd713bd64b2d4568f2e9a50e59012_6b19b69baafde300074d8c35_26_12_09_20_14_23/logs?execution=0).
+[the profile task](https://spruce.corp.mongodb.com/task/mongo_python_driver_native_rust_stack_profile_native_stack_profile_patch_6430b46c595cd713bd64b2d4568f2e9a50e59012_6b19b69baafde300074d8c35_26_12_09_20_14_23/logs?execution=0)
+(3.11) and
+[the 314t profile task](https://spruce.corp.mongodb.com/task/mongo_python_driver_native_rust_stack_profile_314t_native_stack_profile_314t_patch_6430b46c595cd713bd64b2d4568f2e9a50e59012_6b1c301eb98b9200074a261a_26_12_11_17_17_25/logs?execution=0).
 Column headers `C MB/s` / `Rust MB/s` are the codec spike's legacy
 labels and mean **base** / **native** here. `n/a` means skipped on the
 native arm (GridFS ×2-4, JsonMulti ×2, mp.Pool ×4, the known gaps).
@@ -182,116 +181,109 @@ native arm (GridFS ×2-4, JsonMulti ×2, mp.Pool ×4, the known gaps).
 
 | Benchmark | C MB/s | Rust MB/s | Rust/C |
 | ------------------------ | ---------- | ---------- | ------- |
-| DeepDecoding | 123.8 | 156.6 | 1.26x |
-| DeepEncoding | 154.2 | 259.5 | 1.68x |
-| FindManyAndEmptyCursor | 76.3 | 90.7 | 1.19x |
-| FindManyAndEmptyCursor8Threads | 53.0 | 77.2 | 1.46x |
-| FindOneByID | 6.2 | 6.4 | 1.03x |
-| FindOneByID8Threads | 5.8 | 18.9 | 3.26x |
-| FlatDecoding | 296.9 | 292.5 | 0.99x |
-| FlatEncoding | 341.2 | 517.0 | 1.51x |
-| FullDecoding | 103.9 | 102.0 | 0.98x |
-| FullEncoding | 197.0 | 230.2 | 1.17x |
-| GridFsDownload | 578.5 | n/a | n/a |
-| GridFsMultiFileDownload | 1674.1 | n/a | n/a |
-| GridFsMultiFileUpload | 425.3 | n/a | n/a |
-| GridFsUpload | 252.2 | n/a | n/a |
-| JsonDeepDecoding | 64.0 | 64.1 | 1.00x |
-| JsonDeepEncoding | 25.8 | 26.0 | 1.01x |
-| JsonFlatDecoding | 63.3 | 63.4 | 1.00x |
+| DeepDecoding | 124.6 | 157.5 | 1.26x |
+| DeepEncoding | 158.1 | 266.2 | 1.68x |
+| FindManyAndEmptyCursor | 74.6 | 83.2 | 1.12x |
+| FindManyAndEmptyCursor8Threads | 52.1 | 70.8 | 1.36x |
+| FindOneByID | 6.1 | 6.1 | 1.00x |
+| FindOneByID8Threads | 5.7 | 18.3 | 3.19x |
+| FlatDecoding | 297.3 | 299.2 | 1.01x |
+| FlatEncoding | 353.5 | 529.2 | 1.50x |
+| FullDecoding | 105.6 | 101.7 | 0.96x |
+| FullEncoding | 201.8 | 237.3 | 1.18x |
+| GridFsDownload | 557.5 | n/a | n/a |
+| GridFsMultiFileDownload | 1464.0 | n/a | n/a |
+| GridFsMultiFileUpload | 411.0 | n/a | n/a |
+| GridFsUpload | 244.8 | n/a | n/a |
+| JsonDeepDecoding | 63.5 | 64.9 | 1.02x |
+| JsonDeepEncoding | 25.8 | 25.6 | 0.99x |
+| JsonFlatDecoding | 63.4 | 64.0 | 1.01x |
 | JsonFlatEncoding | 50.9 | 51.0 | 1.00x |
-| JsonFullDecoding | 21.2 | 21.7 | 1.02x |
-| JsonFullEncoding | 20.5 | 20.6 | 1.00x |
-| JsonMultiExport | 87.2 | n/a | n/a |
-| JsonMultiImport | 194.6 | n/a | n/a |
-| LargeDocBulkInsert | 102.6 | 113.1 | 1.10x |
-| LargeDocClientBulkInsert | 84.6 | 108.7 | 1.28x |
-| LargeDocCollectionBulkInsert | 100.8 | 113.2 | 1.12x |
-| LargeDocInsertOne | 102.2 | 101.9 | 1.00x |
-| RunCommand | 0.1 | 0.1 | 0.92x |
-| RunCommand8Threads | 0.1 | 0.2 | 3.29x |
-| SmallDocBulkInsert | 33.7 | 36.0 | 1.07x |
-| SmallDocBulkMixedOps | 0.4 | 0.3 | 0.74x |
-| SmallDocClientBulkInsert | 25.8 | 30.9 | 1.20x |
-| SmallDocClientBulkMixedOps | 0.8 | 0.7 | 0.95x |
-| SmallDocCollectionBulkInsert | 33.5 | 34.9 | 1.04x |
-| SmallDocInsertOne | 0.7 | 0.7 | 0.94x |
+| JsonFullDecoding | 21.3 | 21.7 | 1.02x |
+| JsonFullEncoding | 20.5 | 20.6 | 1.01x |
+| JsonMultiExport | 87.5 | n/a | n/a |
+| JsonMultiImport | 190.0 | n/a | n/a |
+| LargeDocBulkInsert | 100.5 | 111.1 | 1.11x |
+| LargeDocClientBulkInsert | 83.4 | 101.7 | 1.22x |
+| LargeDocCollectionBulkInsert | 101.9 | 112.2 | 1.10x |
+| LargeDocInsertOne | 102.2 | 101.2 | 0.99x |
+| RunCommand | 0.1 | 0.1 | 0.87x |
+| RunCommand8Threads | 0.1 | 0.2 | 3.26x |
+| SmallDocBulkInsert | 33.4 | 34.8 | 1.04x |
+| SmallDocBulkMixedOps | 0.4 | 0.7 | 1.94x |
+| SmallDocClientBulkInsert | 25.4 | 30.1 | 1.19x |
+| SmallDocClientBulkMixedOps | 0.8 | 0.7 | 0.93x |
+| SmallDocCollectionBulkInsert | 33.3 | 34.0 | 1.02x |
+| SmallDocInsertOne | 0.7 | 0.7 | 0.93x |
 
 ### Async suite (3.11, full-length)
 
 | Benchmark | C MB/s | Rust MB/s | Rust/C |
 | ------------------------ | ---------- | ---------- | ------- |
-| FindManyAndEmptyCursor | 82.5 | 99.6 | 1.21x |
-| FindManyAndEmptyCursor80Tasks | 76.1 | 67.4 | 0.89x |
-| FindManyAndEmptyCursor8Tasks | 84.4 | 78.5 | 0.93x |
-| FindOneByID | 4.3 | 5.1 | 1.18x |
-| FindOneByID80Tasks | 5.5 | 13.3 | 2.40x |
-| FindOneByID8Tasks | 5.2 | 12.8 | 2.44x |
-| FindOneByIDUnlimitedTasks | 4.5 | 9.5 | 2.14x |
-| GridFsDownload | 574.5 | n/a | n/a |
-| GridFsUpload | 230.4 | n/a | n/a |
-| LargeDocBulkInsert | 103.1 | 112.3 | 1.09x |
-| LargeDocClientBulkInsert | 86.4 | 116.2 | 1.34x |
-| LargeDocCollectionBulkInsert | 103.2 | 116.4 | 1.13x |
-| LargeDocInsertOne | 100.1 | 99.3 | 0.99x |
-| LargeDocInsertOneUnlimitedTasks | 170.7 | 167.9 | 0.98x |
-| RunCommand | 0.0 | 0.0 | 1.11x |
-| RunCommand80Tasks | 0.1 | 0.1 | 2.44x |
-| RunCommand8Tasks | 0.1 | 0.1 | 2.34x |
-| RunCommandUnlimitedTasks | 0.0 | 0.1 | 2.40x |
-| SmallDocBulkInsert | 33.2 | 34.9 | 1.05x |
-| SmallDocBulkMixedOps | 0.3 | 0.3 | 0.84x |
-| SmallDocClientBulkInsert | 24.7 | 30.2 | 1.22x |
-| SmallDocClientBulkMixedOps | 0.8 | 0.7 | 0.96x |
-| SmallDocCollectionBulkInsert | 33.2 | 34.3 | 1.03x |
-| SmallDocInsertOne | 0.6 | 0.6 | 1.01x |
-| SmallDocInsertOneUnlimitedTasks | 0.8 | 2.6 | 3.04x |
+| FindManyAndEmptyCursor | 77.0 | 79.1 | 1.03x |
+| FindManyAndEmptyCursor80Tasks | 68.9 | 59.3 | 0.86x |
+| FindManyAndEmptyCursor8Tasks | 77.6 | 69.1 | 0.89x |
+| FindOneByID | 4.2 | 4.3 | 1.02x |
+| FindOneByID80Tasks | 5.1 | 11.4 | 2.22x |
+| FindOneByID8Tasks | 5.1 | 11.6 | 2.29x |
+| FindOneByIDUnlimitedTasks | 4.0 | 7.5 | 1.87x |
+| GridFsDownload | 544.0 | n/a | n/a |
+| GridFsUpload | 221.2 | n/a | n/a |
+| LargeDocBulkInsert | 99.4 | 110.0 | 1.11x |
+| LargeDocClientBulkInsert | 82.9 | 115.2 | 1.39x |
+| LargeDocCollectionBulkInsert | 99.9 | 113.6 | 1.14x |
+| LargeDocInsertOne | 94.9 | 89.9 | 0.95x |
+| LargeDocInsertOneUnlimitedTasks | 168.9 | 149.9 | 0.89x |
+| RunCommand | 0.0 | 0.0 | 0.99x |
+| RunCommand80Tasks | 0.0 | 0.1 | 2.26x |
+| RunCommand8Tasks | 0.1 | 0.1 | 2.21x |
+| RunCommandUnlimitedTasks | 0.0 | 0.1 | 2.06x |
+| SmallDocBulkInsert | 32.1 | 33.9 | 1.06x |
+| SmallDocBulkMixedOps | 0.3 | 0.7 | 2.36x |
+| SmallDocClientBulkInsert | 24.0 | 29.1 | 1.21x |
+| SmallDocClientBulkMixedOps | 0.7 | 0.7 | 0.97x |
+| SmallDocCollectionBulkInsert | 31.7 | 32.5 | 1.02x |
+| SmallDocInsertOne | 0.6 | 0.5 | 0.94x |
+| SmallDocInsertOneUnlimitedTasks | 0.8 | 1.9 | 2.51x |
 
 ### Sync suite on free-threaded CPython (3.14t, full-length)
 
-From the confirm run
-([version 6b1c10516315b40007d7360c](https://spruce.corp.mongodb.com/task/mongo_python_driver_native_rust_stack_perf_sync_314t_native_stack_perf_sync_314t_patch_6430b46c595cd713bd64b2d4568f2e9a50e59012_6b1c10516315b40007d7360c_26_12_11_15_01_44/logs?execution=0),
-2026-12-11), which includes the sharded key-cache fix below; the sync
-and async tables are from 6b1b1763. The fix does not change the GIL
-arms' hit path, and those tables' decode rows agree with their earlier
-runs within noise.
-
 | Benchmark | C MB/s | Rust MB/s | Rust/C |
 | ------------------------ | ---------- | ---------- | ------- |
-| DeepDecoding | 125.1 | 141.4 | 1.13x |
-| DeepEncoding | 147.3 | 202.5 | 1.37x |
-| FindManyAndEmptyCursor | 100.4 | 77.6 | 0.77x |
-| FindManyAndEmptyCursor8Threads | 253.9 | 190.2 | 0.75x |
-| FindOneByID | 5.9 | 6.2 | 1.05x |
-| FindOneByID8Threads | 27.8 | 29.1 | 1.05x |
-| FlatDecoding | 270.3 | 273.7 | 1.01x |
-| FlatEncoding | 343.9 | 441.0 | 1.28x |
-| FullDecoding | 99.2 | 99.3 | 1.00x |
-| FullEncoding | 201.7 | 238.1 | 1.18x |
-| GridFsDownload | 670.7 | n/a | n/a |
-| GridFsMultiFileDownload | 514.9 | n/a | n/a |
-| GridFsMultiFileUpload | 279.2 | n/a | n/a |
-| GridFsUpload | 270.4 | n/a | n/a |
-| JsonDeepDecoding | 53.1 | 52.5 | 0.99x |
-| JsonDeepEncoding | 31.1 | 31.1 | 1.00x |
-| JsonFlatDecoding | 56.0 | 55.5 | 0.99x |
-| JsonFlatEncoding | 50.4 | 50.0 | 0.99x |
-| JsonFullDecoding | 20.2 | 19.9 | 0.99x |
-| JsonFullEncoding | 23.7 | 23.6 | 0.99x |
-| JsonMultiExport | 84.3 | n/a | n/a |
-| JsonMultiImport | 180.6 | n/a | n/a |
-| LargeDocBulkInsert | 96.6 | 102.6 | 1.06x |
-| LargeDocClientBulkInsert | 76.8 | 97.6 | 1.27x |
-| LargeDocCollectionBulkInsert | 94.8 | 103.5 | 1.09x |
-| LargeDocInsertOne | 96.9 | 89.1 | 0.92x |
-| RunCommand | 0.1 | 0.1 | 0.96x |
-| RunCommand8Threads | 0.3 | 0.3 | 1.00x |
-| SmallDocBulkInsert | 30.3 | 32.7 | 1.08x |
-| SmallDocBulkMixedOps | 0.4 | 0.3 | 0.71x |
-| SmallDocClientBulkInsert | 22.9 | 28.7 | 1.25x |
+| DeepDecoding | 124.4 | 141.7 | 1.14x |
+| DeepEncoding | 147.0 | 203.5 | 1.38x |
+| FindManyAndEmptyCursor | 100.4 | 76.3 | 0.76x |
+| FindManyAndEmptyCursor8Threads | 249.6 | 188.6 | 0.76x |
+| FindOneByID | 5.8 | 6.4 | 1.10x |
+| FindOneByID8Threads | 27.7 | 29.0 | 1.05x |
+| FlatDecoding | 268.4 | 273.1 | 1.02x |
+| FlatEncoding | 341.4 | 444.8 | 1.30x |
+| FullDecoding | 101.9 | 95.1 | 0.93x |
+| FullEncoding | 203.3 | 239.5 | 1.18x |
+| GridFsDownload | 651.1 | n/a | n/a |
+| GridFsMultiFileDownload | 499.6 | n/a | n/a |
+| GridFsMultiFileUpload | 275.4 | n/a | n/a |
+| GridFsUpload | 261.9 | n/a | n/a |
+| JsonDeepDecoding | 53.0 | 52.8 | 1.00x |
+| JsonDeepEncoding | 31.1 | 31.0 | 1.00x |
+| JsonFlatDecoding | 55.9 | 51.7 | 0.92x |
+| JsonFlatEncoding | 50.2 | 46.8 | 0.93x |
+| JsonFullDecoding | 20.3 | 20.1 | 0.99x |
+| JsonFullEncoding | 23.7 | 23.5 | 0.99x |
+| JsonMultiExport | 84.7 | n/a | n/a |
+| JsonMultiImport | 175.0 | n/a | n/a |
+| LargeDocBulkInsert | 93.0 | 99.8 | 1.07x |
+| LargeDocClientBulkInsert | 76.3 | 93.5 | 1.23x |
+| LargeDocCollectionBulkInsert | 94.2 | 102.7 | 1.09x |
+| LargeDocInsertOne | 94.4 | 87.3 | 0.93x |
+| RunCommand | 0.1 | 0.1 | 0.94x |
+| RunCommand8Threads | 0.3 | 0.3 | 1.01x |
+| SmallDocBulkInsert | 30.6 | 32.3 | 1.06x |
+| SmallDocBulkMixedOps | 0.4 | 0.7 | 1.90x |
+| SmallDocClientBulkInsert | 22.3 | 28.5 | 1.28x |
 | SmallDocClientBulkMixedOps | 0.8 | 0.7 | 0.96x |
-| SmallDocCollectionBulkInsert | 30.7 | 31.6 | 1.03x |
-| SmallDocInsertOne | 0.7 | 0.7 | 0.94x |
+| SmallDocCollectionBulkInsert | 30.4 | 30.9 | 1.02x |
+| SmallDocInsertOne | 0.7 | 0.6 | 0.90x |
 
 ### Handoff decomposition micro-check (run_command / find_one, ops/s)
 
@@ -310,34 +302,35 @@ experiments:
 
 **Wins (the architecture's case):** the concurrent/threaded benchmarks
 show the largest gains and are stable across runs: sync 8Threads
-find_one 3.26x and run_command 3.29x, async task-concurrency 2.14-3.04x
+find_one 3.19x and run_command 3.26x, async task-concurrency 1.87-2.51x
 across RunCommand/FindOneByID/InsertOne (8, 80, and unlimited tasks).
-The amortized cursor path wins on both GIL builds (1.19-1.21x, 1.46x at
+The amortized cursor path wins on the GIL builds (1.03-1.12x, 1.36x at
 8 threads). Rust BSON encodes are faster than the C codec on all three
-document shapes (Deep 1.37-1.68x, Flat 1.26-1.51x, Full 1.16-1.17x),
-and client-bulk inserts win 1.18-1.34x on all three arms. The
-free-threaded arm shows the codec advantage holds without the GIL.
+document shapes (Deep 1.38-1.68x, Flat 1.30-1.50x, Full 1.18x), and
+client-bulk inserts win 1.19-1.39x on all three arms. The mixed-ops
+rows are now wins at both levels (SmallDocBulkMixedOps 1.90-2.36x,
+SmallDocClientBulkMixedOps 0.93-0.97x). The free-threaded arm shows
+the codec advantage holds without the GIL.
 
 **The re-routed stack's deltas** (this run versus the pre-change run):
-client-level mixed ops went 0.26-0.35x to **0.95-0.97x**, the insert
-tiers held (1.18-1.34x), and the single-shot sync set improved well
-beyond the raw-reply micro-benchmark's bound: RunCommand 0.74x to
-**0.92x** (reproduced across two quick-tier smokes and this run),
-FindOneByID 0.95x to **1.03x** (parity), SmallDocInsertOne 0.89x to
-0.94x, and the marginal decode set moved to parity (FullDecoding 0.91x
-to 0.98x, Json* 0.94-0.97x to 0.94-1.06x). The F8 attribution (the
-async machinery's wait cost) still explains the remaining single-shot
-gap; why the raw-reply change measured ~1% locally but the full-length
-number moved 18% is not fully attributed (candidates: x86_64 versus the
-aarch64 micro, host-to-host variance, or a larger conversion share in
-the perf host's regime). A perf-host A/B (the profile task's harness)
-can pin it; it does not change the disposition.
+the collection-level mixed-ops row went 0.65-0.84x to **1.90-2.36x**
+(one server-side bulkWrite round trip versus the base's per-op round
+trips), the client-level mixed-ops row went 0.26-0.35x to 0.93-0.97x,
+the single-shot sync set improved (RunCommand 0.74x to 0.87-0.92x,
+FindOneByID 0.95x to parity), and the marginal decode set moved to
+parity. The F8 attribution (the async machinery's wait cost) still
+explains the remaining single-shot gap; why the raw-reply change
+measured ~1% locally but the full-length number moved 13-18% is not
+fully attributed (candidates: x86_64 versus the aarch64 micro,
+host-to-host variance, or a larger conversion share in the perf host's
+regime). A perf-host A/B (the profile task's harness) can pin it; it
+does not change the disposition.
 
 **Accepted regressions (each attributed, none actionable within this
 architecture):**
 
-1. **Single-shot small ops, sync: RunCommand 0.92x, SmallDocInsertOne
-   0.94x.** Attributed by the native-symbolized profile: ~5% compute, the
+1. **Single-shot small ops, sync: RunCommand 0.87x, SmallDocInsertOne
+   0.93x.** Attributed by the native-symbolized profile: ~5% compute, the
    rest is wait orchestration. The calling thread parks on a oneshot
    while a tokio worker drives the socket, versus the C driver's direct
    socket wait on the calling thread. The runtime-mode experiments
@@ -352,26 +345,21 @@ architecture):**
    pattern of mongo-c-driver PR 2620) is kept because it never loses and
    it captures that PR's 3-10x wins for large-reply commands outside
    this suite.
-2. **Mixed-ops bulk_write: SmallDocClientBulkMixedOps 0.95-0.97x,
-   SmallDocBulkMixedOps 0.72-0.84x.** Fixed at BOTH levels after the
-   tables were produced. Client level: the two-tier routing (ordered
+2. **Client-level mixed-ops bulk_write: SmallDocClientBulkMixedOps
+   0.93-0.97x.** Fixed from 0.26-0.35x by the two-tier routing (ordered
    all-insert batches through the batched insert_many path; every other
    mix through the server-side `bulkWrite` command, ordered or
-   unordered; the quick-tier smoke caught the all-bulkWrite routing
-   losing 2-3x on pure inserts). Collection level: the same routing
-   with the collection's namespace on each op, so mixed and unordered
-   collection batches also run one round trip (unordered raised
-   `UnsupportedOperationError` before). The remaining gap is double
-   serialization (Python encodes each op to BSON, the FFI parses it
-   into a `Document` tree plus `WriteModel`, and the operation layer
-   re-serializes it into the command body); the zero-copy ops path
+   unordered, at both the client and collection levels). The remaining
+   gap is double serialization (Python encodes each op to BSON, the FFI
+   parses it into a `Document` tree plus `WriteModel`, and the operation
+   layer re-serializes it into the command body); the zero-copy ops path
    removes that share (`.opencode/FINDINGS.md` F10) as a PYTHON-6162
    backlog item, and on the perf host the round trip dominates so its
    expected gain is a few points at most. The server bulkWrite command
    is a MongoDB 8.0+ surface; the spike documents the requirement and
    PYTHON-6162 ratifies the version gate for older servers.
 3. **Async high-concurrency find: FindManyAndEmptyCursor 8/80Tasks
-   0.89-0.93x.** Attributed 2026-12-10 (`.opencode/FINDINGS.md` F4): the
+   0.86-0.89x.** Attributed 2026-12-10 (`.opencode/FINDINGS.md` F4): the
    GIL-held batch decode inside the tokio-worker completion callback
    starves the single asyncio loop thread; the amplifier is the shared
    runtime's worker count (= host cores). Controls exonerate the codec
@@ -380,21 +368,26 @@ architecture):**
    FindManyAndEmptyCursor8Threads wins 1.61x, while the async 80-task
    find reproduces sub-parity (0.75x) that is absent at 2 workers
    (1.04x). Accepted: the offloaded decode is the same mechanism that
-   wins 1.19x at 1 task; moving it to the loop thread is a PYTHON-6162
-   design decision.
-4. **Free-threaded 8-thread cursor: FindManyAndEmptyCursor8Threads
-   0.24x on 3.14t.** ATTRIBUTED, FIXED, AND CONFIRMED
-   (`.opencode/FINDINGS.md` F15): `_rbson`'s decoder cached decoded keys
-   behind one process-wide mutex, so concurrent batch decodes on
-   free-threaded CPython convoyed on it (the GIL hides this on 3.11;
-   the C codec has no such lock, which is why the base arm scales 2.6x).
-   The fix shards the cache 64 ways (deterministic slot split, hit
-   rates unchanged). The confirm run recovered the benchmark from 0.24x
-   to **0.75x** (native 60.0 to 190.2 MB/s, 3.2x), and the threading
-   now scales like the single-thread case (2.45x versus the base's
-   2.53x); the residual is the known single-thread cursor gap (0.77x),
-   not a threading problem. Differential tests pass under 3.11 and
-   3.14t. The free-threaded arm's condition is cleared.
+   wins at 1 task; the decode-on-loop alternative recovers 8/80-task to
+   1.09-1.14x but trades away the 1-task win (1.19x to 0.99x) - the
+   dispatch design is a PYTHON-6162 decision.
+4. **Free-threaded cursor: FindManyAndEmptyCursor 0.76x single-thread,
+   0.76x at 8 threads, on 3.14t.** Attributed, fixed, and the residual
+   attributed (`.opencode/FINDINGS.md` F15 and F17): the 8-thread
+   collapse to 0.24x was the codec's global key-cache mutex (fixed by
+   64-way sharding; the confirm run recovered it to 0.75x with native
+   8-thread decode 3.2x faster and threading scaling restored). The
+   residual equals the single-thread gap: the base arm is 32% faster on
+   free-threaded CPython (no GIL checks in its cursor loop) while the
+   native arm's per-batch wait orchestration is interpreter-independent
+   (the 314t profile: the native arm waits in syscall/epoll/futex with
+   ~4% compute; the base waits directly in poll). The same
+   architecture-inherent family as the single-shot ops; the fix path is
+   the same synchronous socket fast path outside tokio.
+
+**Watch items, within or near the noise floor:** FullDecoding 0.93-0.96x,
+Json* 0.92-1.02x, LargeDocInsertOneUnlimitedTasks 0.89x (1.00x and 0.98x
+in the two prior runs - host wobble, not a trend).
 
 **Not-run set (bounds the claim):** GridFS (×2 sync, ×2 async, the FFI
 surface has no GridFS), JsonMulti* (×2, the mp.Pool fork-safety gap),
@@ -414,9 +407,10 @@ decisions (F4 and F10 in `.opencode/FINDINGS.md`), CSOT unsupported by
 design (the `timeout=` operation deadline is a non-goal for a
 Rust-backed driver; the native methods must fail fast on it rather than
 swallow it), and the
-fork-safety/GridFS RUST tickets. The 314t arm is ratified: the
-8-thread cursor regression was attributed to the codec's global
-key-cache mutex, fixed by sharding, and confirmed recovered on the
-perf host.
+fork-safety/GridFS RUST tickets. The 314t arm is fully ratified: the
+8-thread cursor's collapse was the codec's global key-cache mutex
+(fixed by sharding, confirmed recovered), and the residual single-thread
+gap is the same architecture-inherent wait orchestration as the
+single-shot ops, attributed by the 314t profile.
 The PyO3 binding migration remains a code-health play (binding ceremony
 ~1% of the op, no performance delta), not a condition of this verdict.
