@@ -47,7 +47,7 @@ from pymongo.errors import (
 )
 from pymongo.hello import Hello
 from pymongo.lock import _async_cond_wait, _async_create_condition, _async_create_lock
-from pymongo.logger import _SERVER_SELECTION_LOGGER, _is_debug_enabled
+from pymongo.logger import _SDAM_LOGGER, _SERVER_SELECTION_LOGGER, _is_debug_enabled
 from pymongo.server_description import ServerDescription
 from pymongo.server_selectors import (
     Selection,
@@ -152,7 +152,15 @@ class Topology(_AgnosticTopologyBase[Pool, Server]):
             async with self._lock:
                 # Close servers and clear the pools.
                 for server in self._servers.values():
-                    await server.close()
+                    if _IS_SYNC:
+                        # Executor threads do not survive fork, so close()
+                        # joins instantly and closes the raw sockets.
+                        await server.close()
+                    else:
+                        # The monitor tasks belong to the parent's event loop
+                        # and never stop in the child: each join would burn
+                        # its timeout for nothing. Signal only.
+                        await server.signal_close()
                 # Reset the session pool to avoid duplicate sessions in
                 # the child process.
                 self._session_pool.reset()
@@ -189,7 +197,9 @@ class Topology(_AgnosticTopologyBase[Pool, Server]):
         else:
             server_timeout = server_selection_timeout
 
-        if self._monitor_tasks:
+        # Sync cleans up on the heartbeat thread (on_change); a user thread
+        # here would inherit seconds of monitor joins per operation.
+        if not _IS_SYNC and self._monitor_tasks:
             await self.cleanup_monitors()
 
         async with self._lock:
@@ -750,14 +760,21 @@ class Topology(_AgnosticTopologyBase[Pool, Server]):
                 await self._drain_monitors()
 
     async def _drain_monitors(self) -> None:
+        failed: list[MonitorBase] = []
         while self._monitor_tasks:
             monitor = self._monitor_tasks.pop()
             try:
                 await monitor.close()
             except asyncio.CancelledError:
-                # Preserve the monitor for a later cleanup.
+                # Preserve this monitor and any earlier failures for a
+                # later cleanup.
+                self._monitor_tasks.extend(failed)
                 self._monitor_tasks.append(monitor)
                 raise
-            except Exception:  # noqa: S110
-                # One monitor failing to stop must not block the rest.
-                pass
+            except Exception:
+                # One monitor failing to stop must not block the rest. Keep
+                # it queued so a later cleanup retries, and say so.
+                _SDAM_LOGGER.exception("Failed to close monitor %r", monitor)
+                failed.append(monitor)
+        # Re-append after the loop: inside it, this would retry forever.
+        self._monitor_tasks.extend(failed)

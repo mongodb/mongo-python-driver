@@ -25,6 +25,7 @@ import sys
 import threading
 import time
 import unittest
+import warnings
 from asyncio import StreamReader, StreamWriter
 from pathlib import Path
 from typing import Any
@@ -824,6 +825,36 @@ class TestServerRemovalHardening(UnitTest):
         self.assertTrue(victim.pool.closed)
 
 
+class TestForkRecovery(UnitTest):
+    def test_fork_recovery_signals_monitors(self):
+        # After a fork the async monitor tasks belong to the parent's event
+        # loop and can never stop: the recovery path must signal them rather
+        # than join them (each join would burn its timeout for nothing).
+        topology = create_mock_topology("mongodb://a:27017,b:27017")
+        calls = []
+
+        def spy_close():
+            calls.append("close")
+
+        def spy_signal_close():
+            calls.append("signal_close")
+
+        server = topology._servers[("a", 27017)]
+        with (
+            patch.object(server, "close", spy_close),
+            patch.object(server, "signal_close", spy_signal_close),
+            warnings.catch_warnings(),
+        ):
+            warnings.simplefilter("ignore")
+            topology._pid = os.getpid() - 1
+            topology.open()
+
+        if _IS_SYNC:
+            self.assertEqual(calls, ["close"])
+        else:
+            self.assertEqual(calls, ["signal_close"])
+
+
 class TestMonitorCleanup(UnitTest):
     @unittest.skipUnless(not _IS_SYNC, "PYTHON-6168: task cancellation is async-only")
     def test_cleanup_cancellation_requeues_monitor(self):
@@ -965,6 +996,71 @@ class TestMonitorCleanup(UnitTest):
 
         self.assertTrue(second_done.is_set())
         self.assertEqual(topology._monitor_tasks, [])
+
+    def test_cleanup_requeues_monitor_whose_close_fails(self):
+        # A monitor whose close() raises stays queued for a later cleanup,
+        # the failure is logged, and the other monitors still drain.
+        topology = create_mock_topology("mongodb://a:27017,b:27017")
+        victim = topology._servers[("a", 27017)]._monitor
+        other = topology._servers[("b", 27017)]._monitor
+        if _IS_SYNC:
+
+            def failing_close():
+                raise RuntimeError("close failed")
+
+        else:
+
+            def failing_close():
+                raise RuntimeError("close failed")
+
+        with patch.object(victim, "close", failing_close):
+            topology._monitor_tasks.append(victim)
+            topology._monitor_tasks.append(other)
+            with self.assertLogs("pymongo.topology", level="ERROR") as logs:
+                topology.cleanup_monitors()
+            self.assertIn("Failed to close monitor", logs.output[0])
+
+        self.assertIn(victim, topology._monitor_tasks)
+        self.assertNotIn(other, topology._monitor_tasks)
+
+        # A later cleanup, with close() unpatched, drains it.
+        topology.cleanup_monitors()
+        self.assertEqual(topology._monitor_tasks, [])
+
+    def test_select_servers_cleanup_gate(self):
+        # Only the async driver reaps monitor tasks in select_servers(); a
+        # sync user operation must not inherit the heartbeat's cleanup work.
+        topology = create_mock_topology("mongodb://a:27017,b:27017")
+        monitor = topology._servers[("a", 27017)]._monitor
+        topology._monitor_tasks.append(monitor)
+
+        calls = []
+        if _IS_SYNC:
+
+            def fake_cleanup():
+                calls.append(True)
+
+            def fake_loop(*args, **kwargs):
+                return []
+
+        else:
+
+            def fake_cleanup():
+                calls.append(True)
+
+            def fake_loop(*args, **kwargs):
+                return []
+
+        with (
+            patch.object(topology, "cleanup_monitors", fake_cleanup),
+            patch.object(topology, "_select_servers_loop", fake_loop),
+        ):
+            topology.select_servers(writable_server_selector, "test")
+
+        if _IS_SYNC:
+            self.assertEqual(calls, [])
+        else:
+            self.assertEqual(len(calls), 1)
 
 
 # Generate unified tests.
