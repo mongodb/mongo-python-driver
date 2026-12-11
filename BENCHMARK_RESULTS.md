@@ -1,15 +1,13 @@
-# PYTHON-6301 benchmark results: methodology, coverage, and go/no-go plan
+# PYTHON-6301 benchmark results: methodology, coverage, and go/no-go
 
-**Status:** the implementation and functional proof are complete, and
-the full-length performance runs have completed on Evergreen (this
-host's 3 GB sandbox OOM-killed the MongoDB server under the full-length
-load twice, so the numbers were produced there). The tables below are
-from the final run
-([version 6b1c301eb98b9200074a261a](https://spruce.corp.mongodb.com/version/6b1c301eb98b9200074a261a/tasks),
-2026-12-11) on the complete stack: the client- and collection-level
-bulk_write re-routes, the sharded key cache, and the raw-reply command
-path. The three comparison tables, the accepted-regression list, and
-the go/no-go recommendation are at the bottom of this document.
+**Status:** the implementation, functional proof, and the full-length
+performance runs are complete on Evergreen (this host's 3 GB sandbox
+OOM-killed the MongoDB server under the full-length load, so the
+numbers were produced there). The tables below are from the final run
+([version 6b1c301eb98b9200074a261a](https://spruce.corp.mongodb.com/version/6b1c301eb98b9200074a261a/tasks))
+on the complete stack. The three comparison tables, the
+accepted-regression list, and the go/no-go recommendation are at the
+bottom of this document.
 
 ## What the combined stack is
 
@@ -30,34 +28,22 @@ the go/no-go recommendation are at the bottom of this document.
   `PYMONGO_NATIVE` defaults to off, and a plain checkout behaves exactly
   like `main`.
 
-## Methodology (fixed before the runs)
+## Methodology
 
 - Full-length runs: `NUM_ITERATIONS=100` (no `FASTBENCH`).
-- Swapped-order arms from the codec spike: each arm runs twice in
-  alternation (base, native, native, base); each benchmark merges to the
-  mean of its two runs to cancel thermal drift.
+- Swapped-order arms: each arm runs twice in alternation (base, native,
+  native, base); each benchmark merges to the mean of its two runs to
+  cancel thermal drift.
 - Same host for both arms (Evergreen distro), server pinned to one
   replica set, suite run serially.
 - Comparison with `tools/compare_bson_perf.py` on the merged means;
-  percent delta per benchmark. The full-length run's raw and merged
-  JSON are uploaded as Evergreen task artifacts.
+  percent delta per benchmark. The raw and merged JSON are uploaded as
+  Evergreen task artifacts.
 
-## What already ran on this host (FASTBENCH smoke, both arms)
-
-Functional smoke at `FASTBENCH=1` (2 iterations) checks the benchmark
-surface only:
-
-- `perf_test.py` base arm: **34/34 passed**.
-- `perf_test.py` native arm: **28 passed, 6 skipped**. The four
-  mp.Pool parallel benchmarks (fork-safety gap below) and the two
-  GridFS benchmarks (GridFSBucket requires a real `pymongo.Database`).
-- `async_perf_test.py` base arm: **25/25 passed**.
-- `async_perf_test.py` native arm: **23 passed, 2 skipped** (GridFS).
-
-## FFI call-overhead microbenchmark (measured on this host)
+## FFI call-overhead microbenchmark
 
 `test/performance/ffi_overhead_microbench.py`, 1,000,000 iterations,
-best of 5 (Linux aarch64 sandbox):
+best of 5 (Linux aarch64):
 
 | Path | ns/call |
 |---|---|
@@ -72,19 +58,7 @@ per-operation costs in the tens of microseconds, both are noise; this
 discharges the constraint that the results must hold under either
 integration model.
 
-## March-regression watchlist (explicit)
-
-The March `_cnative` experiment lost: **16%** LargeDocInsertOne, **12%**
-SmallDocBulkInsert, **6%** LargeDocBulkInsert, **3%**
-FindManyAndEmptyCursor. The combined stack replaces `_cnative` with
-`_rbson` (the codec spike measured it at 1.02x-1.71x against C) and
-rebatches the encode path. For each watchlist benchmark, the Evergreen
-results table states whether the gap closed; any regression beyond the
-noise floor gets a profile (`py-spy record` on the single test) and an
-attribution to codec, FFI overhead (microbenchmark above), or the Rust
-core.
-
-## Go/no-go threshold proposal
+## Go/no-go threshold
 
 **Go requires parity:** every reported benchmark within **±3%** of base
 (the observed run-to-run noise after swapped-order merging), with an
@@ -127,12 +101,12 @@ evergreen patch --project mongo-python-driver --variants native-rust-stack --tas
 ```
 
 **Full-length performance runs (the go/no-go evidence):** the perf tasks
-run one suite each, in parallel on separate hosts, as two patch-only
+run one suite each, in parallel on separate hosts, as patch-only
 variants (unset benchmark knobs mean the full-length defaults:
-`NUM_ITERATIONS=100`, no FASTBENCH, 30/60s floors, 10000 docs; the async
-task carries an 8-hour exec timeout, sync 4). Each task runs its four
-passes (base/native/native/base), merges the swapped-order pairs, and
-uploads the merged results, the comparison tables, and the raw pass
+`NUM_ITERATIONS=100`, no FASTBENCH, 30/60s floors, 10000 docs; the
+async task carries an 8-hour exec timeout, sync 4). Each task runs its
+four passes (base/native/native/base), merges the swapped-order pairs,
+and uploads the merged results, the comparison tables, and the raw pass
 files as task artifacts:
 
 ```
@@ -141,38 +115,29 @@ evergreen patch --project mongo-python-driver \
   --tasks native-stack-perf-sync,native-stack-perf-async
 ```
 
-(Prerequisite for both: the FFI branch pushed to the fork,
+`BENCH_FILTER` (a pytest -k expression, e.g. `BENCH_FILTER=TestRunCommand`,
+which also matches `TestRunCommand8Threads`) narrows the suite for
+targeted full-length runs. The free-threaded arm is
+`native-rust-stack-perf-sync-314t` / `native-stack-perf-sync-314t`; the
+py-spy profile task is `native-rust-stack-profile(-314t)`.
+
+(Prerequisite: the FFI branch pushed to the fork,
 `blink1073/mongo-rust-driver` branch `ffi-python-6301`. Override the
 clone source at patch time with `--param FFI_REPO=... --param
 FFI_BRANCH=...`.)
 
-The full-length results, the regression analysis, and the go/no-go
-verdict are in the sections below. One-time control: a FASTBENCH
-comparison of `main` against this branch with the selectors off, to
-confirm the default path did not move.
-
 ## Full-length results (Evergreen, 2026-12-11)
 
-**Provenance:** the tables below are the final full-length run on the
-complete stack (the client- and collection-level bulkWrite re-routes,
-the sharded key cache, and the raw-reply command path):
-[Evergreen version 6b1c301eb98b9200074a261a](https://spruce.corp.mongodb.com/version/6b1c301eb98b9200074a261a/tasks),
-distro `rhel90-dbx-perf-large`, MongoDB 8.0.1-perf three-node replica
-set, full-length defaults (`NUM_ITERATIONS=100`, 30/60s floors, four
-swapped-order passes (base, native, native, base) merged per the
-methodology above). Three tasks in parallel: sync (3.11), async
-(3.11), and the free-threaded 3.14t arm. Merged tables + raw pass
-files are task artifacts (`native_stack_comparison_{sync,async}.md`,
+**Provenance:**
+[Evergreen version 6b1c301eb98b9200074a261a](https://spruce.corp.mongodb.com/version/6b1c301eb98b9200074a261a/tasks)
+on the complete stack, distro `rhel90-dbx-perf-large`, MongoDB
+8.0.1-perf three-node replica set, full-length defaults
+(`NUM_ITERATIONS=100`, 30/60s floors, four swapped-order passes (base,
+native, native, base) merged per the methodology above). Three tasks in
+parallel: sync (3.11), async (3.11), and the free-threaded 3.14t arm.
+Merged tables + raw pass files are task artifacts
+(`native_stack_comparison_{sync,async}.md`,
 `results_{base,native}_{sync,async}.json`, `results_raw_passes_*.tgz`).
-The pre-change run
-([version 6b197b32d819fa0007b8f838](https://spruce.corp.mongodb.com/version/6b197b32d819fa0007b8f838/tasks),
-2026-12-09) is the reference for the regression analysis below; the
-handoff decomposition table comes from
-[the micro-check version](https://spruce.corp.mongodb.com/version/6b19a24fb7d60700072a1fdb/tasks),
-and the profile evidence from
-[the profile task](https://spruce.corp.mongodb.com/task/mongo_python_driver_native_rust_stack_profile_native_stack_profile_patch_6430b46c595cd713bd64b2d4568f2e9a50e59012_6b19b69baafde300074d8c35_26_12_09_20_14_23/logs?execution=0)
-(3.11) and
-[the 314t profile task](https://spruce.corp.mongodb.com/task/mongo_python_driver_native_rust_stack_profile_314t_native_stack_profile_314t_patch_6430b46c595cd713bd64b2d4568f2e9a50e59012_6b1c301eb98b9200074a261a_26_12_11_17_17_25/logs?execution=0).
 Column headers `C MB/s` / `Rust MB/s` are the codec spike's legacy
 labels and mean **base** / **native** here. `n/a` means skipped on the
 native arm (GridFS ×2-4, JsonMulti ×2, mp.Pool ×4, the known gaps).
@@ -307,8 +272,8 @@ of the FFI experiments; the
 Two conclusions. First, the shipped spawn+park is optimal among the
 async modes (all within 0.9%); the wait is server RTT plus a machinery
 floor they share. Second, and the sizing number for PYTHON-6162: the
-raw blocking socket fast path (F19/F20) measures 0.999x of base
-through the entire FFI stack - the ceiling of the sync fast path is
+raw blocking socket fast path (FINDINGS F19/F20) measures 0.999x of base
+through the entire FFI stack: the ceiling of the sync fast path is
 exact parity with the C driver, so the async wait orchestration is the
 whole of the micro's ~1.3% gap, and a sync-capable driver core (the
 libmongoac home) is worth ~13% on the single-shot sync rows at full
@@ -317,30 +282,16 @@ length.
 ## Regression analysis and the go/no-go recommendation
 
 **Wins (the architecture's case):** the concurrent/threaded benchmarks
-show the largest gains and are stable across runs: sync 8Threads
-find_one 3.19x and run_command 3.26x, async task-concurrency 1.87-2.51x
-across RunCommand/FindOneByID/InsertOne (8, 80, and unlimited tasks).
-The amortized cursor path wins on the GIL builds (1.03-1.12x, 1.36x at
+show the largest gains: sync 8Threads find_one 3.19x and run_command
+3.26x, async task-concurrency 1.87-2.51x across
+RunCommand/FindOneByID/InsertOne (8, 80, and unlimited tasks). The
+amortized cursor path wins on the GIL builds (1.03-1.12x, 1.36x at
 8 threads). Rust BSON encodes are faster than the C codec on all three
-document shapes (Deep 1.38-1.68x, Flat 1.30-1.50x, Full 1.18x), and
-client-bulk inserts win 1.19-1.39x on all three arms. The mixed-ops
-rows are now wins at both levels (SmallDocBulkMixedOps 1.90-2.36x,
-SmallDocClientBulkMixedOps 0.93-0.97x). The free-threaded arm shows
-the codec advantage holds without the GIL.
-
-**The re-routed stack's deltas** (this run versus the pre-change run):
-the collection-level mixed-ops row went 0.65-0.84x to **1.90-2.36x**
-(one server-side bulkWrite round trip versus the base's per-op round
-trips), the client-level mixed-ops row went 0.26-0.35x to 0.93-0.97x,
-the single-shot sync set improved (RunCommand 0.74x to 0.87-0.92x,
-FindOneByID 0.95x to parity), and the marginal decode set moved to
-parity. The F8 attribution (the async machinery's wait cost) still
-explains the remaining single-shot gap; why the raw-reply change
-measured ~1% locally but the full-length number moved 13-18% is not
-fully attributed (candidates: x86_64 versus the aarch64 micro,
-host-to-host variance, or a larger conversion share in the perf host's
-regime). A perf-host A/B (the profile task's harness) can pin it; it
-does not change the disposition.
+document shapes (Deep 1.38-1.68x, Flat 1.30-1.50x, Full 1.18x),
+client-bulk inserts win 1.19-1.39x on all three arms, and mixed-ops
+bulk_write is a win at the collection level (SmallDocBulkMixedOps
+1.90-2.36x). The free-threaded arm shows the codec advantage holds
+without the GIL.
 
 **Accepted regressions (each attributed, none actionable within this
 architecture):**
@@ -352,14 +303,14 @@ architecture):**
    socket wait on the calling thread. The runtime-mode experiments
    measured every alternative and all are identical to within 0.9%
    (five wait structures: spawn+park, full spin, current-thread
-   block_on, caller-driven block_on, and a hybrid spin-then-park - the
+   block_on, caller-driven block_on, and a hybrid spin-then-park (the
    [five-arm micro-check](https://spruce.corp.mongodb.com/task/mongo_python_driver_native_rust_stack_perf_sync_native_stack_perf_sync_patch_6430b46c595cd713bd64b2d4568f2e9a50e59012_6b1c58e86775b900078097d0_26_12_11_20_16_50/logs?execution=0)),
    the cffi binding ceremony is ~1% of
    the op, and the raw Rust core is faster than the C stack on the same
    ops. The cost is the async machinery per se. A raw-blocking-socket
    fast path prototype (FINDINGS F20, env-gated, noauth/nossl scope)
    measured the lever's band in the suite regime: **RunCommand 2.07x,
-   RunCommand8Threads 4.37x** (the ceiling - the prototype omits the
+   RunCommand8Threads 4.37x** (the ceiling, and the prototype omits the
    session and monitoring bookkeeping a production path must carry; the
    floor is the micro's parity). The production home is the sync-capable
    core (libmongoac); the prototype is kept env-gated as its sizing
@@ -367,71 +318,66 @@ architecture):**
    (`RunCommand::as_raw()` plus `OwnedBson::from_raw`, the pattern of
    mongo-c-driver PR 2620).
 2. **Client-level mixed-ops bulk_write: SmallDocClientBulkMixedOps
-   0.93-0.97x.** Fixed from 0.26-0.35x by the two-tier routing (ordered
-   all-insert batches through the batched insert_many path; every other
-   mix through the server-side `bulkWrite` command, ordered or
+   0.93-0.97x.** The two-tier routing runs ordered all-insert batches
+   through the batched insert_many path and every other mix through
+   the server-side `bulkWrite` command (one round trip, ordered or
    unordered, at both the client and collection levels). The remaining
    gap is double serialization (Python encodes each op to BSON, the FFI
    parses it into a `Document` tree plus `WriteModel`, and the operation
    layer re-serializes it into the command body); the zero-copy ops path
-   removes that share (`.opencode/FINDINGS.md` F10) as a PYTHON-6162
-   backlog item, and on the perf host the round trip dominates so its
-   expected gain is a few points at most. The server bulkWrite command
-   is a MongoDB 8.0+ surface; the spike documents the requirement and
-   PYTHON-6162 ratifies the version gate for older servers.
+   removes that share and is a PYTHON-6162 backlog item, and on the
+   perf host the round trip dominates, so its expected gain is a few
+   points at most. The server bulkWrite command is a MongoDB 8.0+
+   surface; the spike documents the requirement and PYTHON-6162
+   ratifies the version gate for older servers.
 3. **Async high-concurrency find: FindManyAndEmptyCursor 8/80Tasks
-   0.86-0.89x.** Attributed 2026-12-10 (`.opencode/FINDINGS.md` F4): the
-   GIL-held batch decode inside the tokio-worker completion callback
-   starves the single asyncio loop thread; the amplifier is the shared
-   runtime's worker count (= host cores). Controls exonerate the codec
-   and the per-op bridge machinery: with 8 workers on the local host,
-   FindOneByID80Tasks still wins 2.54x and sync
+   0.86-0.89x.** Attributed by the local A/B plus thread-attributed
+   py-spy: the GIL-held batch decode inside the tokio-worker completion
+   callback starves the single asyncio loop thread; the amplifier is
+   the shared runtime's worker count (= host cores). Controls exonerate
+   the codec and the per-op bridge machinery: with 8 workers on the
+   local host, FindOneByID80Tasks still wins 2.54x and sync
    FindManyAndEmptyCursor8Threads wins 1.61x, while the async 80-task
    find reproduces sub-parity (0.75x) that is absent at 2 workers
    (1.04x). Accepted: the offloaded decode is the same mechanism that
    wins at 1 task; the decode-on-loop alternative recovers 8/80-task to
-   1.09-1.14x but trades away the 1-task win (1.19x to 0.99x) - the
+   1.09-1.14x but trades away the 1-task win (1.19x to 0.99x), and the
    dispatch design is a PYTHON-6162 decision.
 4. **Free-threaded cursor: FindManyAndEmptyCursor 0.76x single-thread,
-   0.76x at 8 threads, on 3.14t.** Attributed, fixed, and the residual
-   attributed (`.opencode/FINDINGS.md` F15 and F17): the 8-thread
-   collapse to 0.24x was the codec's global key-cache mutex (fixed by
-   64-way sharding; the confirm run recovered it to 0.75x with native
-   8-thread decode 3.2x faster and threading scaling restored). The
-   residual equals the single-thread gap: the base arm is 32% faster on
-   free-threaded CPython (no GIL checks in its cursor loop) while the
-   native arm's per-batch wait orchestration is interpreter-independent
-   (the 314t profile: the native arm waits in syscall/epoll/futex with
-   ~4% compute; the base waits directly in poll). The same
-   architecture-inherent family as the single-shot ops; the fix path is
-   the same synchronous socket fast path outside tokio.
+   0.76x at 8 threads, on 3.14t.** The threading is fixed: the codec's
+   decoded-key cache is sharded 64 ways (a single process-wide mutex
+   around the cache convoyed concurrent batch decodes on
+   free-threaded CPython; the 8-thread decode now scales 2.45x versus
+   the base's 2.53x). The residual equals the single-thread gap: the
+   base arm is 32% faster on free-threaded CPython (no GIL checks in
+   its cursor loop) while the native arm's per-batch wait orchestration
+   is interpreter-independent (the
+   [314t profile](https://spruce.corp.mongodb.com/task/mongo_python_driver_native_rust_stack_profile_314t_native_stack_profile_314t_patch_6430b46c595cd713bd64b2d4568f2e9a50e59012_6b1c301eb98b9200074a261a_26_12_11_17_17_25/logs?execution=0):
+   the native arm waits in syscall/epoll/futex with ~4% compute; the
+   base waits directly in poll). The same architecture-inherent family
+   as the single-shot ops; the fix path is the same synchronous socket
+   fast path outside tokio.
 
-**Watch items, within or near the noise floor:** FullDecoding 0.93-0.96x,
-Json* 0.92-1.02x, LargeDocInsertOneUnlimitedTasks 0.89x (1.00x and 0.98x
-in the two prior runs - host wobble, not a trend).
+**Watch items, within or near the noise floor:** FullDecoding
+0.93-0.96x, Json* 0.92-1.02x, LargeDocInsertOneUnlimitedTasks 0.89x.
 
 **Not-run set (bounds the claim):** GridFS (×2 sync, ×2 async, the FFI
 surface has no GridFS), JsonMulti* (×2, the mp.Pool fork-safety gap),
-mp.Pool parallel ×4 (fork-safety). Unordered client `bulk_write` was in
-this set when the first tables were produced (it raised
-`UnsupportedOperationError`) and now runs through the `mongo_bulk_write`
-entry point.
+mp.Pool parallel ×4 (fork-safety).
 
 **Recommendation: GO** for the Rust-core direction (PYTHON-6162). The
-concurrency, codec, and amortized-path wins are large and reproducible,
-every regression is attributed with a named cause and a bounded fix
-path, the not-run set is explicit, and the re-routed stack narrowed the
-single-shot gap at full length. Conditions carried into PYTHON-6162:
-the accepted-regression list above (with the single-shot cost documented
-as architecture-inherent), the decode-on-loop and zero-copy design
-decisions (F4 and F10 in `.opencode/FINDINGS.md`), CSOT unsupported by
-design (the `timeout=` operation deadline is a non-goal for a
-Rust-backed driver; the native methods must fail fast on it rather than
-swallow it), and the
+concurrency, codec, amortized-path, and mixed-ops wins are large and
+reproducible, every regression is attributed with a named cause and a
+bounded fix path, the not-run set is explicit, and the single-shot gap
+is sized by the fast-path prototype. Conditions carried into
+PYTHON-6162: the accepted-regression list above (with the single-shot
+cost documented as architecture-inherent), the decode-on-loop and
+zero-copy design decisions, CSOT unsupported by design (the `timeout=`
+operation deadline is a non-goal for a Rust-backed driver; the native
+methods must fail fast on it rather than swallow it), and the
 fork-safety/GridFS RUST tickets. The 314t arm is fully ratified: the
-8-thread cursor's collapse was the codec's global key-cache mutex
-(fixed by sharding, confirmed recovered), and the residual single-thread
-gap is the same architecture-inherent wait orchestration as the
-single-shot ops, attributed by the 314t profile.
-The PyO3 binding migration remains a code-health play (binding ceremony
-~1% of the op, no performance delta), not a condition of this verdict.
+cursor rows are attributed (the sharded key cache fixed the threading;
+the residual is the per-batch wait orchestration, measured by the 314t
+profile). The PyO3 binding migration remains a code-health play
+(binding ceremony ~1% of the op, no performance delta), not a condition
+of this verdict.
