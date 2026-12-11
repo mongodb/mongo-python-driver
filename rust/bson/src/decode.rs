@@ -1011,8 +1011,16 @@ impl KeyCache {
     }
 }
 
-static KEY_CACHE: Mutex<KeyCache> = Mutex::new(KeyCache::new());
+static KEY_CACHE: [Mutex<KeyCache>; KEY_CACHE_SHARDS] =
+    [const { Mutex::new(KeyCache::new()) }; KEY_CACHE_SHARDS];
 
+/// Independent cache shards: free-threaded CPython decodes batches on
+/// multiple threads concurrently, and a single process-wide mutex around
+/// the decode loop's hottest step serializes them (measured: the 3.14t
+/// 8-thread cursor benchmark anti-scales to 0.24x on the global lock).
+/// Sharding by the key hash's high bits keeps every key's shard and slot
+/// assignment deterministic, so hit rates are unchanged.
+const KEY_CACHE_SHARDS: usize = 64;
 /// FNV-1a: cheap and adequate for a direct-mapped cache.
 #[inline]
 fn key_hash(bytes: &[u8]) -> u64 {
@@ -1030,11 +1038,14 @@ fn decode_key_cached<'py>(
     bytes: &[u8],
     options: &CodecOptionsData<'py>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let mut cache = KEY_CACHE.lock().unwrap_or_else(|err| err.into_inner());
-    if cache.slots.len() != KEY_CACHE_SLOTS {
-        cache.slots.resize_with(KEY_CACHE_SLOTS, || None);
+    let hash = key_hash(bytes);
+    let shard = &KEY_CACHE[(hash >> 48) as usize & (KEY_CACHE_SHARDS - 1)];
+    let mut cache = shard.lock().unwrap_or_else(|err| err.into_inner());
+    let slots_len = KEY_CACHE_SLOTS / KEY_CACHE_SHARDS;
+    if cache.slots.len() != slots_len {
+        cache.slots.resize_with(slots_len, || None);
     }
-    let index = (key_hash(bytes) as usize) & (KEY_CACHE_SLOTS - 1);
+    let index = (hash as usize) & (slots_len - 1);
     let slot = &mut cache.slots[index];
     if let Some((cached, string)) = slot {
         if cached.as_ref() == bytes {
