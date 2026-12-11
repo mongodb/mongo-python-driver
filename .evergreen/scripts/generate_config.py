@@ -533,6 +533,28 @@ def create_native_stack_profile_variants():
     ]
 
 
+def create_native_stack_profile_314t_variants():
+    # Free-threaded (Python 3.14t) arm of the profile task, on the perf
+    # host: attributes the 314t-only deltas (the single-thread cursor gap
+    # and any residual free-threading contention) the same way the 3.11
+    # profile task attributes the GIL-build numbers. Same script and
+    # benchmarks; UV_PYTHON: "3.14t" resolves via uv to the managed
+    # free-threaded build.
+    host = HOSTS["perf"]
+    return [
+        create_variant(
+            ["native-stack-profile-314t"],
+            "Native Rust Stack Profile 314t",
+            host=host,
+            patch_only=True,
+            expansions={
+                "UV_PYTHON": "3.14t",
+                "UV_PYTHON_PREFERENCE": "only-managed",
+            },
+        )
+    ]
+
+
 def create_native_stack_perf_variants():
     # Patch-only variants on the perf host: the full-length
     # (NUM_ITERATIONS=100) benchmark runs for the PYTHON-6301 native Rust
@@ -1486,19 +1508,17 @@ def create_upload_bson_compare_artifacts_func():
     return "upload bson compare artifacts", [get_assume_role(), *puts]
 
 
-def create_native_stack_profile_tasks():
-    """py-spy profiles for the native stack's hot sync benchmarks.
+def _native_stack_profile_task(python_version: str, name_suffix: str = ""):
+    """Build one native-stack py-spy profile task.
 
-    Profiles TestFindOneByID, TestRunCommand, and
-    TestFindManyAndEmptyCursor in both arms (collapsed stacks +
-    speedscope), then prints a leaf-frame analysis into the task log and
-    uploads the profile tarball.
+    `python_version` is a uv Python request (e.g. "3.11.9" or "3.14t" for
+    the free-threaded build); `name_suffix` disambiguates the task name.
     """
     vars = dict(
         VERSION="v8.0-perf",
         SSL="nossl",
         TOPOLOGY="replica_set",
-        UV_PYTHON=PERF_PYTHON_VERSION,
+        UV_PYTHON=python_version,
         UV_PYTHON_PREFERENCE="only-managed",
     )
     server_func = FunctionCall(func="run server", vars=vars)
@@ -1518,7 +1538,7 @@ def create_native_stack_profile_tasks():
     )
     upload_func = FunctionCall(func="upload native stack profiles")
     task = EvgTask(
-        name="native-stack-profile",
+        name=f"native-stack-profile{name_suffix}",
         tags=["native-stack-profile"],
         # Build time straddles an hour on a cold perf host (Rust
         # toolchain + cargo caches); the profiling itself is minutes.
@@ -1526,6 +1546,28 @@ def create_native_stack_profile_tasks():
         commands=[server_func, profile_func, upload_func],
     )
     return [task]
+
+
+def create_native_stack_profile_tasks():
+    """py-spy profiles for the native stack's hot sync benchmarks.
+
+    Profiles TestFindOneByID, TestRunCommand, and
+    TestFindManyAndEmptyCursor in both arms (collapsed stacks +
+    speedscope), then prints a leaf-frame analysis into the task log and
+    uploads the profile tarball.
+    """
+    return _native_stack_profile_task(PERF_PYTHON_VERSION)
+
+
+def create_native_stack_profile_314t_tasks():
+    """Free-threaded (3.14t) arm of the profile task.
+
+    Attributes the 314t-only deltas (the single-thread cursor gap,
+    F15's residual) with the same two-arm py-spy windows; `_rbson`
+    builds a native cp314t extension and uv resolves the managed
+    free-threaded interpreter from the "3.14t" request.
+    """
+    return _native_stack_profile_task("3.14t", name_suffix="-314t")
 
 
 def create_upload_native_stack_profiles_func():
