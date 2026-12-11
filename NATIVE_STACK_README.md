@@ -185,7 +185,13 @@ selector off, the checkout behaves byte-for-byte like `main`.
 
 Known gaps, each with a drafted RUST ticket: fork-safety (the mp.Pool
 benchmarks skip on the native arm), GridFS (the FFI surface has none),
-unordered client `bulk_write` (raises `UnsupportedOperation`), the
-result-lifetime contract, InsertMany error mapping, and command
-monitoring. `BENCHMARK_RESULTS.md` lists the measured impact and the
-ticket list.
+the result-lifetime contract, InsertMany error mapping, and command
+monitoring. CSOT is not supported: the `timeout=` operation deadline
+is a design non-goal for a Rust-backed driver, and the native methods
+currently swallow it silently (fail-fast planned for PYTHON-6162);
+connectTimeoutMS, socketTimeoutMS, and serverSelectionTimeoutMS stay
+wired. Client-level and collection-level `bulk_write` run mixed,
+cross-namespace operation mixes through the server-side `bulkWrite`
+command (MongoDB 8.0+) in one round trip, ordered or unordered;
+ordered all-insert batches keep the batched insert_many path.
+`BENCHMARK_RESULTS.md` lists the measured impact and the ticket list.

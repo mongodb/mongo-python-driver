@@ -117,7 +117,8 @@ cd "$FFI_DIR"
 git fetch --depth 1 origin "$FFI_BRANCH" 2>/dev/null || true
 git checkout "$FFI_BRANCH"
 cargo build --release --features ffi -p mongodb
-export LIBMONGODB_PATH="$(pwd)/target/release/libmongodb.so"
+LIBMONGODB_PATH="$(pwd)/target/release/libmongodb.so"
+export LIBMONGODB_PATH
 echo "LIBMONGODB_PATH=$LIBMONGODB_PATH"
 cd "$ROOT_DIR"
 

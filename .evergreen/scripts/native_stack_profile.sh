@@ -5,10 +5,12 @@
 # suite gates the build), then profiles a focused set of sync-suite
 # benchmarks in both arms (base and native): FindOneByID (the small
 # single-shot op), RunCommand (the sub-millisecond op), and
-# FindManyAndEmptyCursor (the amortized win path). Each (benchmark, arm)
-# pair is profiled twice — collapsed stacks (raw) for scripted analysis
-# and speedscope JSON for interactive viewing — and a leaf-frame analysis
-# of each profile is printed into the task log.
+# FindManyAndEmptyCursor (the amortized win path) — plus, for the async
+# suite (F4/T5), the high-concurrency async find
+# (TestFindManyAndEmptyCursor80Tasks) and its 1-task contrast. Each
+# (benchmark, arm) pair is profiled twice — collapsed stacks (raw) for
+# scripted analysis and speedscope JSON for interactive viewing — and a
+# leaf-frame analysis of each profile is printed into the task log.
 #
 # Profiles sample with --idle and --native: the question these profiles
 # answer is where the main thread spends a small single-shot op, and in
@@ -98,7 +100,8 @@ cd "$FFI_DIR"
 git fetch --depth 1 origin "$FFI_BRANCH" 2>/dev/null || true
 git checkout "$FFI_BRANCH"
 cargo build --release --features ffi -p mongodb
-export LIBMONGODB_PATH="$(pwd)/target/release/libmongodb.so"
+LIBMONGODB_PATH="$(pwd)/target/release/libmongodb.so"
+export LIBMONGODB_PATH
 echo "LIBMONGODB_PATH=$LIBMONGODB_PATH"
 cd "$ROOT_DIR"
 
@@ -113,6 +116,20 @@ BENCHMARKS=(
   "TestFindOneByID and not Threads"
   "TestRunCommand and not Threads"
   "TestFindManyAndEmptyCursor and not Threads"
+)
+
+# Async-suite benchmarks (PYTHON-6301 F4 / T5): the high-concurrency async
+# find is the one sub-parity set (FindManyAndEmptyCursor80Tasks 0.89x,
+# 8Tasks 0.93x) attributed to the GIL-held batch decode inside the
+# tokio-worker callback starving the asyncio loop thread. This profiles it
+# on the perf host (many cores = many tokio workers = the amplifier) with
+# the 1-task variant as the contrast. Profiling this benchmark is what
+# answers "codec vs bridge vs runtime scheduling" on the authoritative host.
+# MAX_ITERATION_TIME below caps 80-task iterations at ~10s, so each pass
+# yields 2-3 iterations (~6k+ samples at 200 Hz) while keeping the task quick.
+ASYNC_BENCHMARKS=(
+  "TestFindManyAndEmptyCursor80Tasks"
+  "TestFindManyAndEmptyCursor and not Tasks"
 )
 
 # Start from a clean slate so a local re-run never archives stale
@@ -136,6 +153,29 @@ for bench in "${BENCHMARKS[@]}"; do
       .venv/bin/py-spy record --format speedscope --native -r 200 -i \
       -o "profiles/${short}_${arm}.speedscope.json" \
       -- .venv/bin/python -m pytest test/performance/perf_test.py -m perf -k "$bench" -q
+  done
+done
+
+# Async suite: provision the async test env (idempotent) and profile the
+# high-concurrency async find (F4). Same raw + speedscope pair per arm.
+echo "=== Profiling async suite (F4: FindManyAndEmptyCursor80Tasks) ==="
+bash "$SCRIPT_DIR/setup-tests.sh" perf async
+for bench in "${ASYNC_BENCHMARKS[@]}"; do
+  short=$(echo "$bench" | cut -d' ' -f1)
+  for arm in base native; do
+    echo "=== Profiling async $short ($arm arm) ==="
+    envs=()
+    if [ "$arm" = "native" ]; then
+      envs+=(PYMONGO_NATIVE=1 BSON_IMPL=rust)
+    fi
+    env "${envs[@]}" TEST_PATH="$TEST_PATH" LIBMONGODB_PATH="$LIBMONGODB_PATH" \
+      .venv/bin/py-spy record --format raw --native -r 200 -i \
+      -o "profiles/async_${short}_${arm}.raw.txt" \
+      -- .venv/bin/python -m pytest test/performance/async_perf_test.py -m perf -k "$bench" -q
+    env "${envs[@]}" TEST_PATH="$TEST_PATH" LIBMONGODB_PATH="$LIBMONGODB_PATH" \
+      .venv/bin/py-spy record --format speedscope --native -r 200 -i \
+      -o "profiles/async_${short}_${arm}.speedscope.json" \
+      -- .venv/bin/python -m pytest test/performance/async_perf_test.py -m perf -k "$bench" -q
   done
 done
 
