@@ -36,8 +36,11 @@ from pymongo.native_bindings._client import NativeClient
 from pymongo.native_bindings._ffi import cast_to_int, ffi
 from pymongo.native_bindings.sync_client import (
     UnsupportedOperationError,
+    _build_bulk_write_ops,
     _build_native_client_kwargs,
+    _bulk_write_cb,
     _command_cb,
+    _convert_bulk_write_result,
     _convert_command,
     _convert_count,
     _convert_delete,
@@ -210,33 +213,62 @@ class NativeAsyncMongoClient:
         self._native.drop_database(db_name, _void_cb, bridge.handle, session=session_handle)
         await bridge.future
 
-    async def bulk_write(self, operations: Sequence, ordered: bool = True, **kwargs: Any):
-        """Client-level bulk write: each operation carries its namespace."""
-        if not ordered:
-            raise UnsupportedOperationError(
-                "unordered bulk_write is not supported by the native stack; "
-                "operations run sequentially and stop on the first error"
+    async def bulk_write(
+        self,
+        operations: Sequence,
+        ordered: bool = True,
+        bypass_document_validation: bool = False,
+        session: NativeAsyncSession | None = None,
+        verbose_results: bool = False,
+        **kwargs: Any,
+    ):
+        """Client-level bulk write across namespaces.
+
+        Ordered all-insert batches go through the batched insert_many
+        path: the server-side bulkWrite command loses 2-3x there on
+        per-op serialization (PYTHON-6301 smoke, F12). Every other
+        operation mix runs as one server-side bulkWrite round trip
+        through the mongo_bulk_write FFI entry point (MongoDB 8.0+;
+        PYTHON-6301 F3).
+        """
+        if verbose_results:
+            raise UnsupportedOperationError("verbose_results is not supported by the native stack")
+
+        from pymongo.results import ClientBulkWriteResult
+
+        operations = list(operations)
+        if ordered and all(isinstance(op, InsertOne) for op in operations):
+            counts = dict.fromkeys(
+                ("nInserted", "nMatched", "nModified", "nRemoved", "nUpserted"), 0
             )
 
-        from pymongo.results import BulkWriteResult
+            def coll_for_op(op):
+                ns = getattr(op, "_namespace", None)
+                if not ns:
+                    raise UnsupportedOperationError(
+                        "client bulk_write operations must carry a namespace"
+                    )
+                db_name, _, coll_name = ns.partition(".")
+                return self[db_name].get_collection(coll_name)
 
-        counts = {"nInserted": 0, "nMatched": 0, "nModified": 0, "nRemoved": 0, "nUpserted": 0}
+            await _bulk_write(coll_for_op, operations, counts, bypass_document_validation, session)
+            return ClientBulkWriteResult(counts, acknowledged=True, has_verbose_results=False)
 
-        def coll_for_op(op):
-            if not getattr(op, "_namespace", None):
-                raise UnsupportedOperationError(
-                    "client bulk_write operations must carry a namespace"
-                )
-            db_name, _, coll_name = op._namespace.partition(".")
-            return self[db_name].get_collection(coll_name)
-
-        await _bulk_write(
-            coll_for_op,
-            operations,
-            counts,
-            **kwargs,
+        models = _build_bulk_write_ops(operations)
+        bridge = AsyncCallbackBridge(_convert_bulk_write_result)
+        refs: list = []
+        self._native.bulk_write(
+            models,
+            _bulk_write_cb,
+            bridge.handle,
+            refs,
+            ordered=ordered,
+            bypass_document_validation=bypass_document_validation,
+            session=session._handle if session else None,
         )
-        return BulkWriteResult(counts, acknowledged=True)
+        bridge._refs.extend(refs)
+        counts = await bridge.future
+        return ClientBulkWriteResult(counts, acknowledged=True, has_verbose_results=False)
 
     def get_database(
         self, name: str, codec_options: CodecOptions | None = None

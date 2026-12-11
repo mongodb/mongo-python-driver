@@ -442,6 +442,28 @@ ffi.cdef("""
         void *userdata
     );
 
+    typedef struct BulkWriteResult {
+        int64_t inserted_count;
+        int64_t matched_count;
+        int64_t modified_count;
+        int64_t upserted_count;
+        int64_t deleted_count;
+    } BulkWriteResult;
+
+    typedef void (*BulkWriteCallback)(void *userdata, const BulkWriteResult *result, const Error *error);
+
+    void mongo_bulk_write(
+        MongoClient *client,
+        const OperationContext *ctx,
+        BsonArray models,
+        int8_t ordered,
+        int8_t bypass_document_validation,
+        const BsonValue *comment,
+        const Bson *let_vars,
+        BulkWriteCallback callback,
+        void *userdata
+    );
+
     void mongo_find(
         MongoClient *client,
         const OperationContext *ctx,

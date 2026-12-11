@@ -672,6 +672,63 @@ class NativeClient:
             userdata,
         )
 
+    def bulk_write(
+        self,
+        models: list,
+        callback: Callable,
+        userdata: Any,
+        keepalive: list,
+        *,
+        ordered: bool = True,
+        bypass_document_validation: bool = False,
+        session=None,
+    ) -> None:
+        """Server-side bulkWrite (client-level, mixed namespaces).
+
+        Args:
+            models: List of encoded op documents (one BSON bytes per op;
+                see ffi/bulk_write.rs for the op document contract).
+            callback: FFI callback function.
+            userdata: FFI handle to pass to callback.
+            keepalive: List to append FFI objects that must stay alive until callback.
+            ordered: If True, stop on first error.
+            bypass_document_validation: Skip document validation.
+            session: Optional client session handle.
+        """
+        ptr_array = ffi.new(
+            "uint8_t*[]", [ffi.cast("uint8_t*", ffi.from_buffer(m)) for m in models]
+        )
+
+        models_struct = ffi.new("BsonArray *")
+        models_struct.data = ptr_array
+        models_struct.len = len(models)
+
+        ctx = ffi.new("OperationContext *")
+        ctx.session = session or ffi.NULL
+        ctx.read_preference = ffi.NULL
+        ctx.write_concern = ffi.NULL
+        ctx.read_concern = ffi.NULL
+        ctx.timeout_ms = -1
+
+        bypass = 1 if bypass_document_validation else -1
+
+        # The from_buffer cdata pointers (not just the bytes) must stay
+        # alive: ffi.cast drops the buffer reference.
+        ptr_cdatas = [ffi.from_buffer(m) for m in models]
+        keepalive.extend([models, ptr_cdatas, ptr_array, models_struct, ctx])
+
+        self._lib.mongo_bulk_write(
+            self._client,
+            ctx,
+            models_struct[0],  # Pass by value (dereference)
+            1 if ordered else 0,
+            bypass,
+            ffi.NULL,  # comment
+            ffi.NULL,  # let_vars
+            callback,
+            userdata,
+        )
+
     def drop_collection(
         self,
         db_name: str,

@@ -228,6 +228,77 @@ class TestNativeFFISyncCRUD(unittest.TestCase):
         with self.assertRaises(UnsupportedOperationError):
             self.client.bulk_write([InsertOne({"x": 1})])
 
+    def test_client_bulk_write_mixed_ops(self):
+        """Mixed cross-namespace client ops run in one server-side bulkWrite."""
+        ns = f"{self.db.name}.crud"
+        other_ns = f"{self.db.name}.crud_client_other"
+        other = self.db["crud_client_other"]
+        result = self.client.bulk_write(
+            [
+                InsertOne({"_id": 1, "x": 1}, namespace=ns),
+                UpdateOne({"_id": 1}, {"$set": {"x": 2}}, namespace=ns),
+                ReplaceOne({"_id": 2}, {"_id": 2, "y": 9}, upsert=True, namespace=ns),
+                InsertOne({"_id": 1, "z": 1}, namespace=other_ns),
+                DeleteOne({"_id": 1}, namespace=other_ns),
+            ]
+        )
+        self.assertTrue(result.acknowledged)
+        self.assertEqual(result.inserted_count, 2)
+        self.assertEqual(result.matched_count, 1)
+        self.assertEqual(result.modified_count, 1)
+        self.assertEqual(result.upserted_count, 1)
+        self.assertEqual(result.deleted_count, 1)
+        self.assertEqual(
+            sorted(self.coll.find({}, {"_id": 1, "x": 1, "y": 1}), key=lambda d: d["_id"]),
+            [{"_id": 1, "x": 2}, {"_id": 2, "y": 9}],
+        )
+        self.assertEqual(other.count_documents({}), 0)
+
+    def test_client_bulk_write_unordered(self):
+        """Unordered client bulk_write routes through the FFI's ordered=False."""
+        ns = f"{self.db.name}.crud"
+        result = self.client.bulk_write(
+            [
+                InsertOne({"_id": 1}, namespace=ns),
+                InsertOne({"_id": 2}, namespace=ns),
+            ],
+            ordered=False,
+        )
+        self.assertEqual(result.inserted_count, 2)
+        self.assertEqual(self.coll.count_documents({}), 2)
+
+    def test_client_bulk_write_insert_only_batches(self):
+        """Ordered all-insert client ops batch through insert_many (F12)."""
+        ns = f"{self.db.name}.crud"
+        other_ns = f"{self.db.name}.crud_client_insert_only"
+        other = self.db["crud_client_insert_only"]
+        result = self.client.bulk_write(
+            [InsertOne({"_id": i}, namespace=ns) for i in range(3)]
+            + [InsertOne({"_id": 100}, namespace=other_ns)]
+        )
+        self.assertTrue(result.acknowledged)
+        self.assertEqual(result.inserted_count, 4)
+        self.assertEqual(self.coll.count_documents({}), 3)
+        self.assertEqual(other.count_documents({}), 1)
+
+    def test_client_bulk_write_duplicate_key(self):
+        """The bulkWrite error branch surfaces write errors with their details."""
+        ns = f"{self.db.name}.crud"
+        self.coll.insert_one({"_id": 1})
+        with self.assertRaises(BulkWriteError) as ctx:
+            self.client.bulk_write(
+                [
+                    InsertOne({"_id": 2}, namespace=ns),
+                    InsertOne({"_id": 1}, namespace=ns),
+                ],
+                ordered=False,
+            )
+        write_errors = ctx.exception.details["writeErrors"]
+        self.assertTrue(write_errors)
+        self.assertEqual(write_errors[0]["code"], 11000)
+        # The successful op still applied (unordered semantics).
+        self.assertIsNotNone(self.coll.find_one({"_id": 2}))
+
     def test_duplicate_key_insert_many_raises_bulk_write_error(self):
         """Duplicate-key write errors must surface with their details."""
         self.coll.insert_one({"_id": 1})

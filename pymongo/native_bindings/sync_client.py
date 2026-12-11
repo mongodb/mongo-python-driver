@@ -129,6 +129,12 @@ def _insert_many_cb(userdata, result_ptr, error_ptr):
     bridge.on_complete(result_ptr, error_ptr)
 
 
+@ffi.callback("void(void*, const BulkWriteResult*, const Error*)")
+def _bulk_write_cb(userdata, result_ptr, error_ptr):
+    bridge = ffi.from_handle(userdata)
+    bridge.on_complete(result_ptr, error_ptr)
+
+
 @ffi.callback("void(void*, const CursorResult*, const Error*)")
 def _find_cb(userdata, result_ptr, error_ptr):
     bridge = ffi.from_handle(userdata)
@@ -354,33 +360,62 @@ class NativeSyncMongoClient:
         self._native.drop_database(db_name, _void_cb, bridge.handle, session=session_handle)
         bridge.wait()
 
-    def bulk_write(self, operations: Sequence, ordered: bool = True, **kwargs: Any):
-        """Client-level bulk write: each operation carries its namespace."""
-        if not ordered:
-            raise UnsupportedOperationError(
-                "unordered bulk_write is not supported by the native stack; "
-                "operations run sequentially and stop on the first error"
+    def bulk_write(
+        self,
+        operations: Sequence,
+        ordered: bool = True,
+        bypass_document_validation: bool = False,
+        session: NativeSyncSession | None = None,
+        verbose_results: bool = False,
+        **kwargs: Any,
+    ):
+        """Client-level bulk write across namespaces.
+
+        Ordered all-insert batches go through the batched insert_many
+        path: the server-side bulkWrite command loses 2-3x there on
+        per-op serialization (PYTHON-6301 smoke, F12). Every other
+        operation mix runs as one server-side bulkWrite round trip
+        through the mongo_bulk_write FFI entry point (MongoDB 8.0+;
+        PYTHON-6301 F3).
+        """
+        if verbose_results:
+            raise UnsupportedOperationError("verbose_results is not supported by the native stack")
+
+        from pymongo.results import ClientBulkWriteResult
+
+        operations = list(operations)
+        if ordered and all(isinstance(op, InsertOne) for op in operations):
+            counts = dict.fromkeys(
+                ("nInserted", "nMatched", "nModified", "nRemoved", "nUpserted"), 0
             )
 
-        from pymongo.results import BulkWriteResult
+            def coll_for_op(op):
+                ns = getattr(op, "_namespace", None)
+                if not ns:
+                    raise UnsupportedOperationError(
+                        "client bulk_write operations must carry a namespace"
+                    )
+                db_name, _, coll_name = ns.partition(".")
+                return self[db_name].get_collection(coll_name)
 
-        counts = {"nInserted": 0, "nMatched": 0, "nModified": 0, "nRemoved": 0, "nUpserted": 0}
+            _bulk_write(coll_for_op, operations, counts, bypass_document_validation, session)
+            return ClientBulkWriteResult(counts, acknowledged=True, has_verbose_results=False)
 
-        def coll_for_op(op):
-            if not getattr(op, "_namespace", None):
-                raise UnsupportedOperationError(
-                    "client bulk_write operations must carry a namespace"
-                )
-            db_name, _, coll_name = op._namespace.partition(".")
-            return self[db_name].get_collection(coll_name)
-
-        _bulk_write(
-            coll_for_op,
-            operations,
-            counts,
-            **kwargs,
+        models = _build_bulk_write_ops(operations)
+        bridge = SyncCallbackBridge(_convert_bulk_write_result)
+        refs: list = []
+        self._native.bulk_write(
+            models,
+            _bulk_write_cb,
+            bridge.handle,
+            refs,
+            ordered=ordered,
+            bypass_document_validation=bypass_document_validation,
+            session=session._handle if session else None,
         )
-        return BulkWriteResult(counts, acknowledged=True)
+        bridge._refs.extend(refs)
+        counts = bridge.wait()
+        return ClientBulkWriteResult(counts, acknowledged=True, has_verbose_results=False)
 
     def get_database(
         self, name: str, codec_options: CodecOptions | None = None
@@ -1048,6 +1083,86 @@ class NativeSyncCollection:
 # =============================================================================
 # Bulk write fan-out (shared by collection and client bulk_write)
 # =============================================================================
+
+
+def _build_bulk_write_ops(operations):
+    """Encode client-level bulk_write operations to FFI model documents.
+
+    Each operation must carry a namespace (client-level semantics). The
+    models follow the server bulkWrite op shape (see ffi/bulk_write.rs):
+    one of the "insert"/"update"/"replace"/"delete" keys plus "ns".
+    """
+    from pymongo.collation import validate_collation_or_none
+    from pymongo.operations import DeleteMany, UpdateMany
+
+    ops = []
+    for op in operations:
+        ns = getattr(op, "_namespace", None)
+        if not ns:
+            raise UnsupportedOperationError("client bulk_write operations must carry a namespace")
+        if isinstance(op, InsertOne):
+            doc = {"ns": ns, "insert": -1, "document": op._doc}
+        elif isinstance(op, (UpdateOne, UpdateMany)):
+            doc = {
+                "ns": ns,
+                "update": -1,
+                "filter": op._filter,
+                "updateMods": op._doc,
+                "multi": isinstance(op, UpdateMany),
+            }
+            if op._upsert is not None:
+                doc["upsert"] = op._upsert
+            if op._collation is not None:
+                doc["collation"] = validate_collation_or_none(op._collation)
+            if getattr(op, "_array_filters", None) is not None:
+                doc["arrayFilters"] = op._array_filters
+            if op._hint is not None:
+                doc["hint"] = op._hint
+            if getattr(op, "_sort", None) is not None and not isinstance(op, UpdateMany):
+                doc["sort"] = op._sort
+        elif isinstance(op, ReplaceOne):
+            doc = {
+                "ns": ns,
+                "replace": -1,
+                "filter": op._filter,
+                "replacement": op._doc,
+            }
+            if op._upsert is not None:
+                doc["upsert"] = op._upsert
+            if op._collation is not None:
+                doc["collation"] = validate_collation_or_none(op._collation)
+            if op._hint is not None:
+                doc["hint"] = op._hint
+            if op._sort is not None:
+                doc["sort"] = op._sort
+        elif isinstance(op, (DeleteOne, DeleteMany)):
+            doc = {
+                "ns": ns,
+                "delete": -1,
+                "filter": op._filter,
+                "multi": isinstance(op, DeleteMany),
+            }
+            if op._collation is not None:
+                doc["collation"] = validate_collation_or_none(op._collation)
+            if op._hint is not None:
+                doc["hint"] = op._hint
+        else:
+            raise UnsupportedOperationError(
+                f"{type(op).__name__} is not supported by native bulk_write"
+            )
+        ops.append(bson.encode(doc))
+    return ops
+
+
+def _convert_bulk_write_result(result_ptr):
+    """Convert the FFI BulkWriteResult to the _BulkWriteResultBase dict."""
+    return {
+        "nInserted": result_ptr.inserted_count,
+        "nMatched": result_ptr.matched_count,
+        "nModified": result_ptr.modified_count,
+        "nRemoved": result_ptr.deleted_count,
+        "nUpserted": result_ptr.upserted_count,
+    }
 
 
 def _apply_bulk_op(coll, op, counts, bypass_document_validation=False, session=None):
