@@ -164,7 +164,30 @@ pub fn write_dict<'py>(
     // Mappings are iterated by key with per-key lookup: no items() method
     // is required (Mapping.register'd classes may not provide one).
     if let Ok(dict) = mapping.cast::<PyDict>() {
-        for (key, value) in dict.iter() {
+        // Iterate with the raw PyDict_Next C API, exactly like the C
+        // extension: pyo3's BoundDictIterator takes a per-step critical
+        // section on the dict on free-threaded CPython (a
+        // concurrent-mutation guard the C never pays), which dominated
+        // multi-document encodes on 3.14t (PYTHON-6314: the 100-doc wrap
+        // encoded 3x slower than on 3.11). The contract is the same one
+        // the C codec has always had: nothing may mutate the dict during
+        // the encode — not another thread, and not an encoder callback
+        // (a __repr__/hook re-entering a mutating Mapping would be as
+        // unguarded here as it is in the C).
+        let mut pos: pyo3::ffi::Py_ssize_t = 0;
+        let mut key_ptr: *mut pyo3::ffi::PyObject = std::ptr::null_mut();
+        let mut value_ptr: *mut pyo3::ffi::PyObject = std::ptr::null_mut();
+        while unsafe {
+            pyo3::ffi::PyDict_Next(
+                dict.as_ptr(),
+                &mut pos,
+                &mut key_ptr,
+                &mut value_ptr,
+            )
+        } != 0
+        {
+            let key = unsafe { Bound::from_borrowed_ptr(py, key_ptr) };
+            let value = unsafe { Bound::from_borrowed_ptr(py, value_ptr) };
             if skip_id && is_str_eq(&key, "_id") {
                 continue;
             }

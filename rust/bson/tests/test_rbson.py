@@ -17,6 +17,7 @@ import datetime
 import os
 import re
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -734,6 +735,52 @@ def test_decode_all():
     assert result == [{"a": 1}, {"b": "two"}]
 
 
+def test_decode_key_cache_hit_identity():
+    # The key cache deliberately returns the SAME str object for a
+    # repeated raw key (its hit reuses the cached string). Pin that
+    # behavior: it is the canary for the cache actually being exercised,
+    # and callers rely on str immutability to make it benign. Compare the
+    # KEYS, not the values — small ints are CPython singletons and would
+    # make a value comparison vacuous.
+    data = encode_c({"alpha": 1, "beta": 2})
+    first, second = _rbson._decode_all(data + data, OPTIONS)
+    assert first is not second
+    assert next(iter(first)) is next(iter(second))
+    assert list(first) == list(second)
+    assert first == second == {"alpha": 1, "beta": 2}
+
+
+def test_decode_all_concurrent_threads():
+    # The key cache is sharded (PYTHON-6314): concurrent decoders on a
+    # free-threaded interpreter must not share one lock, and the sharded
+    # lookups must not corrupt results. Decode the same documents from
+    # many threads at once and require every result to match the
+    # single-threaded decode exactly.
+    docs = [{f"key_{i}": i, "name": "x" * i, "shared": True} for i in range(10)]
+    data = b"".join(encode_rust(doc) for doc in docs)
+    expected = _rbson._decode_all(data, OPTIONS)
+    results = [None] * 8
+    errors = []
+
+    def worker(index):
+        try:
+            for _ in range(200):
+                decoded = _rbson._decode_all(data, OPTIONS)
+                if decoded != expected:
+                    raise AssertionError(f"mismatch in thread {index}: {decoded!r}")
+            results[index] = True
+        except BaseException as exc:
+            errors.append(exc)
+
+    threads = [threading.Thread(target=worker, args=(i,)) for i in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert not errors, errors[0]
+    assert all(results)
+
+
 def test_element_to_dict():
     data = encode_c({"a": 1, "b": "two"})
     # Element starts at position 4 (after the length prefix).
@@ -950,19 +997,26 @@ def test_field_name_cache_repeated_decodes():
 
 def test_field_name_cache_eviction():
     # Two distinct names mapping to the same cache slot (a direct-mapped
-    # cache) must evict each other without ever decoding one for the other.
+    # cache) must evict each other without ever decoding one for the
+    # other. The cache is sharded PER THREAD (PYTHON-6314): this
+    # single-threaded test decodes within its own stripe, so two keys
+    # collide when their slot indexes (the hash's low slot bits) agree —
+    # the stripe assignment does not depend on the key's bytes.
 
     def fnv1a(raw):
         h = 0xCBF29CE484222325
         for b in raw:
             h ^= b
             h = (h * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
-        return h & 0x1FFF  # KEY_CACHE_SLOTS - 1
+        return h
+
+    def sharded_slot(raw):
+        return fnv1a(raw) & 0x3F  # KEY_CACHE_STRIPE_SLOTS - 1
 
     keys = [f"k{i}".encode() for i in range(2048)]
     slots = {}
     for key in keys:
-        slots.setdefault(fnv1a(key), []).append(key)
+        slots.setdefault(sharded_slot(key), []).append(key)
     first, second = next(v for v in slots.values() if len(v) >= 2)[:2]
     first, second = first.decode(), second.decode()
 

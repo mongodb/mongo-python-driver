@@ -989,11 +989,12 @@ pub fn decode_utf8<'py>(
 /// hashing fresh strings for every dict insertion is a large share of the
 /// decode loop, and a hit reuses the cached string's CPython hash. Repeat
 /// decodes now return the same str object for a repeated name (benign;
-/// strings are immutable). Enabled only for valid-UTF-8 keys under the
-/// strict handler with no registered override, where decoding is a pure
-/// function of the bytes. Like `Types`, the cache is process-wide:
+/// strings are immutable). Admission keeps every cached key valid UTF-8
+/// and every cached decode pure: the miss path validates the bytes and
+/// only stores them when they are valid — a decode that succeeded on
+/// INVALID bytes went through a registered "strict" handler and is
+/// returned uncached. Like `Types`, the cache is process-wide:
 /// importing the module into more than one interpreter is not supported.
-const KEY_CACHE_SLOTS: usize = 1 << 13;
 /// Keys longer than this skip the cache: caching them would cost as much
 /// as the decode it avoids.
 const KEY_CACHE_MAX_KEY_LEN: usize = 64;
@@ -1011,7 +1012,35 @@ impl KeyCache {
     }
 }
 
-static KEY_CACHE: Mutex<KeyCache> = Mutex::new(KeyCache::new());
+/// The cache is sharded so that concurrent decoders do not share one
+/// lock. On a GIL build only one thread decodes at a time and the
+/// sharding is invisible; on free-threaded CPython (3.14t) threads
+/// decode in parallel, and when the cache was a single process-wide
+/// mutex every key of every document became lock ping-pong — the
+/// 8-thread find benchmark dropped to ~0.5x its single-thread
+/// throughput (PYTHON-6314).
+///
+/// The stripe is PER THREAD, not per key: sharding by key hash still
+/// convoyed when every thread decodes the SAME key set at the same rate
+/// (the Evergreen profile of the fixed 3.14t 8-thread find row showed
+/// 22% of samples contended on the handful of stripes the shared keys
+/// hash to). A thread's stripe is assigned once on first decode and
+/// memoizes in a thread-local that holds no Python references, so
+/// cross-thread contention is zero by construction, hit rates are
+/// unchanged, and thread exit is trivial. Stripes beyond the thread
+/// count simply stay empty.
+const KEY_CACHE_SHARDS: usize = 256;
+const KEY_CACHE_STRIPE_SLOTS: usize = 64;
+
+static KEY_CACHE: [Mutex<KeyCache>; KEY_CACHE_SHARDS] =
+    [const { Mutex::new(KeyCache::new()) }; KEY_CACHE_SHARDS];
+
+static NEXT_STRIPE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+thread_local! {
+    static MY_STRIPE: usize =
+        NEXT_STRIPE.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % KEY_CACHE_SHARDS;
+}
 
 /// FNV-1a: cheap and adequate for a direct-mapped cache.
 #[inline]
@@ -1030,36 +1059,61 @@ fn decode_key_cached<'py>(
     bytes: &[u8],
     options: &CodecOptionsData<'py>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let mut cache = KEY_CACHE.lock().unwrap_or_else(|err| err.into_inner());
-    if cache.slots.len() != KEY_CACHE_SLOTS {
-        cache.slots.resize_with(KEY_CACHE_SLOTS, || None);
-    }
-    let index = (key_hash(bytes) as usize) & (KEY_CACHE_SLOTS - 1);
-    let slot = &mut cache.slots[index];
-    if let Some((cached, string)) = slot {
-        if cached.as_ref() == bytes {
-            return Ok(string.bind(py).clone());
+    let hash = key_hash(bytes);
+    let stripe = MY_STRIPE.with(|stripe| *stripe);
+    {
+        let mut cache = KEY_CACHE[stripe].lock().unwrap_or_else(|err| err.into_inner());
+        if cache.slots.len() != KEY_CACHE_STRIPE_SLOTS {
+            cache.slots.resize_with(KEY_CACHE_STRIPE_SLOTS, || None);
+        }
+        let index = (hash as usize) & (KEY_CACHE_STRIPE_SLOTS - 1);
+        if let Some((cached, string)) = &cache.slots[index] {
+            if cached.as_ref() == bytes {
+                // Hit: the cached key was validated when it was stored, and
+                // equal bytes are equally valid — no per-key UTF-8 walk
+                // needed on the hot path.
+                return Ok(string.bind(py).clone());
+            }
         }
     }
+    // Decode OUTSIDE the stripe lock: the miss path builds a fresh str
+    // (allocation + UTF-8 validation), and serializing that under a lock
+    // would hand the contention right back on miss-heavy workloads.
     let decoded = decode_utf8(py, bytes, options)?;
-    *slot = Some((Box::from(bytes), decoded.clone().unbind()));
+    // Cache only pure decodes, validated on the miss path only: valid
+    // bytes decode purely under the builtin handler (invalid bytes would
+    // have raised), while bytes that FAIL validation but decode anyway
+    // went through a registered "strict" handler whose output may be
+    // stateful — those are returned uncached so the handler re-runs on
+    // every decode.
+    if std::str::from_utf8(bytes).is_ok() {
+        // The first block above sized this stripe (it held the same
+        // stripe's lock, so the resize cannot have been skipped by a
+        // racing thread).
+        let mut cache = KEY_CACHE[stripe].lock().unwrap_or_else(|err| err.into_inner());
+        debug_assert_eq!(cache.slots.len(), KEY_CACHE_STRIPE_SLOTS);
+        let index = (hash as usize) & (KEY_CACHE_STRIPE_SLOTS - 1);
+        cache.slots[index] = Some((Box::from(bytes), decoded.clone().unbind()));
+    }
     Ok(decoded)
 }
 
 /// Decodes a field-name key, using the intern cache for valid-UTF-8 keys
-/// under the strict handler. Anything else can invoke a registered
-/// "strict" handler (which may re-enter decoding or make decoding impure),
-/// so it bypasses the cache.
+/// under the strict handler. The cache's eligibility check needs no UTF-8
+/// validation up front: a hit compares the raw bytes against a cached key
+/// that was itself validated at insertion time (equal bytes to a valid
+/// string are valid), and a miss falls through to `decode_utf8`, which
+/// raises under the strict handler — so nothing invalid is ever cached,
+/// and the per-key validation walk disappears from the hit path.
+/// Anything else can invoke a registered "strict" handler (which may
+/// re-enter decoding or make decoding impure), so it bypasses the cache.
 #[inline]
 pub fn decode_key<'py>(
     py: Python<'py>,
     bytes: &[u8],
     options: &CodecOptionsData<'py>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    if options.utf8_handler.is_none()
-        && bytes.len() <= KEY_CACHE_MAX_KEY_LEN
-        && std::str::from_utf8(bytes).is_ok()
-    {
+    if options.utf8_handler.is_none() && bytes.len() <= KEY_CACHE_MAX_KEY_LEN {
         return decode_key_cached(py, bytes, options);
     }
     decode_utf8(py, bytes, options)
