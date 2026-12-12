@@ -1,30 +1,36 @@
 #!/bin/bash
-# py-spy profiles for the PYTHON-6301 native stack's hot benchmarks.
+# py-spy profiles for the PYTHON-6314 native stack's hot benchmarks.
 #
 # Builds the stack exactly like the full-perf task (the rbson differential
 # suite gates the build), then profiles a focused set of sync-suite
 # benchmarks in both arms (base and native): FindOneByID (the small
-# single-shot op), RunCommand (the sub-millisecond op), and
-# FindManyAndEmptyCursor (the amortized win path). Each (benchmark, arm)
-# pair is profiled twice — collapsed stacks (raw) for scripted analysis
-# and speedscope JSON for interactive viewing — and a leaf-frame analysis
-# of each profile is printed into the task log.
+# single-shot op), RunCommand (the sub-millisecond op),
+# FindManyAndEmptyCursor (the amortized win path), LargeDocInsertOne (the
+# one unattributed 3.14t row), and FindManyAndEmptyCursor8Threads (the
+# sharded key cache's free-threaded confirmation). On the async suite it
+# profiles the high-concurrency find (FindManyAndEmptyCursor80Tasks)
+# against its 1-task contrast. Each (benchmark, arm) pair is profiled
+# twice — collapsed stacks (raw) for scripted analysis and speedscope JSON
+# for interactive viewing — and a leaf-frame analysis of each profile is
+# printed into the task log.
 #
 # Profiles sample with --idle and --native: the question these profiles
-# answer is where the main thread spends a small single-shot op, and in
-# the native arm it is parked in native code with the GIL released.
-# Without --native that parked time is one opaque "no Python frames"
-# bucket (it was 80%+ of the local profile); with --native it resolves
-# to libmongodb / _rbson / runtime frames — which is why the Rust builds
-# below keep their debug symbols.
+# answer is where the working threads spend the benchmark's time — in the
+# native arm that is parked in native code with the GIL released (or, on
+# free-threaded CPython, contending on shared runtime state). Without
+# --native that parked time is one opaque "no Python frames" bucket (it
+# was 80%+ of the local profile); with --native it resolves to _rdriver /
+# _rbson / libpython frames — which is why the Rust builds below keep
+# their debug symbols.
+#
+# The interpreter comes from UV_PYTHON in the variant expansions (the
+# profile-314t variant profiles the managed free-threaded build; py-spy
+# 0.4.4+ reads free-threaded interpreters).
 #
 # Requires the MongoDB server started; the Evergreen task runs `run
 # server` first. Locally:
 #   TOPOLOGY=replica_set MONGODB_VERSION=8.0 just run-server
 set -euo pipefail
-
-FFI_REPO="${FFI_REPO:-https://github.com/blink1073/mongo-rust-driver.git}"
-FFI_BRANCH="${FFI_BRANCH:-ffi-python-6301}"
 
 SCRIPT_DIR=$(dirname "${BASH_SOURCE:-$0}")
 SCRIPT_DIR="$(cd "$SCRIPT_DIR" > /dev/null 2>&1 && pwd)"
@@ -60,15 +66,19 @@ if ! command -v cargo > /dev/null 2>&1; then
   exit 1
 fi
 
+# Sync the venv BEFORE the builds: uv sync prunes locally-installed
+# packages that are not in uv.lock.
 uv sync ${UV_ARGS:-}
-echo "=== Installing cffi, maturin, py-spy ==="
+
+echo "=== Installing maturin, py-spy ==="
 # setuptools: _setup.py (the explicit in-place C build below) imports it,
 # and the perf venv's dependency set does not carry it.
-uv pip install --python .venv/bin/python cffi maturin py-spy setuptools
+uv pip install --python .venv/bin/python maturin py-spy setuptools
 
-echo "=== Building the C extension in-place (the differential gate imports _cbson) ==="
+echo "=== Building the C extension in-place (both arms import _cbson) ==="
 # Fail loudly instead of the pure-Python fallback; build explicitly so
-# uv's wheel cache cannot serve a pure-Python pymongo.
+# uv's wheel cache cannot serve a pure-Python pymongo (observed on the
+# 314t arm).
 export PYMONGO_C_EXT_MUST_BUILD=1
 .venv/bin/python _setup.py build_ext -i
 
@@ -76,8 +86,11 @@ echo "=== Building _rbson (Rust BSON codec) ==="
 # py-spy --native resolves frames from the ELF symbol tables, and release
 # builds strip debuginfo by default (Cargo >= 1.77), which would leave
 # the native stacks as bare addresses. Keep symbols in both Rust builds
-# (_rbson and libmongodb): debuginfo does not change codegen, so the
-# machine code still matches the full-perf task's builds.
+# (_rbson and _rdriver): debuginfo does not change codegen, so the
+# machine code still matches the full-perf task's builds. Target the
+# building machine's CPU like the perf task does (RUSTFLAGS, because
+# cargo only discovers a crate-local config from the invocation directory
+# upward, which maturin from the checkout root would miss).
 export CARGO_PROFILE_RELEASE_DEBUG=1
 export CARGO_PROFILE_RELEASE_STRIP=none
 export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-C target-cpu=native"
@@ -89,18 +102,8 @@ echo "=== Differential codec suite (gate) ==="
 .venv/bin/python -m pytest rust/bson/tests/test_rbson.py \
   --junitxml=xunit-results/TEST-rbson.xml -q
 
-echo "=== Building libmongodb (FFI driver core) ==="
-FFI_DIR="$PWD/../mongo-rust-driver-ffi"
-if [ ! -d "$FFI_DIR" ]; then
-  git clone --depth 1 -b "$FFI_BRANCH" "$FFI_REPO" "$FFI_DIR"
-fi
-cd "$FFI_DIR"
-git fetch --depth 1 origin "$FFI_BRANCH" 2>/dev/null || true
-git checkout "$FFI_BRANCH"
-cargo build --release --features ffi -p mongodb
-export LIBMONGODB_PATH="$(pwd)/target/release/libmongodb.so"
-echo "LIBMONGODB_PATH=$LIBMONGODB_PATH"
-cd "$ROOT_DIR"
+echo "=== Building _rdriver (PyO3 bindings to the Rust driver) ==="
+.venv/bin/maturin develop --release -m rust/driver/Cargo.toml
 
 # Enough iterations for good sample counts, short enough to keep the
 # whole task quick. (~2,000-4,000 samples per profile at 200 Hz.)
@@ -109,10 +112,22 @@ export NUM_ITERATIONS="${NUM_ITERATIONS:-20}"
 export MIN_ITERATION_TIME="${MIN_ITERATION_TIME:-5}"
 export MAX_ITERATION_TIME="${MAX_ITERATION_TIME:-10}"
 
-BENCHMARKS=(
+SYNC_BENCHMARKS=(
   "TestFindOneByID and not Threads"
   "TestRunCommand and not Threads"
   "TestFindManyAndEmptyCursor and not Threads"
+  "TestLargeDocInsertOne and not Threads"
+  "TestFindManyAndEmptyCursor8Threads"
+)
+
+# Async-suite targets (the PYTHON-6301 rerun's pattern): the
+# high-concurrency async find is the contrast pair for bridge-vs-runtime
+# questions. MAX_ITERATION_TIME caps 80-task iterations, so each pass
+# yields 2-3 iterations (~6k+ samples at 200 Hz) while keeping the task
+# quick.
+ASYNC_BENCHMARKS=(
+  "TestFindManyAndEmptyCursor80Tasks"
+  "TestFindManyAndEmptyCursor and not Tasks"
 )
 
 # Start from a clean slate so a local re-run never archives stale
@@ -120,22 +135,44 @@ BENCHMARKS=(
 rm -rf profiles
 mkdir -p profiles
 
-for bench in "${BENCHMARKS[@]}"; do
-  short=$(echo "$bench" | cut -d' ' -f1)
+profile_one() {
+  local suite=$1 bench=$2 arm=$3
+  local short=$(echo "$bench" | cut -d' ' -f1)
+  local envs=()
+  if [ "$arm" = "native" ]; then
+    envs+=(PYMONGO_NATIVE=1 BSON_IMPL=rust)
+  fi
+  local module="test/performance/perf_test.py"
+  if [ "$suite" = "async" ]; then
+    module="test/performance/async_perf_test.py"
+  fi
+  echo "=== Profiling $suite/$short ($arm arm) ==="
+  env "${envs[@]}" TEST_PATH="$TEST_PATH" \
+    .venv/bin/py-spy record --format raw --native -r 200 -i \
+    -o "profiles/${short}_${arm}.raw.txt" \
+    -- .venv/bin/python -m pytest "$module" -m perf -k "$bench" -q
+  env "${envs[@]}" TEST_PATH="$TEST_PATH" \
+    .venv/bin/py-spy record --format speedscope --native -r 200 -i \
+    -o "profiles/${short}_${arm}.speedscope.json" \
+    -- .venv/bin/python -m pytest "$module" -m perf -k "$bench" -q
+}
+
+for bench in "${SYNC_BENCHMARKS[@]}"; do
   for arm in base native; do
-    echo "=== Profiling $short ($arm arm) ==="
-    envs=()
-    if [ "$arm" = "native" ]; then
-      envs+=(PYMONGO_NATIVE=1 BSON_IMPL=rust)
-    fi
-    env "${envs[@]}" TEST_PATH="$TEST_PATH" LIBMONGODB_PATH="$LIBMONGODB_PATH" \
-      .venv/bin/py-spy record --format raw --native -r 200 -i \
-      -o "profiles/${short}_${arm}.raw.txt" \
-      -- .venv/bin/python -m pytest test/performance/perf_test.py -m perf -k "$bench" -q
-    env "${envs[@]}" TEST_PATH="$TEST_PATH" LIBMONGODB_PATH="$LIBMONGODB_PATH" \
-      .venv/bin/py-spy record --format speedscope --native -r 200 -i \
-      -o "profiles/${short}_${arm}.speedscope.json" \
-      -- .venv/bin/python -m pytest test/performance/perf_test.py -m perf -k "$bench" -q
+    profile_one sync "$bench" "$arm"
+  done
+done
+
+# Async suite: provision the async test env (idempotent) and profile the
+# high-concurrency find. Same raw + speedscope pair per arm.
+echo "=== Provisioning the async suite env ==="
+bash "$SCRIPT_DIR/setup-tests.sh" perf async
+if [ -f "$SCRIPT_DIR/test-env.sh" ]; then
+  . "$SCRIPT_DIR/test-env.sh"
+fi
+for bench in "${ASYNC_BENCHMARKS[@]}"; do
+  for arm in base native; do
+    profile_one async "$bench" "$arm"
   done
 done
 
@@ -189,7 +226,11 @@ for path in sorted(glob.glob("profiles/*.raw.txt")):
         # An empty leaf or py-spy's process pseudo-frame means the
         # sampled thread had no frames at all (with --native and the
         # symbol-preserving builds above, threads parked in native code
-        # should resolve to their .so frames instead).
+        # should resolve to their .so frames instead). NOTE: a stripped
+        # libpython resolves frames to the NEAREST exported symbol, which
+        # can misname interpreter-internal frames (e.g. "_sre_compile" on
+        # the 3.14t builds) — read those as "libpython internals", not
+        # literally.
         if not frame or frame.startswith("process "):
             frame = "(no frames at all)"
         print(f"  {count * 100.0 / total:5.1f}%  {frame}")

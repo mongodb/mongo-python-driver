@@ -361,27 +361,46 @@ def test_native_stack_perf_env_drops_ffi_knobs():
 
 
 def test_native_stack_profile_env_is_defined():
-    """The profile variant defines the expansions its script whitelists.
+    """The profile variants define the expansions their script whitelists.
 
     Same empty-expansion hazard as the perf tasks (see
     test_native_stack_perf_env_carries_ffi_knobs): the profile variant
     whitelists UV_PYTHON/UV_PYTHON_PREFERENCE but defined no expansions,
     so the new agent exports them empty — uv aborts, or the run silently
     falls back to the unoptimized toolchain interpreter (PYTHON-6135),
-    which would poison comparability with the perf tasks' numbers.
+    which would poison comparability with the perf tasks' numbers. Both
+    the GIL-build and the 314t profile tasks carry the same whitelist.
     """
-    (variant,) = generate_config.create_native_stack_profile_variants()
-    expansions = variant.expansions or {}
-    for key in ("UV_PYTHON", "UV_PYTHON_PREFERENCE"):
-        assert expansions.get(key), (variant.name, key, expansions)
-    (task,) = generate_config.create_native_stack_profile_tasks()
-    profile_cmd = task.commands[1]
-    assert profile_cmd.params["args"] == [".evergreen/scripts/native_stack_profile.sh"], (
-        profile_cmd.params["args"]
-    )
-    includes = profile_cmd.params["include_expansions_in_env"]
-    for key in ("UV_PYTHON", "UV_PYTHON_PREFERENCE", "NUM_ITERATIONS"):
-        assert key in includes, (task.name, key, includes)
+    for variants_creator, tasks_creator in (
+        (
+            generate_config.create_native_stack_profile_variants,
+            generate_config.create_native_stack_profile_tasks,
+        ),
+        (
+            generate_config.create_native_stack_profile_314t_variants,
+            generate_config.create_native_stack_profile_314t_tasks,
+        ),
+    ):
+        (variant,) = variants_creator()
+        expansions = variant.expansions or {}
+        for key in ("UV_PYTHON", "UV_PYTHON_PREFERENCE"):
+            assert expansions.get(key), (variant.name, key, expansions)
+        (task,) = tasks_creator()
+        assert variant.name.endswith(task.name.replace("native-stack-", "")), (
+            variant.name,
+            task.name,
+        )
+        profile_cmd = task.commands[1]
+        assert profile_cmd.params["args"] == [".evergreen/scripts/native_stack_profile.sh"], (
+            profile_cmd.params["args"]
+        )
+        includes = profile_cmd.params["include_expansions_in_env"]
+        for key in ("UV_PYTHON", "UV_PYTHON_PREFERENCE", "NUM_ITERATIONS"):
+            assert key in includes, (task.name, key, includes)
+        # The FFI-era whitelist entries are gone: the PyO3 stack has no
+        # FFI repo or LIBMONGODB_PATH.
+        for stale in ("FFI_REPO", "FFI_BRANCH"):
+            assert stale not in includes, (task.name, stale)
 
 
 def test_pr_min_deps_tasks_also_run_coverage():

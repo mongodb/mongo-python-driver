@@ -326,6 +326,18 @@ buildvariants:
       UV_PYTHON: 3.11.9
       UV_PYTHON_PREFERENCE: only-managed
 
+  # Native stack profile 314t tests
+  - name: native-rust-stack-profile-314t
+    patch_only: true
+    tasks:
+      - name: native-stack-profile-314t
+    display_name: Native Rust Stack Profile 314t
+    run_on:
+      - rhel90-dbx-perf-large
+    expansions:
+      UV_PYTHON: 3.14t
+      UV_PYTHON_PREFERENCE: only-managed
+
   # Native stack profile tests
   - name: native-rust-stack-profile
     patch_only: true

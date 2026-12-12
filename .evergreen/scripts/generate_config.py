@@ -510,7 +510,7 @@ def create_native_stack_variants():
 
 def create_native_stack_profile_variants():
     # Patch-only variant on the perf host: py-spy profiles of the
-    # PYTHON-6301 native stack's hot sync benchmarks in both arms, for
+    # PYTHON-6314 native stack's hot sync benchmarks in both arms, for
     # attributing small per-operation deltas (the FindOneByID question) to
     # the bridge handoff vs the Rust core. Same build path as the smoke
     # task; profiles upload as a tarball. The interpreter expansions must
@@ -527,6 +527,29 @@ def create_native_stack_profile_variants():
             patch_only=True,
             expansions={
                 "UV_PYTHON": PERF_PYTHON_VERSION,
+                "UV_PYTHON_PREFERENCE": "only-managed",
+            },
+        )
+    ]
+
+
+def create_native_stack_profile_314t_variants():
+    # Free-threaded (Python 3.14t) arm of the profile task (the pattern is
+    # PYTHON-6301's rerun): the 3.14t-specific attributions — the 8-thread
+    # cursor row (the sharded key cache's confirmation on the real host)
+    # and LargeDocInsertOne (the one unattributed sub-parity row) — need
+    # profiles from the free-threaded interpreter; a GIL-build profile
+    # cannot see them. Same script; UV_PYTHON="3.14t" resolves via uv to
+    # the managed free-threaded build.
+    host = HOSTS["perf"]
+    return [
+        create_variant(
+            ["native-stack-profile-314t"],
+            "Native Rust Stack Profile 314t",
+            host=host,
+            patch_only=True,
+            expansions={
+                "UV_PYTHON": "3.14t",
                 "UV_PYTHON_PREFERENCE": "only-managed",
             },
         )
@@ -1470,19 +1493,22 @@ def create_upload_bson_compare_artifacts_func():
     return "upload bson compare artifacts", [get_assume_role(), *puts]
 
 
-def create_native_stack_profile_tasks():
-    """py-spy profiles for the native stack's hot sync benchmarks.
+def _native_stack_profile_task(python_version: str, name_suffix: str = "") -> EvgTask:
+    """py-spy profiles for the native stack's hot benchmarks.
 
-    Profiles TestFindOneByID, TestRunCommand, and
-    TestFindManyAndEmptyCursor in both arms (collapsed stacks +
-    speedscope), then prints a leaf-frame analysis into the task log and
-    uploads the profile tarball.
+    Profiles TestFindOneByID, TestRunCommand, TestFindManyAndEmptyCursor,
+    TestLargeDocInsertOne (the one unattributed 3.14t row), and
+    TestFindManyAndEmptyCursor8Threads (the sharded key cache's 3.14t
+    confirmation) in both arms (collapsed stacks + speedscope), then the
+    async suite's high-concurrency contrast (FindManyAndEmptyCursor80Tasks
+    vs the 1-task form), then prints a leaf-frame analysis into the task
+    log and uploads the profile tarball.
     """
     vars = dict(
         VERSION="v8.0-perf",
         SSL="nossl",
         TOPOLOGY="replica_set",
-        UV_PYTHON=PERF_PYTHON_VERSION,
+        UV_PYTHON=python_version,
         UV_PYTHON_PREFERENCE="only-managed",
     )
     server_func = FunctionCall(func="run server", vars=vars)
@@ -1490,8 +1516,6 @@ def create_native_stack_profile_tasks():
         include_expansions_in_env=[
             "UV_PYTHON",
             "UV_PYTHON_PREFERENCE",
-            "FFI_REPO",
-            "FFI_BRANCH",
             # Profiling-window knobs for a patch to override; the script
             # defaults to its short 20-iteration window when unset.
             "NUM_ITERATIONS",
@@ -1501,15 +1525,28 @@ def create_native_stack_profile_tasks():
         args=[".evergreen/scripts/native_stack_profile.sh"],
     )
     upload_func = FunctionCall(func="upload native stack profiles")
-    task = EvgTask(
-        name="native-stack-profile",
+    return EvgTask(
+        name=f"native-stack-profile{name_suffix}",
         tags=["native-stack-profile"],
         # Build time straddles an hour on a cold perf host (Rust
         # toolchain + cargo caches); the profiling itself is minutes.
         exec_timeout_secs=7200,
         commands=[server_func, profile_func, upload_func],
     )
-    return [task]
+
+
+def create_native_stack_profile_tasks():
+    return [_native_stack_profile_task(PERF_PYTHON_VERSION)]
+
+
+def create_native_stack_profile_314t_tasks():
+    """Free-threaded (3.14t) arm of the profile task.
+
+    The pattern is PYTHON-6301's rerun: same script, the managed
+    free-threaded interpreter via UV_PYTHON="3.14t". Profiles the
+    3.14t-specific rows the GIL build cannot see.
+    """
+    return [_native_stack_profile_task("3.14t", name_suffix="-314t")]
 
 
 def create_upload_native_stack_profiles_func():
