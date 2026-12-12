@@ -1,5 +1,6 @@
 use pyo3::exceptions::PyException;
 use pyo3::prelude::*;
+use pyo3::pybacked::PyBackedBytes;
 use pyo3::types::PyBytes;
 use std::str::FromStr;
 use std::sync::{Arc, RwLock};
@@ -170,6 +171,39 @@ pub(crate) fn split_bson_stream(buf: &[u8]) -> PyResult<Vec<bson::RawDocumentBuf
         out.push(
             bson::RawDocumentBuf::from_bytes(buf[pos..pos + size].to_vec()).map_err(to_pyerr)?,
         );
+        pos += size;
+    }
+    Ok(out)
+}
+
+/// Walks a length-prefixed BSON document stream WITHOUT copying: each
+/// yielded `RawDocument` is a borrowed view into `buf`. For insert_many
+/// this halves the ingest copies — the crate's eager
+/// `to_raw_document_buf` conversion (a single memcpy per document) is
+/// then the only copy, where the v1 path copied every document once
+/// here (`to_vec`) and once again in the crate. The views borrow the
+/// buffer for as long as the caller's future owns its `PyBackedBytes`
+/// handle; the crate materializes its owned documents eagerly at
+/// `insert_many()` call time (the session-lock await may precede that,
+/// which is covered by the future owning the handle). Note the async
+/// caller's malformed-stream errors surface at await time rather than
+/// at call time.
+pub(crate) fn stream_docs(buf: &[u8]) -> PyResult<Vec<&bson::RawDocument>> {
+    let mut out = Vec::new();
+    let mut pos = 0usize;
+    while pos < buf.len() {
+        if buf.len() - pos < 5 {
+            return Err(to_pyerr(format!(
+                "truncated BSON document at offset {pos}"
+            )));
+        }
+        let size = u32::from_le_bytes(buf[pos..pos + 4].try_into().unwrap()) as usize;
+        if size < 5 || pos + size > buf.len() {
+            return Err(to_pyerr(format!(
+                "invalid BSON document length {size} at offset {pos}"
+            )));
+        }
+        out.push(bson::RawDocument::from_bytes(&buf[pos..pos + size]).map_err(to_pyerr)?);
         pos += size;
     }
     Ok(out)
@@ -355,7 +389,12 @@ impl SyncClient {
         command: &[u8],
         session: Option<&SyncSession>,
     ) -> PyResult<Bound<'py, PyBytes>> {
-        let doc = doc_from_bytes(command)?;
+        // Raw request side: one memcpy into the crate's RawDocumentBuf —
+        // no Document decode, and run_raw_command passes the bytes through
+        // without the re-serialize run_command(Document) does
+        // (the C's equivalent is mongo-c-driver PR 2620; the raw-command
+        // API itself is RUST-2555 / mongo-rust-driver #1894, v3.11.0).
+        let doc = bson::RawDocumentBuf::from_bytes(command.to_vec()).map_err(to_pyerr)?;
         let rt = runtime()?;
         let inner = self.inner.clone();
         let db = db.to_string();
@@ -367,16 +406,24 @@ impl SyncClient {
                     Some(s) => {
                         let mut guard = s.lock().await;
                         database
-                            .run_command(doc)
+                            .run_raw_command(doc)
                             .session(&mut *guard)
+                            .as_raw()
                             .await
                             .map_err(raise_driver_error)
                     }
-                    None => database.run_command(doc).await.map_err(raise_driver_error),
+                    None => database
+                        .run_raw_command(doc)
+                        .as_raw()
+                        .await
+                        .map_err(raise_driver_error),
                 }
             })
         })?;
-        let bytes = doc_to_bytes(out)?;
+        // Raw reply: skip the Document decode and re-encode
+        // (the C's equivalent is mongo-c-driver PR 2620; the raw-command
+        // API itself is RUST-2555 / mongo-rust-driver #1894, v3.11.0).
+        let bytes = out.into_bytes();
         Ok(PyBytes::new(py, &bytes))
     }
 
@@ -427,10 +474,9 @@ impl SyncClient {
         py: Python<'py>,
         db: &str,
         coll: &str,
-        documents: &[u8],
+        documents: PyBackedBytes,
         session: Option<&SyncSession>,
     ) -> PyResult<Bound<'py, PyBytes>> {
-        let docs = split_bson_stream(documents)?;
         let rt = runtime()?;
         let inner = self.inner.clone();
         let db = db.to_string();
@@ -438,7 +484,15 @@ impl SyncClient {
         let sess = session.map(|s| s.session.clone());
         let out = py.detach(move || {
             rt.block_on(async move {
-                let collection = inner.database(&db).collection::<bson::RawDocumentBuf>(&coll);
+                // Zero-copy ingest: `documents` (the caller's encoded
+                // stream, kept alive by the PyBackedBytes handle owned by
+                // this future) is walked into borrowed views; the crate's
+                // eager conversion into its own RawDocumentBuf is the only
+                // remaining copy. The buffer handle is owned by the future
+                // itself, so the views' borrow is covered for the whole
+                // call, session-lock await included.
+                let docs = stream_docs(&documents)?;
+                let collection = inner.database(&db).collection::<&bson::RawDocument>(&coll);
                 let result = match &sess {
                     Some(s) => {
                         let mut guard = s.lock().await;

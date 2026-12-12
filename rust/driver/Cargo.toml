@@ -11,7 +11,7 @@ crate-type = ["cdylib"]
 [dependencies]
 pyo3 = { version = "0.29" }
 pyo3-async-runtimes = { version = "0.29", features = ["tokio-runtime"] }
-mongodb = "=3.10.1"
+mongodb = "=3.11.0"
 # The mongodb crate depends on bson 2.x; use the same major so the
 # Document types unify (bson 3 would fork the graph).
 bson = "2"

@@ -6,8 +6,9 @@ use std::future::Future;
 use std::sync::Arc;
 
 use pyo3::prelude::*;
+use pyo3::pybacked::PyBackedBytes;
 
-use crate::{doc_from_bytes, doc_to_bytes, raise_driver_error, runtime, split_bson_stream, to_pyerr};
+use crate::{doc_from_bytes, doc_to_bytes, raise_driver_error, runtime, split_bson_stream, stream_docs, to_pyerr};
 
 tokio::task_local! {
     static TASK_LOCALS: std::cell::OnceCell<pyo3_async_runtimes::TaskLocals>;
@@ -163,20 +164,32 @@ impl AsyncClient {
         let inner = self.inner.clone();
         let sess = session.map(|s| s.lazy.clone());
         future_into_py(py, async move {
-            let doc = doc_from_bytes(&command)?;
+            // Raw request side: the Vec moves straight into the crate's
+            // RawDocumentBuf (zero-copy) — no Document decode, and
+            // run_raw_command passes the bytes through without the
+            // re-serialize run_command(Document) does
+            // (the C's equivalent is mongo-c-driver PR 2620; the raw-command
+        // API itself is RUST-2555 / mongo-rust-driver #1894, v3.11.0).
+            let doc = bson::RawDocumentBuf::from_bytes(command).map_err(to_pyerr)?;
             let database = inner.database(&db);
             let out = match &sess {
                 Some(s) => {
                     let mut guard = s.lock().await?;
                     database
-                        .run_command(doc)
+                        .run_raw_command(doc)
                         .session(&mut *guard)
+                        .as_raw()
                         .await
                         .map_err(raise_driver_error)?
                 }
-                None => database.run_command(doc).await.map_err(raise_driver_error)?,
+                None => database
+                    .run_raw_command(doc)
+                    .as_raw()
+                    .await
+                    .map_err(raise_driver_error)?,
             };
-            doc_to_bytes(out)
+            // Raw reply: skip the Document decode and re-encode.
+            Ok(out.into_bytes())
         })
     }
 
@@ -220,14 +233,20 @@ impl AsyncClient {
         py: Python<'py>,
         db: String,
         coll: String,
-        documents: Vec<u8>,
+        documents: PyBackedBytes,
         session: Option<&AsyncSession>,
     ) -> PyResult<Bound<'py, PyAny>> {
         let inner = self.inner.clone();
-        let docs = split_bson_stream(&documents)?;
         let sess = session.map(|s| s.lazy.clone());
         future_into_py(py, async move {
-            let collection = inner.database(&db).collection::<bson::RawDocumentBuf>(&coll);
+            // Zero-copy ingest: borrowed views over the caller's stream
+            // (kept alive by the PyBackedBytes handle owned by this
+            // future); the crate's eager conversion is the only remaining
+            // copy. The buffer handle is owned by the future itself, so
+            // the views' borrow is covered for the whole operation,
+            // session-lock await included.
+            let docs = stream_docs(&documents)?;
+            let collection = inner.database(&db).collection::<&bson::RawDocument>(&coll);
             let result = match &sess {
                 Some(s) => {
                     let mut guard = s.lock().await?;
