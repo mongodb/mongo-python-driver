@@ -1029,8 +1029,18 @@ impl KeyCache {
 /// cross-thread contention is zero by construction, hit rates are
 /// unchanged, and thread exit is trivial. Stripes beyond the thread
 /// count simply stay empty.
+///
+/// Stripe capacity: the decode benchmarks (flat_bson: 145 keys,
+/// full_bson: 91) showed 64 direct-mapped slots collapse a thread's hit
+/// rate to ~10% — every pass evicts a colliding key, so the decode pays
+/// the full miss path (fresh string, validation walk, store) almost
+/// always, single- and multi-threaded alike (FlatDecoding 0.66x,
+/// FullDecoding 0.79x on 3.14t, PYTHON-6314). 2048 slots put the same
+/// documents at ~93%+ (a hit costs an incref; a miss costs several
+/// allocations) at ~250KB per decoding thread, allocated only by
+/// threads that actually decode.
 const KEY_CACHE_SHARDS: usize = 256;
-const KEY_CACHE_STRIPE_SLOTS: usize = 64;
+const KEY_CACHE_STRIPE_SLOTS: usize = 2048;
 
 static KEY_CACHE: [Mutex<KeyCache>; KEY_CACHE_SHARDS] =
     [const { Mutex::new(KeyCache::new()) }; KEY_CACHE_SHARDS];

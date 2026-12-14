@@ -1011,7 +1011,7 @@ def test_field_name_cache_eviction():
         return h
 
     def sharded_slot(raw):
-        return fnv1a(raw) & 0x3F  # KEY_CACHE_STRIPE_SLOTS - 1
+        return fnv1a(raw) & 0x7FF  # KEY_CACHE_STRIPE_SLOTS - 1
 
     keys = [f"k{i}".encode() for i in range(2048)]
     slots = {}
