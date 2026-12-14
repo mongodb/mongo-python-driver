@@ -6,8 +6,8 @@ on native PyO3 bindings to the Rust driver:
 
 - **Rust driver core over PyO3:** `rust/driver/` builds `_rdriver`,
   which wraps the released [mongodb Rust
-  crate](https://github.com/mongodb/mongo-rust-driver) (3.10.1, the
-  same core the PYTHON-6301 FFI replay used). Connection pooling,
+  crate](https://github.com/mongodb/mongo-rust-driver) (3.11.0; the
+  PYTHON-6301 FFI replay used 3.10.1). Connection pooling,
   server selection, the wire protocol, sessions, transactions, and
   cursors run in Rust. The sync API blocks on the crate's global
   fork-aware tokio runtime with the GIL released; the async API bridges
