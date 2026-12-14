@@ -14,10 +14,13 @@ async tables from the verification run
 Verdict in one line: **go on the 3.11 sync and async arms** under the
 ±3% parity threshold with the explicit accepted-regression list. The
 314t arm is priced: the per-thread-stripe fix is confirmed
-(FindOneByID8Threads 1.18x), and the arm's remaining decode-path
-regressions (FlatDecoding 0.66x, FullDecoding 0.79x) are real,
-unattributed, and bounded by a fresh 314t profile as the last open
-condition.
+(FindOneByID8Threads 1.18x), and the arm's decode-path regressions are
+fixed and attributed — the key-cache stripe capacity (64 slots) was the
+cause, and at 2048 slots the rows re-measure at parity (FlatDecoding
+1.02x, FullDecoding 0.99x, patch run
+[6b201f7f281d7300072101e7](https://spruce.corp.mongodb.com/version/6b201f7f281d7300072101e7/tasks));
+the two 314t cursor rows (0.87x / 0.92x) remain bounded by a fresh 314t
+profile as the last open condition.
 
 ## What the combined stack is
 
@@ -95,9 +98,9 @@ against the same replica set. `n/a` marks the known native-arm skips
 | FindManyAndEmptyCursor8Threads | 56.8 | 1.54x |
 | FindOneByID | 6.4 | 1.02x |
 | FindOneByID8Threads | 5.9 | 3.89x |
-| FlatDecoding | 298.5 | 1.09x |
+| FlatDecoding | 297.7 | 1.01x |
 | FlatEncoding | 335.3 | 1.62x |
-| FullDecoding | 107.3 | 0.99x |
+| FullDecoding | 104.7 | 1.01x |
 | FullEncoding | 197.7 | 1.19x |
 | GridFsDownload | 583.1 | n/a |
 | GridFsMultiFileDownload | 1725.4 | n/a |
@@ -123,6 +126,17 @@ against the same replica set. `n/a` marks the known native-arm skips
 | SmallDocClientBulkMixedOps | 0.8 | 0.99x |
 | SmallDocCollectionBulkInsert | 33.8 | 0.94x |
 | SmallDocInsertOne | 0.7 | 0.93x |
+
+FlatDecoding and FullDecoding come from the stripe-capacity follow-up
+run ([version
+6b201f7f281d7300072101e7](https://spruce.corp.mongodb.com/version/6b201f7f281d7300072101e7/tasks),
+2026-12-14: 4 full-length passes of the two rows,
+[3.11 sync log](https://spruce.corp.mongodb.com/task/mongo_python_driver_native_rust_stack_perf_sync_native_stack_perf_sync_patch_38abdcfb44edee842025fcfc4f97e075cb776be2_6b201f9474efc80007bf2cf9_26_12_14_16_55_51/logs?execution=0))
+with the key cache at 2048 slots per thread (the other rows are the
+verification run's, measured at 64 slots — the 3.11 table predates the
+stripe change, and the capacity difference only matters for documents
+with more distinct keys than a stripe holds; see the profile
+attributions).
 
 
 ### Async suite (3.11): base vs PyO3
@@ -166,7 +180,14 @@ primary `NetworkTimeout` 20 minutes into a base pass — no client crash
 in either); execution 1 is the first clean pass. Both columns come from
 this run: its base arm is its own control (same host, same replica
 set), so the ratios pair within the run, and the base MB/s values are
-this run's, not the verification run's.
+this run's, not the verification run's. FlatDecoding and FullDecoding
+are re-measured from the stripe-capacity follow-up run
+([version
+6b201f7f281d7300072101e7](https://spruce.corp.mongodb.com/version/6b201f7f281d7300072101e7/tasks),
+2026-12-14: 4 full-length passes of the two rows, same variant and
+methodology, key cache at 2048 slots per thread instead of 64 — the
+stripe run measured the 64-slot collapse, and the follow-up prices the
+fix; see the profile attributions).
 
 | Benchmark | Base MB/s | PyO3 vs base |
 | --- | --- | --- |
@@ -176,9 +197,9 @@ this run's, not the verification run's.
 | FindManyAndEmptyCursor8Threads | 257.5 | 0.87x |
 | FindOneByID | 5.9 | 1.10x |
 | FindOneByID8Threads | 27.9 | 1.18x |
-| FlatDecoding | 269.1 | 0.66x |
+| FlatDecoding | 268.6 | 1.02x |
 | FlatEncoding | 331.1 | 1.51x |
-| FullDecoding | 99.8 | 0.79x |
+| FullDecoding | 99.2 | 0.99x |
 | FullEncoding | 199.7 | 1.34x |
 | GridFsDownload | 802.1 | n/a |
 | GridFsMultiFileDownload | 511.8 | n/a |
@@ -234,6 +255,25 @@ Findings:
   the fix: FindOneByID8Threads 1.18x (33.0 vs 27.9 MB/s) and
   FindManyAndEmptyCursor8Threads 0.87x — the 0.23-0.24x collapse is
   gone; the cursor row's remaining gap has no post-stripe profile yet.
+- **The key cache's third iteration (stripe capacity):** the per-thread
+  stripe shipped at 64 direct-mapped slots, which collapsed a decoder's
+  hit rate on the micro-benchmark documents (flat 145 keys, full 91:
+  ~2.3 keys contend per slot, ~10% hits vs ~98% at the FFI branch's
+  8,192-slot hash-sharded geometry) — miss-heavy decode pays a fresh
+  string, a second UTF-8 walk, a store, and a lock per key, and
+  free-threaded dict insertion amplifies it: FlatDecoding 0.66x,
+  FullDecoding 0.79x on 3.14t (the same code also read ~0.76x/0.87x
+  locally on 3.11 — the 3.11 table above predates the stripe change).
+  Attributed by A/B: the FFI branch runs the same `_rbson` decode with
+  the old geometry and measured 1.02x/0.93x on the same hosts, and a
+  local 3.14t rebuild swapping only the geometry moved the rows
+  0.62x→0.87x / 0.79x→0.98x. The fix keeps the per-thread stripes and
+  sizes them for the single-thread case — `KEY_CACHE_STRIPE_SLOTS`
+  64→2048 (~250KB per decoding thread; the local 8-thread decode probe
+  shows no convoy return, and flat throughput at 8 threads improves
+  47% over 64 slots, from fewer misses). The follow-up run prices it
+  on the perf hosts: FlatDecoding 1.02x / FullDecoding 0.99x on 3.14t
+  and 1.01x / 1.01x on 3.11 (the 3.11 rows above are from that run).
 
 ## Regression analysis and the go/no-go recommendation
 
@@ -247,7 +287,7 @@ show the largest gains: sync 8Threads find_one 3.89x and run_command
 The amortized cursor path wins on both GIL builds (1.18-1.20x, 1.54x at
 8 threads). Rust BSON encodes are faster than the C codec on all three
 document shapes (Deep 1.68-1.79x, Flat 1.51-1.62x, Full 1.17-1.19x),
-and DeepDecoding wins 1.35x (FlatDecoding 1.09x, FullDecoding 0.99x —
+and DeepDecoding wins 1.35x (FlatDecoding 1.01x, FullDecoding 1.01x —
 parity). The client-`bulkWrite` insert rows win 1.02-1.25x, and
 mixed-ops `bulk_write` is a 1.92-2.28x (collection path) / 0.95-0.99x
 (client path) outcome after the routing fix. On 3.14t the encodes lead
@@ -279,19 +319,20 @@ SmallDocBulkMixedOps reaches 1.96x.
    cost is the async machinery per se; closing it would require a
    synchronous socket fast path outside tokio in the Rust core (a
    driver-core architecture change, out of scope for the bindings).
-3. **Free-threaded arm (3.14t): FlatDecoding 0.66x, FullDecoding 0.79x,
-   FindManyAndEmptyCursor8Threads 0.87x, FindManyAndEmptyCursor 0.92x.**
-   The stripe-lock convoy is priced and closed: after the
-   per-thread-stripe fix, FindOneByID8Threads lands at 1.18x (from
-   0.23-0.24x before sharding). What remains is 314t-specific and
-   decode-heavy — the same rows read 1.09x / 0.99x / 1.54x / 1.20x on
-   3.11 — and no post-stripe 314t profile exists, so these four carry
-   no attribution yet; a fresh 314t profile is the condition for
-   closing them. The arm's other regressions carry the accepted 3.11
-   causes (wait orchestration, crate assembly): RunCommand 0.92x,
-   LargeDocBulkInsert 0.86x, LargeDocCollectionBulkInsert 0.93x,
-   LargeDocInsertOne 0.95x, SmallDocBulkInsert 0.95x,
-   SmallDocClientBulkMixedOps 0.95x.
+3. **Free-threaded arm (3.14t): FindManyAndEmptyCursor8Threads 0.87x,
+   FindManyAndEmptyCursor 0.92x.** The decode rows that used to head
+   this list are fixed and re-measured at parity (FlatDecoding 1.02x,
+   FullDecoding 0.99x — the key-cache stripe capacity, see the profile
+   attributions). The stripe-lock convoy is priced and closed: after
+   the per-thread-stripe fix, FindOneByID8Threads lands at 1.18x (from
+   0.23-0.24x before sharding). The two cursor rows are
+   314t-specific — they read 1.54x / 1.20x on 3.11 — and no post-stripe
+   314t profile exists, so they carry no attribution yet; a fresh 314t
+   profile is the condition for closing them. The arm's other
+   regressions carry the accepted 3.11 causes (wait orchestration,
+   crate assembly): RunCommand 0.92x, LargeDocBulkInsert 0.86x,
+   LargeDocCollectionBulkInsert 0.93x, LargeDocInsertOne 0.95x,
+   SmallDocBulkInsert 0.95x, SmallDocClientBulkMixedOps 0.95x.
 
 **Not-run set (bounds the claim):** GridFS via the `_GRIDFS_TESTS` guard
 (GridFsUpload/GridFsDownload — ×2 sync, ×2 async; the native surface
@@ -308,14 +349,17 @@ models; every regression is attributed with a named cause and a bounded
 fix path; the not-run set is explicit. **The 3.14t arm is priced:** the
 per-thread-stripe run (2026-12-12) confirms the key-cache fix
 (FindOneByID8Threads 1.18x) and shows the encodes leading (Deep 1.77x,
-Flat 1.51x, Full 1.34x); its decode-path regressions (FlatDecoding
-0.66x, FullDecoding 0.79x, FindManyAndEmptyCursor8Threads 0.87x) are
-real, unattributed, and bounded by a fresh 314t profile as the
+Flat 1.51x, Full 1.34x); its decode-path regressions are fixed —
+FlatDecoding 0.66x and FullDecoding 0.79x were the key-cache stripe
+capacity, and at 2048 slots per thread the rows re-measure at parity
+(1.02x / 0.99x, patch run 2026-12-14). The remaining 314t rows
+(FindManyAndEmptyCursor8Threads 0.87x, FindManyAndEmptyCursor 0.92x)
+are real, unattributed, and bounded by a fresh 314t profile as the
 follow-up condition before the 314t arm counts as go. Conditions
 carried into PYTHON-6162: the accepted-regression list above, the
 crate-ingest floor (RUST gap 6 — a driver-core change to lift), the T3
 bulkWrite and T5 cursor-attribution tickets, a post-stripe 314t
-decode/cursor profile, and the
+cursor profile, and the
 fork-safety/GridFS/TLS RUST tickets.
 
 ## PYTHON-6314 accepted regressions (PyO3 binding layer)
