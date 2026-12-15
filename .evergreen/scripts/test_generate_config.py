@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 import generate_config
 import generate_config_utils
+import yaml
 
 SUITE_FAMILIES = {
     "test-encryption": "encryption",
@@ -380,7 +381,7 @@ def test_non_standard_cov_tasks_have_no_cov_companions():
 
 
 def test_fuzz_task_wiring():
-    """Test the fuzz task wiring: regression runs on PRs, the full flows run only on mainline."""
+    """Test the fuzz task wiring: regression runs on PRs, the full flows on commits and patches."""
     tasks = {task.name: task for task in all_tasks() if "fuzz" in (task.tags or [])}
     assert sorted(tasks) == [
         "fuzz-corpus-capture",
@@ -394,7 +395,7 @@ def test_fuzz_task_wiring():
     variants = generate_config.create_fuzz_variants()
     assert len(variants) == 1
     fuzzing = variants[0]
-    assert not fuzzing.tags
+    assert fuzzing.tags == ["pr"]
     assert fuzzing.batchtime == generate_config_utils.BATCHTIME_DAY
     # All four flows share the variant, with the capture ref's weekly
     # batchtime overriding the variant's daily one.
@@ -453,7 +454,7 @@ def test_fuzz_task_wiring():
     for var in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"):
         assert var in env_vars, f"capture subprocess missing {var}"
     # The capture no longer keys off is_patch: manual patch runs must
-    # capture too, and the weekly variant never runs in a PR build.
+    # capture too, and the capture task never runs in a PR build.
     assert "is_patch" not in env_vars
     # The capture fuzzes natively into the corpus capture_corpus.py harvests.
     capture_commands = tasks["fuzz-corpus-capture"].commands
@@ -462,6 +463,27 @@ def test_fuzz_task_wiring():
     assert capture_commands[2].params["args"] == ["fuzz/run_native.sh", "fuzz-scratch/corpus"]
     assert "FUZZ_MAX_TIME" in capture_commands[2].params["include_expansions_in_env"]
     assert capture_commands[3] is capture
+    # The pr-tagged variant selects every task on PR builds, so the full
+    # flows keep off PRs through allowed_requesters (PYTHON-6283). The
+    # regression task runs on every PR.
+    assert tasks["fuzz-regression"].allowed_requesters is None
+    for name in ("fuzz-python-full", "fuzz-native-full", "fuzz-corpus-capture"):
+        assert tasks[name].allowed_requesters == ["commit", "patch"], name
+
+
+def test_allowed_requesters_survive_generation():
+    """The generated config keeps the requester restrictions (PYTHON-6283)."""
+    tasks_yml = Path(__file__).parents[1] / "generated_configs" / "tasks.yml"
+    tasks = yaml.safe_load(tasks_yml.read_text())["tasks"]
+    by_name = {task["name"]: task for task in tasks}
+    assert by_name["backport-pr"]["allowed_requesters"] == ["commit"]
+    for name in ("fuzz-python-full", "fuzz-native-full", "fuzz-corpus-capture"):
+        assert by_name[name]["allowed_requesters"] == ["commit", "patch"], name
+    # The spec resync also opens an automated PR, so it is restricted in the
+    # hand-written config the same way backport-pr is.
+    config_yml = Path(__file__).parents[1] / "config.yml"
+    config_tasks = {task["name"]: task for task in yaml.safe_load(config_yml.read_text())["tasks"]}
+    assert config_tasks["resync_specs"]["allowed_requesters"] == ["commit"]
 
 
 def test_load_balancer_marker_selection(monkeypatch):
