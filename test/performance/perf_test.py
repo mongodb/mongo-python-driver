@@ -97,7 +97,7 @@ result_data: list = []
 def tearDownModule():
     output = json.dumps(result_data, indent=4)
     if OUTPUT_FILE:
-        with open(OUTPUT_FILE, "w") as opf:
+        with open(OUTPUT_FILE, "w", encoding="utf-8") as opf:
             opf.write(output)
     else:
         print(output)
@@ -226,7 +226,10 @@ class MicroTest(PerformanceTest):
     def setUp(self):
         super().setUp()
         # Location of test data.
-        with open(os.path.join(TEST_PATH, os.path.join("extended_bson", self.dataset))) as data:
+        with open(
+            os.path.join(TEST_PATH, os.path.join("extended_bson", self.dataset)),
+            encoding="utf-8",
+        ) as data:
             self.file_data = data.read()
 
 
@@ -351,7 +354,8 @@ class TestDocument(PerformanceTest):
         super().setUp()
         # Location of test data.
         with open(
-            os.path.join(TEST_PATH, os.path.join("single_and_multi_document", self.dataset))
+            os.path.join(TEST_PATH, os.path.join("single_and_multi_document", self.dataset)),
+            encoding="utf-8",
         ) as data:
             self.document = json.loads(data.read())
 
@@ -590,14 +594,14 @@ def proc_init(client_kwargs):
 
 def insert_json_file(filename):
     assert proc_client is not None
-    with open(filename) as data:
+    with open(filename, encoding="utf-8") as data:
         coll = proc_client.perftest.corpus
         coll.insert_many([json.loads(line) for line in data])
 
 
 def insert_json_file_with_file_id(filename):
     documents = []
-    with open(filename) as data:
+    with open(filename, encoding="utf-8") as data:
         for line in data:
             doc = json.loads(line)
             doc["file"] = filename
