@@ -310,7 +310,7 @@ def create_tests():
             create_test = create_document_test
 
         for filename in filenames:
-            with open(os.path.join(dirpath, filename)) as test_stream:
+            with open(os.path.join(dirpath, filename), encoding="utf-8") as test_stream:
                 test_cases = json.load(test_stream)["tests"]
 
             fname = os.path.splitext(filename)[0]
