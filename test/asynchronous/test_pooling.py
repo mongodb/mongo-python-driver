@@ -33,7 +33,7 @@ from pymongo import AsyncMongoClient, message, timeout
 from pymongo.errors import AutoReconnect, ConnectionFailure, DuplicateKeyError
 from pymongo.hello import HelloCompat
 from pymongo.lock import _async_create_lock
-from pymongo.monitoring import ConnectionClosedReason, _EventListeners
+from pymongo.monitoring import ConnectionClosedReason, PoolClosedEvent, _EventListeners
 from pymongo.pool_shared import _async_wrap_socket_tls
 from test.asynchronous.utils import async_get_pool, async_joinall, flaky
 
@@ -991,6 +991,40 @@ class TestPoolCloseCancellation(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(closed.wait(), timeout=2)
         self.assertEqual(reasons[0], [ConnectionClosedReason.POOL_CLOSED])
         self.assertEqual(reasons[1], [ConnectionClosedReason.POOL_CLOSED])
+
+    @unittest.skipUnless(not _IS_SYNC, "cancellation is async-only")
+    async def test_close_cancellation_still_publishes_pool_closed_event(self):
+        # A caller cancelled mid-close still gets the PoolClosedEvent: the
+        # pool is already CLOSED, so no later close() would publish it.
+        started = asyncio.Event()
+        proceed = asyncio.Event()
+        published = asyncio.Event()
+
+        class SignalingListener(CMAPListener):
+            def pool_closed(self, event):
+                super().pool_closed(event)
+                published.set()
+
+        listener = SignalingListener()
+        pool = Pool(("localhost", 27017), PoolOptions(event_listeners=_EventListeners([listener])))
+
+        class FakeConn:
+            async def close_conn(self, reason):
+                if not started.is_set():
+                    started.set()
+                    await proceed.wait()
+
+        pool.conns = [FakeConn()]
+        task = asyncio.create_task(pool.close())  # type: ignore[func-returns-value]
+        await started.wait()
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+        proceed.set()
+
+        # The shielded gather finishes detached from the cancelled caller.
+        await asyncio.wait_for(published.wait(), timeout=5)
+        self.assertEqual([type(event) for event in listener.events][-1], PoolClosedEvent)
 
 
 if __name__ == "__main__":

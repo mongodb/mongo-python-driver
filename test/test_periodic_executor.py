@@ -236,6 +236,49 @@ class TestPeriodicExecutor(UnitTest):
             "close() did not interrupt the executor's wait",
         )
 
+    @unittest.skipUnless(_IS_SYNC, "The asyncio executor's close cancels the task")
+    def test_close_between_check_and_wait_observed_promptly(self):
+        # A stop signaled between the run loop's stop-check and its wait must
+        # not cost a full min_interval sleep.
+        min_interval = 2.0
+
+        def target():
+            return True
+
+        executor = self._make_executor(interval=60.0, min_interval=min_interval, target=target)
+        module = importlib.import_module(type(executor).__module__)
+        real_time = module.time
+        calls = 0
+
+        class StopBetweenCheckAndWait:
+            # Fires close() in the worker thread between the run loop's
+            # stop-check and the condition acquisition. The reentrancy guard
+            # then swallows the wake notify.
+            def monotonic(self):
+                nonlocal calls
+                calls += 1
+                if calls == 2:
+                    executor.close()
+                return real_time.monotonic()
+
+            def __getattr__(self, name):
+                return getattr(real_time, name)
+
+        with mock.patch.object(module, "time", StopBetweenCheckAndWait()):
+            executor.open()
+            start = time.monotonic()
+            # A timeout shorter than min_interval: join() only returns early
+            # when the worker thread has exited.
+            executor.join(timeout=1.0)
+            elapsed = time.monotonic() - start
+
+        self.assertLess(
+            elapsed,
+            min_interval / 2,
+            "the worker slept a full min_interval past a stop signaled "
+            "between its stop-check and its wait",
+        )
+
     def test_close_then_reopen_live_thread_respects_interval(self):
         # A live-thread reopen must reset the stop signal, or the target spins.
         if _IS_SYNC:

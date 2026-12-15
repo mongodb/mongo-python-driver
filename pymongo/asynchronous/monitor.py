@@ -183,6 +183,16 @@ class Monitor(MonitorBase):
         super().signal_close()
         self._rtt_monitor.gc_safe_close()
 
+    async def reset_pools(self) -> None:
+        """Reset the heartbeat and RTT pools without joining the executors.
+
+        The fork recovery calls this in the child, where the executor tasks
+        belong to the parent's event loop and close() would join them for
+        nothing.
+        """
+        await self._pool.reset()
+        await self._rtt_monitor._pool.reset()
+
     def cancel_check(self) -> None:
         """Cancel any concurrent hello check.
 

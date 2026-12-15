@@ -513,19 +513,23 @@ class Pool(_AgnosticBasePool["Connection"]):
         # publishing the PoolClearedEvent.
         if close:
             if not _IS_SYNC:
-                # Shield the gather from a cancelled caller: the sockets are
-                # already detached from the pool, so a cancelled close would
-                # leak them.
-                asyncio.shield(
+                # Shield the gather from a cancelled caller: the detached
+                # sockets would leak. Publish the event inside the shield
+                # too: the pool is already CLOSED, so no later close()
+                # would publish it.
+
+                def _close_and_publish() -> None:
                     asyncio.gather(
                         *[conn.close_conn(ConnectionClosedReason.POOL_CLOSED) for conn in sockets],  # type: ignore[func-returns-value]
                         return_exceptions=True,
                     )
-                )
+                    self._telemetry.pool_closed()
+
+                asyncio.shield(_close_and_publish())
             else:
                 for conn in sockets:
                     conn.close_conn(ConnectionClosedReason.POOL_CLOSED)
-            self._telemetry.pool_closed()
+                self._telemetry.pool_closed()
         elif not _IS_SYNC:
             # Shielded as above: a cancelled reset would leak the sockets.
             asyncio.shield(

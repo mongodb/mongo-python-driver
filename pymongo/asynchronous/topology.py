@@ -161,6 +161,10 @@ class Topology(_AgnosticTopologyBase[Pool, Server]):
                         # and never stop in the child: each join would burn
                         # its timeout for nothing. Signal only.
                         await server.signal_close()
+                        # Unlike close(), signal_close() never resets the
+                        # monitor pools: the parent's sockets stay open in
+                        # the child.
+                        await server._monitor.reset_pools()
                 # Reset the session pool to avoid duplicate sessions in
                 # the child process.
                 self._session_pool.reset()

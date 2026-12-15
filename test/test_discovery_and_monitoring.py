@@ -33,6 +33,7 @@ from typing import Any
 from pymongo.errors import ConnectionFailure
 from pymongo.operations import _Op
 from pymongo.server_selectors import writable_server_selector
+from pymongo.synchronous.monitor import Monitor
 from pymongo.synchronous.pool import Connection
 from test.helpers import ConcurrentRunner
 from test.utils_shared import delay
@@ -853,6 +854,55 @@ class TestForkRecovery(UnitTest):
             self.assertEqual(calls, ["close"])
         else:
             self.assertEqual(calls, ["signal_close"])
+
+    @unittest.skipUnless(not _IS_SYNC, "The sync fork branch calls close()")
+    def test_fork_recovery_resets_monitor_pools(self):
+        # The fork recovery must reset the heartbeat and RTT pools:
+        # signal_close() stops the executors but never touches their sockets.
+        topology = create_mock_topology("mongodb://a:27017,b:27017")
+        calls = []
+
+        for server in topology._servers.values():
+            monitor = server._monitor
+
+            def spy_reset_pools(_monitor=monitor):
+                calls.append(_monitor)
+
+            monitor.reset_pools = spy_reset_pools
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            topology._pid = os.getpid() - 1
+            topology.open()
+
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(
+            {id(call) for call in calls},
+            {id(server._monitor) for server in topology._servers.values()},
+        )
+
+    def test_reset_pools(self):
+        # The fork recovery calls reset_pools() without joining the executors.
+        topology = Topology(TopologySettings([("a", 27017)]))
+        monitor = Monitor(
+            ServerDescription(("a", 27017)),
+            topology,
+            topology._create_pool_for_monitor(("a", 27017)),
+            TopologySettings([("a", 27017)]),
+        )
+        resets = []
+
+        for pool in (monitor._pool, monitor._rtt_monitor._pool):
+            original = pool.reset
+
+            def spy_reset(original=original):
+                resets.append(original)
+                original()
+
+            pool.reset = spy_reset
+
+        monitor.reset_pools()
+        self.assertEqual(len(resets), 2)
 
 
 class TestMonitorCleanup(UnitTest):

@@ -320,6 +320,11 @@ class PeriodicExecutor:
                 try:
                     while not self._stopped and time.monotonic() < deadline:
                         with self._stop_condition:
+                            if self._stopped:
+                                # close() may run between the loop's
+                                # stop-check and this acquisition, so the
+                                # wake notify is lost.
+                                break
                             self._stop_condition.wait(self._min_interval)
                         if self._event:
                             break  # Early wake.

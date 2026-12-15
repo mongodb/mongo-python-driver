@@ -73,6 +73,9 @@ class DummyMonitor:
     def signal_close(self):
         self.opened = False
 
+    async def reset_pools(self):
+        pass
+
     def open(self):
         self.opened = True
 

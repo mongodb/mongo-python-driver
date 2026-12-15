@@ -30,6 +30,7 @@ from asyncio import StreamReader, StreamWriter
 from pathlib import Path
 from typing import Any
 
+from pymongo.asynchronous.monitor import Monitor
 from pymongo.asynchronous.pool import AsyncConnection
 from pymongo.errors import ConnectionFailure
 from pymongo.operations import _Op
@@ -858,6 +859,55 @@ class TestForkRecovery(AsyncUnitTest):
             self.assertEqual(calls, ["close"])
         else:
             self.assertEqual(calls, ["signal_close"])
+
+    @unittest.skipUnless(not _IS_SYNC, "The sync fork branch calls close()")
+    async def test_fork_recovery_resets_monitor_pools(self):
+        # The fork recovery must reset the heartbeat and RTT pools:
+        # signal_close() stops the executors but never touches their sockets.
+        topology = await create_mock_topology("mongodb://a:27017,b:27017")
+        calls = []
+
+        for server in topology._servers.values():
+            monitor = server._monitor
+
+            async def spy_reset_pools(_monitor=monitor):
+                calls.append(_monitor)
+
+            monitor.reset_pools = spy_reset_pools
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            topology._pid = os.getpid() - 1
+            await topology.open()
+
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(
+            {id(call) for call in calls},
+            {id(server._monitor) for server in topology._servers.values()},
+        )
+
+    async def test_reset_pools(self):
+        # The fork recovery calls reset_pools() without joining the executors.
+        topology = Topology(TopologySettings([("a", 27017)]))
+        monitor = Monitor(
+            ServerDescription(("a", 27017)),
+            topology,
+            topology._create_pool_for_monitor(("a", 27017)),
+            TopologySettings([("a", 27017)]),
+        )
+        resets = []
+
+        for pool in (monitor._pool, monitor._rtt_monitor._pool):
+            original = pool.reset
+
+            async def spy_reset(original=original):
+                resets.append(original)
+                await original()
+
+            pool.reset = spy_reset
+
+        await monitor.reset_pools()
+        self.assertEqual(len(resets), 2)
 
 
 class TestMonitorCleanup(AsyncUnitTest):
