@@ -12,8 +12,11 @@ Bug fixes
   instead of the intended error message naming the option and the accepted
   values when a non-class value, such as an instance or a string, was passed
   (`PYTHON-6298`_).
+- Fixed a bug where :class:`~pymongo.asynchronous.mongo_client.AsyncMongoClient` leaked a socket
+  when a connection attempt was cancelled while connecting (`PYTHON-6313`_).
 
 .. _PYTHON-6298: https://jira.mongodb.org/browse/PYTHON-6298
+.. _PYTHON-6313: https://jira.mongodb.org/browse/PYTHON-6313
 
 Changes in Version 4.20.3 (2026/12/10)
 --------------------------------------
