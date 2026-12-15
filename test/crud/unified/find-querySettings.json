@@ -1,0 +1,117 @@
+{
+  "description": "find-querySettings",
+  "schemaVersion": "1.0",
+  "runOnRequirements": [
+    {
+      "minServerVersion": "9.0"
+    }
+  ],
+  "createEntities": [
+    {
+      "client": {
+        "id": "client0",
+        "observeEvents": [
+          "commandStartedEvent"
+        ]
+      }
+    },
+    {
+      "database": {
+        "id": "database0",
+        "client": "client0",
+        "databaseName": "crud-tests"
+      }
+    },
+    {
+      "collection": {
+        "id": "collection0",
+        "database": "database0",
+        "collectionName": "coll0"
+      }
+    }
+  ],
+  "tests": [
+    {
+      "description": "find with querySettings",
+      "operations": [
+        {
+          "name": "find",
+          "object": "collection0",
+          "arguments": {
+            "filter": {
+              "x": {
+                "$gt": 1
+              }
+            },
+            "querySettings": {
+              "queryFramework": "classic"
+            }
+          }
+        }
+      ],
+      "expectEvents": [
+        {
+          "client": "client0",
+          "events": [
+            {
+              "commandStartedEvent": {
+                "command": {
+                  "find": "coll0",
+                  "filter": {
+                    "x": {
+                      "$gt": 1
+                    }
+                  },
+                  "querySettings": {
+                    "queryFramework": "classic"
+                  }
+                },
+                "commandName": "find",
+                "databaseName": "crud-tests"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "description": "findOne with querySettings",
+      "operations": [
+        {
+          "name": "findOne",
+          "object": "collection0",
+          "arguments": {
+            "filter": {
+              "_id": 1
+            },
+            "querySettings": {
+              "queryFramework": "classic"
+            }
+          }
+        }
+      ],
+      "expectEvents": [
+        {
+          "client": "client0",
+          "events": [
+            {
+              "commandStartedEvent": {
+                "command": {
+                  "find": "coll0",
+                  "filter": {
+                    "_id": 1
+                  },
+                  "querySettings": {
+                    "queryFramework": "classic"
+                  }
+                },
+                "commandName": "find",
+                "databaseName": "crud-tests"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -29,8 +29,7 @@ from pymongo._telemetry import _CommandTelemetry
 from pymongo.asynchronous.encryption import _Encrypter
 from pymongo.asynchronous.helpers import _handle_reauth
 from pymongo.asynchronous.pool import AsyncConnection
-from pymongo.errors import OperationFailure
-from pymongo.helpers_shared import _REAUTHENTICATION_REQUIRED_CODE
+from pymongo.errors import _REAUTHENTICATION_REQUIRED_CODE, OperationFailure
 from pymongo.logger import _COMMAND_LOGGER, _SERVER_SELECTION_LOGGER
 from pymongo.message import _randint
 from pymongo.operations import InsertOne
