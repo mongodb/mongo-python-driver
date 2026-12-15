@@ -525,7 +525,7 @@ class Pool(_AgnosticBasePool["AsyncConnection"]):
                     )
                     self._telemetry.pool_closed()
 
-                await asyncio.shield(_close_and_publish())
+                await asyncio.shield(_close_and_publish())  # type: ignore[func-returns-value]
             else:
                 for conn in sockets:
                     await conn.close_conn(ConnectionClosedReason.POOL_CLOSED)
