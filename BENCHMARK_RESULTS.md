@@ -449,3 +449,72 @@ PYTHON-6162 ticket) and hardened the benchmark harness for remote
 targets (a 30-second probe timeout, one connect retry, an auth-real
 `getCmdLineOpts` probe, and a loud `ConnectionFailure` carrying the
 connection attempts).
+
+## Resource footprint (the profile subset, plaintext, 2026-12-16)
+
+The resource-usage experiment replicates the native stack's (#3282):
+per-test peak RSS (the harness resets the kernel's VmHWM high-water
+before each test), thread counts (`/proc/self/task`), and socket
+counts (`/proc/self/fd` links), with `malloc_trim(0)` between
+iterations so retained-free allocator pages do not ratchet the
+high-water. Runs: the profile subset on 3.11 and 3.14t
+([6b22e61d](https://spruce.corp.mongodb.com/version/6b22e61d8237be0007691813/tasks))
+and the async cursor rows
+([6b22e622](https://spruce.corp.mongodb.com/version/6b22e6229773b0000757f5e9/tasks)),
+all green, plaintext (the thread/socket structure is
+client-configuration, not TLS-dependent). Threads and sockets are
+end-of-test samples; RSS is the per-test peak.
+
+**Sync 3.11:**
+
+| Benchmark | threads b/n | sockets b/n | peak RSS MB b/n |
+| --- | --- | --- | --- |
+| RunCommand | 9/18 | 7/10 | 50/60 |
+| FindOneByID | 9/18 | 7/10 | 87/129 |
+| LargeDocInsertOne | 9/18 | 7/10 | 107/180 |
+| FindManyAndEmptyCursor | 9/18 | 7/10 | 153/220 |
+| FindManyAndEmptyCursor8Threads | 9/18 | 14/17 | 781/627 |
+
+**Sync 3.14t:**
+
+| Benchmark | threads b/n | sockets b/n | peak RSS MB b/n |
+| --- | --- | --- | --- |
+| RunCommand | 9/18 | 7/10 | 157/91 |
+| FindOneByID | 9/18 | 7/10 | 165/163 |
+| LargeDocInsertOne | 9/18 | 7/10 | 193/226 |
+| FindManyAndEmptyCursor | 9/18 | 7/10 | 251/391 |
+| FindManyAndEmptyCursor8Threads | 9/18 | 14/17 | 1061/1034 |
+
+**Async 3.11 (the high-concurrency rows):**
+
+| Benchmark | threads b/n | sockets b/n | peak RSS MB b/n |
+| --- | --- | --- | --- |
+| FindManyAndEmptyCursor | 13/23 | 16/19 | 149/135 |
+| FindManyAndEmptyCursor80Tasks | 13/19 | 36/28 | 367/1694 |
+
+Findings, read against the native stack's matching table (its
+resource-profile run 6b229221, the same subset and design):
+
+- **Threads: the two stacks are structurally identical** — 9 base /
+  18 native on every sync row (the tokio runtime's per-core workers),
+  13/19-23 on the async rows. The 2x standing thread cost belongs to
+  the shared runtime model, not to either binding. The one divergence:
+  the FFI's async 80-task arm holds 19 threads where the native stack's
+  holds 36.
+- **Sockets: near-identical** — 7/10 on the single-connection rows,
+  14/17 at 8 threads, 36/28 at 80 tasks (the native pool serves the
+  fan-out from fewer connections). The FFI's async single-cursor row
+  holds fewer (19 against the native stack's 31).
+- **Memory: the async 80-task row is the headline on both stacks, and
+  the FFI's peak is about a quarter of the native stack's** — 1694 MB
+  against 4346 MB (3.11), over the same ~350-370 MB base. The FFI's
+  async path holds less per-task state: its GIL-held batch decode
+  runs in Python against the batch buffer rather than materializing
+  per-task reply copies in the core. Single-thread rows sit in the
+  same band on both stacks (RunCommand 60 vs 58, FindOneByID 129 vs
+  144, LargeDocInsertOne 180 vs 129), the 8-thread cursor is at
+  parity (627 vs 613), and the single amortized cursor runs higher on
+  the FFI (220 vs 152).
+- The subset run's throughput ratios are small-sample (20 iterations,
+  10-second floors, one 80-task iteration per pass) and do not amend
+  the full-length record above.

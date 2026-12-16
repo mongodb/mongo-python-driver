@@ -216,7 +216,9 @@ class AsyncClientContext:
         # embedded credential).
         uri_host = "://" in str(host)
         initial_port = None if uri_host else port
-        uri_creds = parse_uri(str(host))["username"]
+        # parse_uri refuses a bare host (InvalidURI); the URI's credentials
+        # only matter when the host IS a URI.
+        uri_creds = parse_uri(str(host))["username"] if uri_host else ""
         initial_kwargs = {}
         if os.environ.get("DB_REQUIRE_AUTH") and not uri_creds:
             initial_kwargs = {

@@ -289,6 +289,47 @@ ratios (at plaintext parity, with the sync 8-thread amortized cursor
 narrowing 1.51x to 1.10x) are consistent with each other, and TLS
 changes no stack or integration-model decision.
 
+**Resource footprint (threads, sockets, memory — the FFI stack's
+replication of the native stack's experiment, 2026-12-16):** both
+spikes measured per-test peak RSS, thread counts, and socket counts
+over the same plaintext profile subset (the FFI run
+[6b22e61d](https://spruce.corp.mongodb.com/version/6b22e61d8237be0007691813/tasks)
+/ [6b22e622](https://spruce.corp.mongodb.com/version/6b22e6229773b0000757f5e9/tasks);
+the native stack's 6b229221). The standing costs are the same model on
+both stacks: 2x the OS threads on the native arm (9/18 on every sync
+row — the tokio per-core workers, idle in the profiles), near-identical
+socket counts (7/10 single-connection, 14/17 at 8 threads, 36/28 at 80
+tasks), and single-thread RSS in the same band. Two differences: at 80
+async tasks the FFI arm holds 19 threads where the native stack's
+holds 36; and the memory headline — the 80-task find peaks at 1694 MB
+on the FFI arm against the native stack's 4346 MB (3.11) over the same
+~350-370 MB base. The FFI's GIL-held batch decode runs in Python
+against the batch buffer; the native stack's per-task reply copies in
+the core (RUST gap 7's memory face) hold roughly 2.5x more at that
+concurrency. The detail tables live in the FFI stack's
+BENCHMARK_RESULTS.md.
+
+**Atlas +srv over WAN — the experiment both stacks ran, with
+converging results.** Each spike ran the RunCommand/FindOneByID
+families against the team's Atlas dev cluster over `mongodb+srv://`
+(SRV + implied TLS + auth, each arm resolving SRV itself — the base
+through dnspython, the cores through their own hickory resolvers):
+the FFI run
+[6b22b603](https://spruce.corp.mongodb.com/version/6b22b6037c9dae0007cc767f/tasks)
+(the native arm needed the URI delegation's TLS/credential overlay
+guarded), the native stack's run
+[6b22ead1](https://spruce.corp.mongodb.com/version/6b22ead179c01700074f0925/tasks)
+(its native pass needed a `build_uri` fix — the URI-host merge dropped
+the separating `@` on embedded credentials; a third instance of the
+URI-handling bug class). The readings agree: the single-shot rows are
+at parity (FFI 1.06-1.09x, native 0.99-1.02x), the threaded rows win
+about 2x (FFI 1.92/2.36x, native 1.99/2.16x), and the resource rows
+hold the local profile (9/18 threads, 7/10 sockets, same RSS bands).
+**The loopback single-shot regressions are loopback artifacts**: the
+block_on handoff that costs ~1% of an operation on loopback is
+invisible when every operation waits on the network — the
+production read of the single-shot family is parity on both stacks.
+
 **Verdict:** both spikes return GO for the Rust-core direction on
 3.11 with attributed regressions, and the native stack reads go on
 all three arms on the full-length TLS basis. The TLS-conditioned
@@ -471,7 +512,9 @@ be merged before any production claim.
 
 The two integration models are within about 1% of each other at the
 boundary, and both carry the same architecture-inherent single-shot
-cost, so the Rust-core verdict does not depend on the choice.
+cost on loopback — which the Atlas +srv runs show is a loopback
+artifact: at real WAN RTT both stacks' single-shot rows are at parity
+— so the Rust-core verdict does not depend on the choice.
 Elsewhere the data separates them, on the full-length TLS basis both
 spikes now carry. The native stack is ahead on concurrency (3.90-3.95x
 versus 3.04-3.10x on the threaded sync rows, 2.53-3.70x versus
