@@ -157,8 +157,6 @@ native arm (GridFS ×2-4, JsonMulti ×2, mp.Pool ×4, the known gaps).
 | FullDecoding | 105.6 | 101.7 | 0.96x |
 | FullEncoding | 201.8 | 237.3 | 1.18x |
 | GridFsDownload | 557.5 | n/a | n/a |
-| GridFsMultiFileDownload | 1464.0 | n/a | n/a |
-| GridFsMultiFileUpload | 411.0 | n/a | n/a |
 | GridFsUpload | 244.8 | n/a | n/a |
 | JsonDeepDecoding | 63.5 | 64.9 | 1.02x |
 | JsonDeepEncoding | 25.8 | 25.6 | 0.99x |
@@ -166,19 +164,14 @@ native arm (GridFS ×2-4, JsonMulti ×2, mp.Pool ×4, the known gaps).
 | JsonFlatEncoding | 50.9 | 51.0 | 1.00x |
 | JsonFullDecoding | 21.3 | 21.7 | 1.02x |
 | JsonFullEncoding | 20.5 | 20.6 | 1.01x |
-| JsonMultiExport | 87.5 | n/a | n/a |
-| JsonMultiImport | 190.0 | n/a | n/a |
 | LargeDocBulkInsert | 100.5 | 111.1 | 1.11x |
 | LargeDocClientBulkInsert | 83.4 | 101.7 | 1.22x |
-| LargeDocCollectionBulkInsert | 101.9 | 112.2 | 1.10x |
 | LargeDocInsertOne | 102.2 | 101.2 | 0.99x |
 | RunCommand | 0.1 | 0.1 | 0.87x |
 | RunCommand8Threads | 0.1 | 0.2 | 3.26x |
 | SmallDocBulkInsert | 33.4 | 34.8 | 1.04x |
-| SmallDocBulkMixedOps | 0.4 | 0.7 | 1.94x |
 | SmallDocClientBulkInsert | 25.4 | 30.1 | 1.19x |
 | SmallDocClientBulkMixedOps | 0.8 | 0.7 | 0.93x |
-| SmallDocCollectionBulkInsert | 33.3 | 34.0 | 1.02x |
 | SmallDocInsertOne | 0.7 | 0.7 | 0.93x |
 
 ### Async suite (3.11, full-length)
@@ -196,7 +189,6 @@ native arm (GridFS ×2-4, JsonMulti ×2, mp.Pool ×4, the known gaps).
 | GridFsUpload | 221.2 | n/a | n/a |
 | LargeDocBulkInsert | 99.4 | 110.0 | 1.11x |
 | LargeDocClientBulkInsert | 82.9 | 115.2 | 1.39x |
-| LargeDocCollectionBulkInsert | 99.9 | 113.6 | 1.14x |
 | LargeDocInsertOne | 94.9 | 89.9 | 0.95x |
 | LargeDocInsertOneUnlimitedTasks | 168.9 | 149.9 | 0.89x |
 | RunCommand | 0.0 | 0.0 | 0.99x |
@@ -204,10 +196,8 @@ native arm (GridFS ×2-4, JsonMulti ×2, mp.Pool ×4, the known gaps).
 | RunCommand8Tasks | 0.1 | 0.1 | 2.21x |
 | RunCommandUnlimitedTasks | 0.0 | 0.1 | 2.06x |
 | SmallDocBulkInsert | 32.1 | 33.9 | 1.06x |
-| SmallDocBulkMixedOps | 0.3 | 0.7 | 2.36x |
 | SmallDocClientBulkInsert | 24.0 | 29.1 | 1.21x |
 | SmallDocClientBulkMixedOps | 0.7 | 0.7 | 0.97x |
-| SmallDocCollectionBulkInsert | 31.7 | 32.5 | 1.02x |
 | SmallDocInsertOne | 0.6 | 0.5 | 0.94x |
 | SmallDocInsertOneUnlimitedTasks | 0.8 | 1.9 | 2.51x |
 
@@ -226,8 +216,6 @@ native arm (GridFS ×2-4, JsonMulti ×2, mp.Pool ×4, the known gaps).
 | FullDecoding | 101.9 | 95.1 | 0.93x |
 | FullEncoding | 203.3 | 239.5 | 1.18x |
 | GridFsDownload | 651.1 | n/a | n/a |
-| GridFsMultiFileDownload | 499.6 | n/a | n/a |
-| GridFsMultiFileUpload | 275.4 | n/a | n/a |
 | GridFsUpload | 261.9 | n/a | n/a |
 | JsonDeepDecoding | 53.0 | 52.8 | 1.00x |
 | JsonDeepEncoding | 31.1 | 31.0 | 1.00x |
@@ -235,19 +223,14 @@ native arm (GridFS ×2-4, JsonMulti ×2, mp.Pool ×4, the known gaps).
 | JsonFlatEncoding | 50.2 | 46.8 | 0.93x |
 | JsonFullDecoding | 20.3 | 20.1 | 0.99x |
 | JsonFullEncoding | 23.7 | 23.5 | 0.99x |
-| JsonMultiExport | 84.7 | n/a | n/a |
-| JsonMultiImport | 175.0 | n/a | n/a |
 | LargeDocBulkInsert | 93.0 | 99.8 | 1.07x |
 | LargeDocClientBulkInsert | 76.3 | 93.5 | 1.23x |
-| LargeDocCollectionBulkInsert | 94.2 | 102.7 | 1.09x |
 | LargeDocInsertOne | 94.4 | 87.3 | 0.93x |
 | RunCommand | 0.1 | 0.1 | 0.94x |
 | RunCommand8Threads | 0.3 | 0.3 | 1.01x |
 | SmallDocBulkInsert | 30.6 | 32.3 | 1.06x |
-| SmallDocBulkMixedOps | 0.4 | 0.7 | 1.90x |
 | SmallDocClientBulkInsert | 22.3 | 28.5 | 1.28x |
 | SmallDocClientBulkMixedOps | 0.8 | 0.7 | 0.96x |
-| SmallDocCollectionBulkInsert | 30.4 | 30.9 | 1.02x |
 | SmallDocInsertOne | 0.7 | 0.6 | 0.90x |
 
 ### Handoff decomposition micro-check (run_command / find_one, ops/s)
@@ -287,10 +270,9 @@ show the largest gains: sync 8Threads find_one 3.19x and run_command
 RunCommand/FindOneByID/InsertOne (8, 80, and unlimited tasks). The
 amortized cursor path wins on the GIL builds (1.03-1.12x, 1.36x at
 8 threads). Rust BSON encodes are faster than the C codec on all three
-document shapes (Deep 1.38-1.68x, Flat 1.30-1.50x, Full 1.18x),
-client-bulk inserts win 1.19-1.39x on all three arms, and mixed-ops
-bulk_write is a win at the collection level (SmallDocBulkMixedOps
-1.90-2.36x). The free-threaded arm shows the codec advantage holds
+document types (Deep 1.38-1.68x, Flat 1.30-1.50x, Full 1.18x), and
+client-bulk inserts win 1.19-1.39x on all three arms. The
+free-threaded arm shows the codec advantage holds
 without the GIL.
 
 **Accepted regressions (each attributed, none actionable within this
@@ -321,7 +303,7 @@ architecture):**
    0.93-0.97x.** The two-tier routing runs ordered all-insert batches
    through the batched insert_many path and every other mix through
    the server-side `bulkWrite` command (one round trip, ordered or
-   unordered, at both the client and collection levels). The remaining
+   unordered, at the client level). The remaining
    gap is double serialization (Python encodes each op to BSON, the FFI
    parses it into a `Document` tree plus `WriteModel`, and the operation
    layer re-serializes it into the command body); the zero-copy ops path
@@ -361,12 +343,18 @@ architecture):**
 **Watch items, within or near the noise floor:** FullDecoding
 0.93-0.96x, Json* 0.92-1.02x, LargeDocInsertOneUnlimitedTasks 0.89x.
 
+**Removed from the tables:** the collection-level `bulk_write` rows
+(CollectionBulkInsert and the collection mixed-ops row — collection
+bulk_write is not supported by the prototype) and the mp.Pool
+parallel rows (JsonMulti*, GridFsMultiFile* — fork-safety; the base
+arm's numbers for them are not comparable without the native arm).
+
 **Not-run set (bounds the claim):** GridFS (×2 sync, ×2 async, the FFI
 surface has no GridFS), JsonMulti* (×2, the mp.Pool fork-safety gap),
 mp.Pool parallel ×4 (fork-safety).
 
 **Recommendation: GO** for the Rust-core direction (PYTHON-6162). The
-concurrency, codec, amortized-path, and mixed-ops wins are large and
+concurrency, codec, and amortized-path wins are large and
 reproducible, every regression is attributed with a named cause and a
 bounded fix path, the not-run set is explicit, and the single-shot gap
 is sized by the fast-path prototype. Conditions carried into
@@ -381,3 +369,83 @@ the residual is the per-batch wait orchestration, measured by the 314t
 profile). The PyO3 binding migration remains a code-health play
 (binding ceremony ~1% of the op, no performance delta), not a condition
 of this verdict.
+
+## TLS full-length results (the production-reflective basis)
+
+Most production connections run TLS, so the study was re-run with TLS on
+the wire: the same three tasks at full-length defaults with `--param
+SSL=ssl` ([TLS version 6b2177a5](https://spruce.corp.mongodb.com/version/6b2177a57c9dae0007cec871/tasks),
+2026-12-15, all three arms green; the drivers-evergreen-tools `basic-ssl`
+replica set, weak client-cert validation, rustls inside `libmongodb`).
+The TLS effect per benchmark is the quotient of the native/base ratio
+under TLS over the plaintext ratio from the tables above; each table's
+codec rows are the no-network control.
+
+**Sync 3.11 — TLS costs the native stack 0-6%.** Codec control 0.98-1.01;
+RunCommand 0.87x to **0.85x** (quotient 0.98), SmallDocInsertOne 0.93x to
+**0.89x** (0.96), the amortized cursor rows 1.12x/1.36x to
+**1.05x/1.30x** (0.94-0.96), the threaded wins 3.19x/3.26x to
+**3.04x/3.10x** (0.95), encodes and bulk rows 0.98-1.00. The
+regressions under TLS stay in the same single-shot wait-orchestration
+family as plaintext, ~2-4 points deeper.
+
+**Async 3.11 — TLS costs nothing.** Every quotient is at or above 0.98:
+RunCommand 0.99x to **1.06x**, FindManyAndEmptyCursor 1.03x to **1.17x**,
+SmallDocInsertOneUnlimitedTasks 2.51x to **3.23x**,
+LargeDocInsertOneUnlimitedTasks 0.89x to **1.02x** (the watch item
+closed); the async 8/80-task rows are unchanged (0.86-0.89x to
+0.87-0.90x — the GIL-held-callback mechanism is orthogonal to TLS).
+The improvement is overstated by a four-day run gap on a wobble-prone
+suite (both arms' absolutes rose); the defensible claim is TLS-neutral.
+
+**314t — the deepest effect lands on the 8-thread cursor.** Codec
+control 0.96-1.02; most rows -2 to -5%; FullDecoding reverses to a win
+(0.93x to 1.02x); and FindManyAndEmptyCursor8Threads drops 0.76x to
+**0.63x** (native 188.6 to 152.1 MB/s while the base lost 4%) — the
+per-batch wait orchestration and TLS's per-batch crypto compound on
+free-threaded threads. The runtime worker-count lever is measured and
+closed: workers=4 read **0.51x** and workers=16 **0.58x**
+([A/B versions 6b21b7ef](https://spruce.corp.mongodb.com/version/6b21b7ef0a9b8b000755a505/tasks)
+and [6b21b7f5](https://spruce.corp.mongodb.com/version/6b21b7f5d19cab0008a7a13d/tasks),
+one-benchmark focused runs), so the shipped one-worker-per-core default
+is the optimum and the row is architecture-bound.
+
+**Disposition:** the GO verdict holds under TLS — every win survives
+(3.04-3.10x threaded sync, 2.35-3.23x async concurrency,
+1.48-1.69x encodes), and the TLS-conditioned regression list
+adds one owned row: the 314t 8-thread cursor at 0.63x, riding the same
+direct-drive fix path (the sync-capable core) as the single-shot family.
+
+## Atlas +srv over WAN (production conditions, functional proof)
+
+The `mongodb+srv://` connection path was verified end to end on the perf
+hosts against the team's Atlas dev cluster
+([version 6b22b603](https://spruce.corp.mongodb.com/version/6b22b6037c9dae0007cc767f/tasks),
+2026-12-16, success, 20m26s, four full-length passes of the RunCommand
+and FindOneByID benchmarks). The FFI stack resolved the SRV records
+in-core (hickory, not dnspython), negotiated rustls TLS with the Atlas
+load balancer, authenticated SCRAM with the URI's embedded credential,
+and discovered the replica-set topology — all through the delegated
+`ClientOptions::parse` path that a scheme'd URI takes.
+
+| Benchmark           |     C MB/s | Rust MB/s |  Rust/C |
+| ------------------- | ---------- | --------- | ------- |
+| FindOneByID         |        2.0 |       2.1 |   1.09x |
+| FindOneByID8Threads |        5.7 |      11.0 |   1.92x |
+| RunCommand          |        0.0 |       0.0 |   1.06x |
+| RunCommand8Threads  |        0.1 |       0.1 |   2.36x |
+
+WAN latency dominates every row (the 60-second floors fit 3-9 of 100
+iterations), so these values are not sizing data; the run's value is
+the functional proof. The pattern is consistent with the LAN tables:
+the single-shot rows sit close to parity (the bindings' wait machinery
+is invisible at RTT scale), and the threaded rows keep most of the
+native stack's advantage even when every operation pays a network
+round trip.
+
+The experiment found and fixed two FFI-stack bugs (the URI delegation
+discarded the URI's TLS and its embedded credential — see the drafted
+PYTHON-6162 ticket) and hardened the benchmark harness for remote
+targets (a 30-second probe timeout, one connect retry, an auth-real
+`getCmdLineOpts` probe, and a loud `ConnectionFailure` carrying the
+connection attempts).

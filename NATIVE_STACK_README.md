@@ -102,6 +102,37 @@ LIBMONGODB_PATH="$LIBMONGODB_PATH" .venv/bin/python -m pytest \
   test/test_native_ffi_sync.py test/test_native_ffi_async.py -q
 ```
 
+### TLS
+
+The functional tests above run plaintext. TLS is verified separately
+against a `requireTLS` replica set using the repo's test
+certificates (`test/certificates/`):
+
+```
+rm -rf /tmp/opencode/tlsrs0 && mkdir -p /tmp/opencode/tlsrs0
+mongod --replSet tlsrs --port 27777 --bind_ip localhost \
+  --dbpath /tmp/opencode/tlsrs0 \
+  --tlsMode requireTLS --tlsCertificateKeyFile test/certificates/server.pem \
+  --tlsCAFile test/certificates/ca.pem \
+  --tlsAllowConnectionsWithoutCertificates \
+  --fork --logpath /tmp/opencode/tlsrs0/mongod.log
+mongosh "mongodb://localhost:27777/?tls=true&tlsCAFile=test/certificates/ca.pem" \
+  --quiet --eval 'rs.initiate({_id:"tlsrs", members:[{_id:0, host:"localhost:27777"}]})'
+```
+
+Then exercise the native clients with the camelCase TLS kwargs this
+layer maps (`tls`, `tlsCAFile`, `tlsCertificateKeyFile`,
+`tlsAllowInvalidCertificates`): ping, insert/find, a multi-batch
+cursor, and a committed transaction over TLS for both the sync and
+async clients; plus the negative checks — an untrusted CA must fail
+closed with `ServerSelectionTimeoutError`, and
+`tlsAllowInvalidCertificates=true` must bypass it. Verified
+2026-12-15 against mongod 8.0.40 (5/5 checks) with rustls inside
+`libmongodb`. Known TLS gaps, matching the core-owned-I/O model: no
+`ssl.SSLContext` injection, no OCSP or CRL, and the FFI's
+`tlsAllowInvalidHostnames` field is only expressible when the core is
+built with `openssl-tls`.
+
 ## Benchmark
 
 The base arm runs plain PyMongo. The native arm adds the selector

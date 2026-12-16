@@ -386,8 +386,50 @@ tasks:
             - MONGODB_FFI_SYNC_BLOCK_ON
             - MONGODB_FFI_SYNC_SPIN_US
             - MONGODB_FFI_SYNC_FAST
+            - MONGODB_FFI_WORKERS
             - BENCH_FILTER
+            - RUST_LOG
             - AFFINITY_MICRO
+        type: test
+      - func: upload native stack perf artifacts
+        vars:
+          suite: sync
+    exec_timeout_secs: 14400
+    tags: [native-stack-perf]
+
+  # Native stack perf atlas srv tests
+  - name: native-stack-perf-sync-atlas-srv
+    commands:
+      - command: subprocess.exec
+        params:
+          binary: bash
+          args:
+            - .evergreen/scripts/native_stack_full_perf.sh
+          working_dir: src
+          include_expansions_in_env:
+            - UV_PYTHON
+            - UV_PYTHON_PREFERENCE
+            - SUITE
+            - FFI_REPO
+            - FFI_BRANCH
+            - NUM_ITERATIONS
+            - MIN_ITERATION_TIME
+            - MAX_ITERATION_TIME
+            - NUM_DOCS
+            - MONGODB_FFI_CURRENT_THREAD_RUNTIME
+            - MONGODB_FFI_SPIN
+            - MONGODB_FFI_SYNC_BLOCK_ON
+            - MONGODB_FFI_SYNC_SPIN_US
+            - MONGODB_FFI_SYNC_FAST
+            - MONGODB_FFI_WORKERS
+            - BENCH_FILTER
+            - RUST_LOG
+            - AFFINITY_MICRO
+            - DB_IP
+            - DB_USER
+            - DB_PASSWORD
+            - DB_AUTH_SOURCE
+            - DB_REQUIRE_AUTH
         type: test
       - func: upload native stack perf artifacts
         vars:
@@ -426,7 +468,9 @@ tasks:
             - MONGODB_FFI_SYNC_BLOCK_ON
             - MONGODB_FFI_SYNC_SPIN_US
             - MONGODB_FFI_SYNC_FAST
+            - MONGODB_FFI_WORKERS
             - BENCH_FILTER
+            - RUST_LOG
             - AFFINITY_MICRO
         type: test
       - func: upload native stack perf artifacts
@@ -464,7 +508,9 @@ tasks:
             - MONGODB_FFI_SYNC_BLOCK_ON
             - MONGODB_FFI_SYNC_SPIN_US
             - MONGODB_FFI_SYNC_FAST
+            - MONGODB_FFI_WORKERS
             - BENCH_FILTER
+            - RUST_LOG
             - AFFINITY_MICRO
         type: test
       - func: upload native stack perf artifacts

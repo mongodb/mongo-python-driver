@@ -598,6 +598,29 @@ def create_native_stack_perf_variants():
                 "UV_PYTHON_PREFERENCE": "only-managed",
             },
         ),
+        create_variant(
+            ["native-stack-perf-sync-atlas-srv"],
+            "Native Rust Stack Perf Sync Atlas SRV",
+            host=host,
+            patch_only=True,
+            # BENCH_FILTER's default rides the variant expansions (the
+            # include_expansions_in_env list passes it); --param
+            # BENCH_FILTER overrides at patch time. DB_IP and the
+            # credentials come from --param or the project expansions.
+            expansions={
+                "SUITE": "sync",
+                "UV_PYTHON": PERF_PYTHON_VERSION,
+                "UV_PYTHON_PREFERENCE": "only-managed",
+                "BENCH_FILTER": "TestRunCommand or TestFindOneByID",
+                "DB_REQUIRE_AUTH": "1",
+                # The patch-param chain strips a URI's query string
+                # (?authSource=admin&... never reaches the script), so the
+                # script rebuilds it from DB_AUTH_SOURCE; admin is the
+                # Atlas connect cluster's auth database. A --param
+                # DB_AUTH_SOURCE overrides.
+                "DB_AUTH_SOURCE": "admin",
+            },
+        ),
     ]
 
 
@@ -1162,6 +1185,51 @@ def create_native_stack_tasks():
     return [task]
 
 
+def _perf_include_expansions(atlas=False):
+    """Return the perf script's include_expansions_in_env.
+
+    `atlas` adds the remote-target variables (a mongodb+srv:// DB_IP and
+    its credentials) for the Atlas connect-host task; unset, the local
+    replica-set tasks pass none of them.
+    """
+    return [
+        "UV_PYTHON",
+        "UV_PYTHON_PREFERENCE",
+        "SUITE",
+        "FFI_REPO",
+        "FFI_BRANCH",
+        # Benchmark knobs for a quick approximation tier; unset on the
+        # full-length run (the suites' defaults apply).
+        "NUM_ITERATIONS",
+        "MIN_ITERATION_TIME",
+        "MAX_ITERATION_TIME",
+        "NUM_DOCS",
+        # PYTHON-6301 experiment knobs, read by the Rust driver's
+        # runtime.rs / sync_ops.rs (inert for the base arm, which
+        # never loads libmongodb): the env-gated current-thread
+        # runtime, the spin-wait oneshot (isolates the futex-wake
+        # component of the cross-thread handoff), the caller-driven
+        # block_on (no spawn, no oneshot), the hybrid spin-then-park
+        # window in microseconds, the raw-blocking-socket fast path
+        # (the sync fast path prototype, FINDINGS F19), the shared
+        # runtime's worker count (the F4/F17 contention amplifier
+        # A/B), and — the Atlas task's remote target — the +srv host
+        # (DB_IP carries the mongodb+srv:// scheme; its SRV resolution
+        # and implied TLS are the thing under test), the credentials
+        # (upfront auth: DB_REQUIRE_AUTH=1; a remote target has no cmd
+        # line to inspect), and the auth source.
+        "MONGODB_FFI_CURRENT_THREAD_RUNTIME",
+        "MONGODB_FFI_SPIN",
+        "MONGODB_FFI_SYNC_BLOCK_ON",
+        "MONGODB_FFI_SYNC_SPIN_US",
+        "MONGODB_FFI_SYNC_FAST",
+        "MONGODB_FFI_WORKERS",
+        "BENCH_FILTER",
+        "RUST_LOG",
+        "AFFINITY_MICRO",
+    ] + (["DB_IP", "DB_USER", "DB_PASSWORD", "DB_AUTH_SOURCE", "DB_REQUIRE_AUTH"] if atlas else [])
+
+
 def _native_stack_perf_task(suite: str, python_version: str, name_suffix: str = ""):
     """Build one full-length native-stack perf task for a suite.
 
@@ -1184,43 +1252,7 @@ def _native_stack_perf_task(suite: str, python_version: str, name_suffix: str = 
     # on PATH). SUITE comes from the variant's expansions and selects
     # the suite and names the outputs.
     perf_func = get_subprocess_exec(
-        include_expansions_in_env=[
-            "UV_PYTHON",
-            "UV_PYTHON_PREFERENCE",
-            "SUITE",
-            "FFI_REPO",
-            "FFI_BRANCH",
-            # Benchmark knobs for a quick approximation tier; unset on
-            # the full-length run (the suites' defaults apply).
-            "NUM_ITERATIONS",
-            "MIN_ITERATION_TIME",
-            "MAX_ITERATION_TIME",
-            "NUM_DOCS",
-            # PYTHON-6301 experiment knobs, read by the Rust driver's
-            # runtime.rs / sync_ops.rs (inert for the base arm, which
-            # never loads libmongodb): the env-gated current-thread
-            # runtime, the spin-wait oneshot (isolates the
-            # futex-wake component of the cross-thread handoff), the
-            # caller-driven block_on (no spawn, no oneshot), the
-            # hybrid spin-then-park window in microseconds, and the
-            # raw-blocking-socket fast path (the sync fast path
-            # prototype, FINDINGS F19).
-            "MONGODB_FFI_CURRENT_THREAD_RUNTIME",
-            "MONGODB_FFI_SPIN",
-            "MONGODB_FFI_SYNC_BLOCK_ON",
-            "MONGODB_FFI_SYNC_SPIN_US",
-            "MONGODB_FFI_SYNC_FAST",
-            # A pytest -k expression narrowing the suite (e.g.
-            # BENCH_FILTER=TestRunCommand also matches its 8Threads
-            # sibling); unset means the whole suite.
-            "BENCH_FILTER",
-            # AFFINITY_MICRO=1 switches the task to the handoff
-            # micro-check (multi / spin / affinity arms) instead of the
-            # four full passes — the suite cannot run under the
-            # current-thread runtime (callback ops deadlock, see
-            # FINDINGS).
-            "AFFINITY_MICRO",
-        ],
+        include_expansions_in_env=_perf_include_expansions(),
         args=[".evergreen/scripts/native_stack_full_perf.sh"],
     )
     upload_func = FunctionCall(func="upload native stack perf artifacts", vars=dict(suite=suite))
@@ -1252,6 +1284,36 @@ def create_native_stack_perf_tasks():
     return [
         _native_stack_perf_task("sync", PERF_PYTHON_VERSION),
         _native_stack_perf_task("async", PERF_PYTHON_VERSION),
+    ]
+
+
+def create_native_stack_perf_atlas_srv_tasks():
+    """Add the Atlas connect host over mongodb+srv:// (the DNS-in-core test).
+
+    The only task without a "run server" step: the target is the remote
+    Atlas connect host passed as DB_IP (a mongodb+srv:// URI; its
+    credentials ride the URI or DB_USER/DB_PASSWORD with
+    DB_REQUIRE_AUTH=1). mongodb+srv implies TLS on both stacks. The
+    variant's BENCH_FILTER default narrows the suite to the
+    connection-setup and one-op surface (the RunCommand and FindOneByID
+    families); RTT dominates a remote cluster, so the read-out is
+    functional proof (SRV + TLS + auth on both arms, SRV resolution in
+    the core versus dnspython) plus connection-setup cost, not the
+    microsecond deltas. The FFI's URI path (the ffi-uri-srv branch)
+    delegates scheme'd hosts to the crate's ClientOptions::parse.
+    """
+    perf_func = get_subprocess_exec(
+        include_expansions_in_env=_perf_include_expansions(atlas=True),
+        args=[".evergreen/scripts/native_stack_full_perf.sh"],
+    )
+    upload_func = FunctionCall(func="upload native stack perf artifacts", vars=dict(suite="sync"))
+    return [
+        EvgTask(
+            name="native-stack-perf-sync-atlas-srv",
+            tags=["native-stack-perf"],
+            exec_timeout_secs=14400,
+            commands=[perf_func, upload_func],
+        )
     ]
 
 

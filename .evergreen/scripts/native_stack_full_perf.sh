@@ -165,6 +165,80 @@ mkdir -p results
 # also matches TestRunCommand8Threads); unset means the whole suite.
 echo "Benchmark knobs: NUM_ITERATIONS=${NUM_ITERATIONS:-unset(default)} MIN_ITERATION_TIME=${MIN_ITERATION_TIME:-unset(default)} MAX_ITERATION_TIME=${MAX_ITERATION_TIME:-unset(default)} NUM_DOCS=${NUM_DOCS:-unset(default)} BENCH_FILTER=${BENCH_FILTER:-unset(all benchmarks)}"
 
+# The patch-param chain strips a URI's query string (everything from the
+# first `?` onward — the Atlas +srv run proved it: the URI arrived as
+# scheme://user:pass@host/db, so authSource fell back to the path database
+# and auth failed with code 18). Rebuild the query here from the
+# DB_AUTH_SOURCE variable, which rides the task's include list and defaults
+# to admin on the Atlas variant. Skipped when the URI already carries a
+# query string. (replicaSet is deliberately not restored: the client
+# discovers the replica set from the SRV seeds without it.)
+if [ -n "${DB_IP:-}" ] && [[ "$DB_IP" == mongodb*://* && "$DB_IP" != *\?* ]]; then
+  if [ -n "${DB_AUTH_SOURCE:-}" ]; then
+    DB_IP="${DB_IP}?authSource=${DB_AUTH_SOURCE}"
+    export DB_IP
+    echo "Rebuilt URI query from DB_AUTH_SOURCE (authSource=${DB_AUTH_SOURCE})"
+  fi
+fi
+
+# The remote-target diagnostic: when DB_IP is a URI, print its SHAPE —
+# scheme, username, database, the password's length and character
+# classes — never the password itself. Auth failures against a remote
+# target are usually the URI mangled in the submission chain (the
+# agent's expansion rendering eats $ and friends); this shows it.
+if [ -n "${DB_IP:-}" ] && [[ "$DB_IP" == *"://"* ]]; then
+  SCHEME="${DB_IP%%://*}"
+  URI_REST="${DB_IP#*://}"
+  URI_USERPASS="${URI_REST%%@*}"
+  URI_USER="${URI_USERPASS%%:*}"
+  URI_HAS_PASS=0
+  case "$URI_USERPASS" in *:*) URI_HAS_PASS=1 ;; esac
+  URI_DBPATH="${URI_REST#*/}"
+  URI_DB="${URI_DBPATH%%\?*}"
+  PW="${URI_USERPASS#*:}"
+  [ "$URI_HAS_PASS" = "1" ] || PW=""
+  PW_SPECIALS=0
+  case "$PW" in *[!A-Za-z0-9]*) PW_SPECIALS=1 ;; esac
+  URI_AUTHSOURCE=""
+  case "$DB_IP" in *\?*authSource=*)
+    URI_AUTHSOURCE="${DB_IP#*\?*authSource=}"
+    URI_AUTHSOURCE="${URI_AUTHSOURCE%%&*}"
+    ;; esac
+  echo "Target diagnostic: scheme=$SCHEME user=$URI_USER password_len=${#PW} password_has_specials=$PW_SPECIALS database=${URI_DB:-<none>} hosts=${URI_REST#*@} authSource=${URI_AUTHSOURCE:-<unset>}"
+fi
+
+# Pre-flight auth A/B: one getCmdLineOpts over the same URI with the base
+# stack (plain pymongo) and the native stack (the FFI core active).
+# getCmdLineOpts requires authentication on a secured server (a ping does
+# not), so this probes the CREDENTIALS, not just connectivity.
+# Distinguishes a credentials/IP rejection at the server (both arms fail —
+# nothing in this repo can fix that) from an FFI auth bug (only the native
+# arm fails). Runs before the passes so the read-out is one line per arm
+# instead of four pytest tracebacks.
+if [ -n "${DB_IP:-}" ] && [[ "$DB_IP" == mongodb*://* ]]; then
+  for ARM in base native; do
+    ARM_ENV=()
+    [ "$ARM" = "native" ] && ARM_ENV=(PYMONGO_NATIVE=1 BSON_IMPL=rust)
+    if env "${ARM_ENV[@]}" LIBMONGODB_PATH="$LIBMONGODB_PATH" .venv/bin/python - <<PY
+import os
+from pymongo import MongoClient
+from pymongo.errors import PyMongoError
+try:
+    c = MongoClient(os.environ["DB_IP"], serverSelectionTimeoutMS=15000)
+    c.admin.command("getCmdLineOpts")
+    c.close()
+except PyMongoError as exc:
+    print(f"pre-flight auth FAILED: {type(exc).__name__} code={getattr(exc, 'code', None)}", flush=True)
+    raise SystemExit(1)
+PY
+    then
+      echo "AUTH-OK arm=$ARM"
+    else
+      echo "AUTH-FAIL arm=$ARM"
+    fi
+  done
+fi
+
 # Full-length runs (four passes in swapped order — base, native, native,
 # base — on this host. Each pass takes roughly half an hour at the
 # defaults.
@@ -173,6 +247,9 @@ run_pass() {
   local envs=()
   if [ "$native" = "native" ]; then
     envs+=(PYMONGO_NATIVE=1 BSON_IMPL=rust)
+    # --param RUST_LOG=... (e.g. mongodb=debug) rides through to the core's
+    # tracing for connect-path diagnostics.
+    [ -n "${RUST_LOG:-}" ] && envs+=(RUST_LOG="$RUST_LOG")
   fi
   echo "=== PASS $output${BENCH_FILTER:+ (filter: $BENCH_FILTER)} ==="
   env "${envs[@]}" TEST_PATH="$TEST_PATH" LIBMONGODB_PATH="$LIBMONGODB_PATH" \

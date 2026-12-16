@@ -176,10 +176,13 @@ class AsyncClientContext:
                 self._hello = await self.client.admin.command(HelloCompat.LEGACY_CMD)
         return self._hello
 
-    async def _connect(self, host, port, **kwargs):
+    async def _connect(self, host, port=None, timeout_ms=5000, **kwargs):
         kwargs.update(self.default_client_options)
+        # No positional port with a URI host — the native client's
+        # construction stays identical to a plain AsyncMongoClient(URI).
+        extra = () if port is None else (port,)
         client: AsyncMongoClient = pymongo.AsyncMongoClient(
-            host, port, serverSelectionTimeoutMS=5000, **kwargs
+            host, *extra, serverSelectionTimeoutMS=timeout_ms, **kwargs
         )
         try:
             try:
@@ -192,7 +195,7 @@ class AsyncClientContext:
             else:
                 self.connection_attempts.append(f"successfully connected client {client!r}")
             # If connected, then return client with default timeout
-            return pymongo.AsyncMongoClient(host, port, **kwargs)
+            return pymongo.AsyncMongoClient(host, *extra, **kwargs)
         except pymongo.errors.ConnectionFailure as exc:
             self.connection_attempts.append(f"failed to connect client {client!r}: {exc}")
             return None
@@ -202,15 +205,63 @@ class AsyncClientContext:
     async def _init_client(self):
         self.mongoses = []
         self.connection_attempts = []
-        self.client = await self._connect(host, port)
-
-        if HAVE_SSL and not self.client:
+        # A scheme'd DB_IP (mongodb:// or mongodb+srv://, e.g. the Atlas
+        # connect host) carries its own topology; pymongo refuses an
+        # explicit port with a URI. DB_REQUIRE_AUTH=1 passes the
+        # DB_USER/DB_PASSWORD credentials on the initial connect: a
+        # remote target has no cmd line to inspect, so auth_enabled's
+        # connect-then-detect flow cannot apply — but only when the URI
+        # does not already carry its own credentials (explicit kwargs
+        # override URI values, so blindly passing them would clobber an
+        # embedded credential).
+        uri_host = "://" in str(host)
+        initial_port = None if uri_host else port
+        uri_creds = parse_uri(str(host))["username"]
+        initial_kwargs = {}
+        if os.environ.get("DB_REQUIRE_AUTH") and not uri_creds:
+            initial_kwargs = {
+                "username": db_user,
+                "password": db_pwd,
+                "authSource": os.environ.get("DB_AUTH_SOURCE", "admin"),
+            }
+        # A remote target's first connect includes DNS (SRV), TLS
+        # handshakes to every seed, and (on the native stack) the core's
+        # runtime spin-up — the 5s local probe timeout is too tight; 30s
+        # matches the default the returned client carries.
+        self.client = await self._connect(
+            host, initial_port, timeout_ms=30000 if uri_host else 5000, **initial_kwargs
+        )
+        if uri_host and not self.client:
+            # The core labels remote connect EOFs {"SystemOverloadedError",
+            # "RetryableError"} — a dev-cluster bounce or connection-limit
+            # blip rides out with one retry after a short sleep.
+            await asyncio.sleep(5)
+            self.client = await self._connect(
+                host, initial_port, timeout_ms=30000, **initial_kwargs
+            )
+        # The TLS-detection retry exists for LOCAL servers: connect
+        # plaintext, and if that fails, try again with the test
+        # certificates. A scheme'd URI owns its own TLS semantics (the
+        # +srv scheme implies TLS; tls=true can be in the URI), so the
+        # retry must not second-guess it — the retry's local test
+        # certificates do not belong to a remote target, and the
+        # re-constructed client loses the URI's options.
+        if HAVE_SSL and not self.client and "://" not in str(host):
             # Is MongoDB configured for SSL?
-            self.client = await self._connect(host, port, **TLS_OPTIONS)
+            self.client = await self._connect(host, initial_port, **initial_kwargs, **TLS_OPTIONS)
             if self.client:
                 self.tls = True
                 self.default_client_options.update(TLS_OPTIONS)
                 self.tlsCertificateKeyFile = True
+
+        if uri_host and not self.client:
+            # A URI host has no local-server fallback and no TLS-detection
+            # retry to recover; failing silently leaves client None and the
+            # tests erroring on attribute access. Fail here with the
+            # recorded connection attempts.
+            raise pymongo.errors.ConnectionFailure(
+                f"Could not connect to remote target {host}: {self.connection_attempts}"
+            )
 
         if self.client:
             self.connected = True
@@ -229,25 +280,30 @@ class AsyncClientContext:
                 self.auth_enabled = self._server_started_with_auth()
 
             if self.auth_enabled:
-                if not IS_SRV:
+                if not IS_SRV and not uri_host:
                     # See if db_user already exists.
                     if not await self._check_user_provided():
                         await _create_user(self.client.admin, db_user, db_pwd)
 
-                if self.client:
-                    await self.client.close()
+                if not uri_host:
+                    # A scheme'd URI owns the credentials (and an explicit
+                    # port is illegal with a URI): the rebuild below would
+                    # discard the URI's working credentials for the
+                    # harness's own db_user/db_pwd.
+                    if self.client:
+                        await self.client.close()
 
-                self.client = await self._connect(
-                    host,
-                    port,
-                    username=db_user,
-                    password=db_pwd,
-                    replicaSet=self.replica_set_name,
-                    **self.default_client_options,
-                )
+                    self.client = await self._connect(
+                        host,
+                        port,
+                        username=db_user,
+                        password=db_pwd,
+                        replicaSet=self.replica_set_name,
+                        **self.default_client_options,
+                    )
 
-                # May not have this if OperationFailure was raised earlier.
-                self.cmd_line = await self.client.admin.command("getCmdLineOpts")
+                    # May not have this if OperationFailure was raised earlier.
+                    self.cmd_line = await self.client.admin.command("getCmdLineOpts")
 
             self.server_status = await self.client.admin.command("serverStatus")
 
@@ -257,22 +313,30 @@ class AsyncClientContext:
             if "setName" in hello:
                 self.replica_set_name = str(hello["setName"])
                 self.is_rs = True
-                if self.client:
-                    await self.client.close()
-                if self.auth_enabled:
-                    # It doesn't matter which member we use as the seed here.
-                    self.client = pymongo.AsyncMongoClient(
-                        host,
-                        port,
-                        username=db_user,
-                        password=db_pwd,
-                        replicaSet=self.replica_set_name,
-                        **self.default_client_options,
-                    )
-                else:
-                    self.client = pymongo.AsyncMongoClient(
-                        host, port, replicaSet=self.replica_set_name, **self.default_client_options
-                    )
+                if not uri_host:
+                    # A scheme'd URI client already monitors the full
+                    # topology; rebuilding it with an explicit port and
+                    # the harness's own credentials would discard the
+                    # URI's.
+                    if self.client:
+                        await self.client.close()
+                    if self.auth_enabled:
+                        # It doesn't matter which member we use as the seed here.
+                        self.client = pymongo.AsyncMongoClient(
+                            host,
+                            port,
+                            username=db_user,
+                            password=db_pwd,
+                            replicaSet=self.replica_set_name,
+                            **self.default_client_options,
+                        )
+                    else:
+                        self.client = pymongo.AsyncMongoClient(
+                            host,
+                            port,
+                            replicaSet=self.replica_set_name,
+                            **self.default_client_options,
+                        )
 
                 # Get the authoritative hello result from the primary.
                 self._hello = None
