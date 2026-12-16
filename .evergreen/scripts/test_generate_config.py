@@ -15,7 +15,9 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 import generate_config
 import generate_config_utils
+import pytest
 import yaml
+from pydantic import ValidationError
 
 SUITE_FAMILIES = {
     "test-encryption": "encryption",
@@ -484,6 +486,21 @@ def test_allowed_requesters_survive_generation():
     config_yml = Path(__file__).parents[1] / "config.yml"
     config_tasks = {task["name"]: task for task in yaml.safe_load(config_yml.read_text())["tasks"]}
     assert config_tasks["resync_specs"]["allowed_requesters"] == ["commit"]
+
+
+def test_shrub_models_reject_unmodeled_fields():
+    """Unmodeled fields raise instead of being silently dropped (PYTHON-6282)."""
+    cases = [
+        (generate_config.EvgTask, dict(name="task")),
+        (generate_config.EvgTaskDependency, dict(name="task")),
+        (generate_config.EvgTaskRef, dict(name="task")),
+        (generate_config.FunctionCall, dict(func="func")),
+        (generate_config_utils.BuildVariant, dict(name="variant", tasks=[])),
+        (generate_config_utils.EvgProject, dict()),
+    ]
+    for model, kwargs in cases:
+        with pytest.raises(ValidationError):
+            model(**kwargs, not_a_shrub_field="oops")
 
 
 def test_load_balancer_marker_selection(monkeypatch):

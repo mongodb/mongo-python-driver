@@ -22,6 +22,10 @@ from generate_config_utils import (
     OTHER_HOSTS,
     SYNCS,
     TOPOLOGIES,
+    EvgTask,
+    EvgTaskDependency,
+    EvgTaskRef,
+    FunctionCall,
     create_variant,
     get_assume_role,
     get_s3_put,
@@ -37,7 +41,6 @@ from generate_config_utils import (
     zip_cycle,
 )
 from shrub.v3.evg_command import (
-    FunctionCall,
     archive_targz_pack,
     attach_results,
     attach_xunit_results,
@@ -45,7 +48,6 @@ from shrub.v3.evg_command import (
     expansions_update,
     git_get_project,
 )
-from shrub.v3.evg_task import EvgTask, EvgTaskDependency, EvgTaskRef
 
 # Re-exported so the writer scans and the tests discover the per-suite
 # family creators alongside this module's own creators.
