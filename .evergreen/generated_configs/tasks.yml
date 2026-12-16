@@ -197,6 +197,8 @@ tasks:
             - AWS_SECRET_ACCESS_KEY
             - AWS_SESSION_TOKEN
         type: test
+    allowed_requesters:
+      - commit
 
   # Bson codec compare tests
   - name: bson-codec-compare
@@ -380,6 +382,40 @@ tasks:
             - MAX_ITERATION_TIME
             - NUM_DOCS
             - TEST_SELECTOR
+            - MALLOC_ARENA_MAX
+            - RUST_LOG
+        type: test
+      - func: upload native stack perf artifacts
+        vars:
+          suite: sync
+    exec_timeout_secs: 14400
+    tags: [native-stack-perf]
+
+  # Native stack perf atlas srv tests
+  - name: native-stack-perf-sync-atlas-srv
+    commands:
+      - command: subprocess.exec
+        params:
+          binary: bash
+          args:
+            - .evergreen/scripts/native_stack_full_perf.sh
+          working_dir: src
+          include_expansions_in_env:
+            - UV_PYTHON
+            - UV_PYTHON_PREFERENCE
+            - SUITE
+            - NUM_ITERATIONS
+            - MIN_ITERATION_TIME
+            - MAX_ITERATION_TIME
+            - NUM_DOCS
+            - TEST_SELECTOR
+            - MALLOC_ARENA_MAX
+            - RUST_LOG
+            - DB_IP
+            - DB_USER
+            - DB_PASSWORD
+            - DB_AUTH_SOURCE
+            - DB_REQUIRE_AUTH
         type: test
       - func: upload native stack perf artifacts
         vars:
@@ -412,6 +448,8 @@ tasks:
             - MAX_ITERATION_TIME
             - NUM_DOCS
             - TEST_SELECTOR
+            - MALLOC_ARENA_MAX
+            - RUST_LOG
         type: test
       - func: upload native stack perf artifacts
         vars:
@@ -442,6 +480,8 @@ tasks:
             - MAX_ITERATION_TIME
             - NUM_DOCS
             - TEST_SELECTOR
+            - MALLOC_ARENA_MAX
+            - RUST_LOG
         type: test
       - func: upload native stack perf artifacts
         vars:
@@ -474,6 +514,8 @@ tasks:
             - MAX_ITERATION_TIME
             - NUM_DOCS
             - TEST_SELECTOR
+            - MALLOC_ARENA_MAX
+            - RUST_LOG
             - SSL
         type: test
       - func: upload native stack perf artifacts
@@ -505,6 +547,8 @@ tasks:
             - MAX_ITERATION_TIME
             - NUM_DOCS
             - TEST_SELECTOR
+            - MALLOC_ARENA_MAX
+            - RUST_LOG
             - SSL
         type: test
       - func: upload native stack perf artifacts
@@ -536,6 +580,8 @@ tasks:
             - MAX_ITERATION_TIME
             - NUM_DOCS
             - TEST_SELECTOR
+            - MALLOC_ARENA_MAX
+            - RUST_LOG
             - SSL
         type: test
       - func: upload native stack perf artifacts

@@ -1159,63 +1159,93 @@ def create_native_stack_tasks():
     return [task]
 
 
+def _perf_include_expansions(atlas=False):
+    """Return the perf script's include_expansions_in_env.
+
+    `atlas` adds the remote-target variables (a mongodb+srv:// DB_IP and
+    its credentials) for the Atlas connect-host task; unset, the local
+    replica-set tasks pass none of them.
+    """
+    includes = [
+        "UV_PYTHON",
+        "UV_PYTHON_PREFERENCE",
+        "SUITE",
+        # Benchmark knobs for a quick approximation tier; unset on the
+        # full-length run (the suites' defaults apply).
+        "NUM_ITERATIONS",
+        "MIN_ITERATION_TIME",
+        "MAX_ITERATION_TIME",
+        "NUM_DOCS",
+        # Optional pytest -k expression narrowing the suite; unset means
+        # the whole suite.
+        "TEST_SELECTOR",
+        # The script's allocator cap (the script exports it with an
+        # overridable default; the expansion lets --param override it).
+        "MALLOC_ARENA_MAX",
+        # RUST_LOG rides to the core's tracing for connect-path
+        # diagnostics.
+        "RUST_LOG",
+    ]
+    if atlas:
+        includes += [
+            # The remote target: a mongodb+srv:// DB_IP (its SRV
+            # resolution and implied TLS are the thing under test) and
+            # the credentials (DB_REQUIRE_AUTH=1 passes them upfront; a
+            # remote target has no cmd line to inspect). DB_AUTH_SOURCE
+            # rebuilds the query the patch-param chain strips.
+            "DB_IP",
+            "DB_USER",
+            "DB_PASSWORD",
+            "DB_AUTH_SOURCE",
+            "DB_REQUIRE_AUTH",
+        ]
+    return includes
+
+
 def _native_stack_perf_task(
-    suite: str, python_version: str, name_suffix: str = "", ssl: bool = False
+    suite: str, python_version: str, name_suffix: str = "", ssl: bool = False, atlas: bool = False
 ):
     """Build one full-length native-stack perf task for a suite.
 
     `python_version` is a uv Python request (e.g. "3.11.9" or "3.14t" for
     the free-threaded build); `name_suffix` disambiguates the task name;
     `ssl` starts the server with TLS and hands the benchmark the TLS URI
-    (the server's certs come from test/certificates/ via run_server.py).
+    (the server's certs come from test/certificates/ via run_server.py);
+    `atlas` targets the remote Atlas connect host over mongodb+srv:// —
+    no "run server" step (the remote target is DB_IP).
     """
-    vars = dict(
-        VERSION="v8.0-perf",
-        SSL="ssl" if ssl else "nossl",
-        # Match the spike methodology's server: a replica set (the
-        # plan's Task 7 runs against one).
-        TOPOLOGY="replica_set",
-        UV_PYTHON=python_version,
-        UV_PYTHON_PREFERENCE="only-managed",
-    )
-    server_func = FunctionCall(func="run server", vars=vars)
-    # The script drives uv itself (setup-tests.sh + the benchmark
-    # runs), so the pinned-uv variables must be in its environment
-    # (the script sources setup-dev-env.sh to put the pinned uv first
-    # on PATH). SUITE comes from the variant's expansions and selects
-    # the suite and names the outputs.
-    includes = [
-        "UV_PYTHON",
-        "UV_PYTHON_PREFERENCE",
-        "SUITE",
-        # Benchmark knobs for a quick approximation tier; unset on
-        # the full-length run (the suites' defaults apply).
-        "NUM_ITERATIONS",
-        "MIN_ITERATION_TIME",
-        "MAX_ITERATION_TIME",
-        "NUM_DOCS",
-        # Optional pytest -k expression picking a subset of the
-        # benchmarks; unset means the full suite.
-        "TEST_SELECTOR",
-    ]
+    includes = _perf_include_expansions(atlas=atlas)
     if ssl:
         # The script's setup-tests.sh call reads SSL from its env (it
         # picks the TLS client URI + cert files); whitelisted and
         # defined (the variant's expansions) per the empty-expansion
         # hazard the generator tests document.
-        includes.append("SSL")
+        includes = [*includes, "SSL"]
     perf_func = get_subprocess_exec(
         include_expansions_in_env=includes,
         args=[".evergreen/scripts/native_stack_full_perf.sh"],
     )
     upload_func = FunctionCall(func="upload native stack perf artifacts", vars=dict(suite=suite))
+    commands = []
+    if not atlas:
+        vars = dict(
+            VERSION="v8.0-perf",
+            SSL="ssl" if ssl else "nossl",
+            # Match the spike methodology's server: a replica set (the
+            # plan's Task 7 runs against one).
+            TOPOLOGY="replica_set",
+            UV_PYTHON=python_version,
+            UV_PYTHON_PREFERENCE="only-managed",
+        )
+        commands.append(FunctionCall(func="run server", vars=vars))
+    commands += [perf_func, upload_func]
     return EvgTask(
         name=f"native-stack-perf-{suite}{name_suffix}",
         tags=["native-stack-perf"],
         # async's full-length passes overshoot 4h (see the docstring's
         # scaling note); sync stays at 4h as a fast-fail bound.
         exec_timeout_secs=28800 if suite == "async" else 14400,
-        commands=[server_func, perf_func, upload_func],
+        commands=commands,
     )
 
 
@@ -1316,6 +1346,56 @@ def create_native_stack_perf_tls_variants():
                 "UV_PYTHON_PREFERENCE": "only-managed",
             },
         ),
+    ]
+
+
+def create_native_stack_perf_atlas_srv_tasks():
+    """Add the Atlas connect host over mongodb+srv:// (the DNS-in-core test).
+
+    The only task without a "run server" step: the target is the remote
+    Atlas connect host passed as DB_IP (a mongodb+srv:// URI; its
+    credentials ride the URI or DB_USER/DB_PASSWORD with
+    DB_REQUIRE_AUTH=1). mongodb+srv implies TLS on both stacks; the
+    base resolves SRV through dnspython and the native core through its
+    own hickory resolver — that difference is the thing under test.
+    The variant's TEST_SELECTOR default narrows the suite to the
+    connection-setup and one-op surface (the RunCommand and FindOneByID
+    families); RTT dominates a remote cluster, so the read-out is
+    functional proof (SRV + TLS + auth on both arms) plus
+    connection-setup cost, not the microsecond deltas.
+    """
+    return [
+        _native_stack_perf_task("sync", PERF_PYTHON_VERSION, name_suffix="-atlas-srv", atlas=True)
+    ]
+
+
+def create_native_stack_perf_atlas_srv_variants():
+    # Patch-only Atlas twin of the sync perf variant: same perf host;
+    # DB_IP and the credentials come from --param or the project
+    # expansions. TEST_SELECTOR's default rides the variant expansions
+    # (the include_expansions_in_env list passes it); --param
+    # TEST_SELECTOR overrides at patch time.
+    host = HOSTS["perf"]
+    return [
+        create_variant(
+            ["native-stack-perf-sync-atlas-srv"],
+            "Native Rust Stack Perf Sync Atlas SRV",
+            host=host,
+            patch_only=True,
+            expansions={
+                "SUITE": "sync",
+                "UV_PYTHON": PERF_PYTHON_VERSION,
+                "UV_PYTHON_PREFERENCE": "only-managed",
+                "TEST_SELECTOR": "TestRunCommand or TestFindOneByID",
+                "DB_REQUIRE_AUTH": "1",
+                # The patch-param chain strips a URI's query string
+                # (?authSource=admin&... never reaches the script), so the
+                # script rebuilds it from DB_AUTH_SOURCE; admin is the
+                # Atlas connect cluster's auth database. A --param
+                # DB_AUTH_SOURCE overrides.
+                "DB_AUTH_SOURCE": "admin",
+            },
+        )
     ]
 
 

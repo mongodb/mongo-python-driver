@@ -795,6 +795,16 @@ def test_crypt_shared_persisted_to_env(monkeypatch, tmp_path):
     monkeypatch.setattr(setup_tests, "DRIVERS_TOOLS", str(drivers_tools))
     monkeypatch.setenv("TEST_CRYPT_SHARED", "1")
     monkeypatch.setattr(sys, "argv", ["setup_tests.py", "default"])
+    # The atlas_connect block runs when the parse resolves the test name
+    # to it; its secrets are incidental to the crypt assertions.
+    monkeypatch.setattr(
+        setup_tests,
+        "get_secrets",
+        lambda *_: {
+            "ATLAS_X509_DEV_CERT_BASE64": "Y2VydA==",
+            "ATLAS_X509_DEV": "mongodb://localhost",
+        },
+    )
 
     setup_tests.handle_test_env()
 
@@ -947,6 +957,16 @@ def test_crypt_shared_escapes_backslashes(monkeypatch, tmp_path):
     monkeypatch.setattr(setup_tests, "DRIVERS_TOOLS", str(drivers_tools))
     monkeypatch.setenv("TEST_CRYPT_SHARED", "1")
     monkeypatch.setattr(sys, "argv", ["setup_tests.py", "default"])
+    # The atlas_connect block runs when the parse resolves the test name
+    # to it; its secrets are incidental to the crypt assertions.
+    monkeypatch.setattr(
+        setup_tests,
+        "get_secrets",
+        lambda *_: {
+            "ATLAS_X509_DEV_CERT_BASE64": "Y2VydA==",
+            "ATLAS_X509_DEV": "mongodb://localhost",
+        },
+    )
     # A pre-set LD_LIBRARY_PATH proves the trailing expansion stays live
     # regardless of the runner's environment.
     monkeypatch.setenv("LD_LIBRARY_PATH", "/preset/lib")

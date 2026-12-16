@@ -69,6 +69,15 @@ def encode_docs_stream(docs: Any, codec_options: CodecOptions) -> bytes:
     return _rbson._array_of_documents_to_buffer(array_bytes)
 
 
+def _param_str(name: str, value: Any) -> str:
+    """Format one URI query param's value (bools and readPreference modes)."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if name == "readPreference" and hasattr(value, "mode"):
+        return _MODE_NAMES.get(value.mode, "primary")
+    return str(value)
+
+
 def build_uri(host: str, port: int, kwargs: Dict[str, Any]) -> str:
     """Map MongoClient kwargs onto a MongoDB connection string.
 
@@ -80,15 +89,57 @@ def build_uri(host: str, port: int, kwargs: Dict[str, Any]) -> str:
         express.
     """
     if "://" in host:
-        # Merging kwargs over a parsed connection string is upstream
-        # behavior the spike does not implement; silently ignoring them
-        # would misconfigure the client, so refuse loudly.
-        remaining = sorted(k for k in kwargs if k not in _PY_ONLY_OPTIONS and not k.startswith("_"))
-        if remaining:
+        # Merge the option kwargs over the parsed connection string
+        # (upstream semantics: explicit kwargs override URI values).
+        # The SRV/Atlas harness path connects with a scheme'd host and
+        # option kwargs (serverSelectionTimeoutMS, credentials);
+        # silently ignoring them would misconfigure the client.
+        unknown = sorted(
+            k
+            for k in kwargs
+            if k not in _PY_ONLY_OPTIONS
+            and not k.startswith("_")
+            and k not in _URI_OPTIONS
+            and k not in ("username", "password", "appname")
+        )
+        if unknown:
             raise ConfigurationError(
-                f"options cannot be combined with a connection-string host: {', '.join(remaining)}"
+                f"option(s) not supported by the native stack: {', '.join(unknown)}"
             )
-        return host
+        scheme, _, rest = host.partition("://")
+        auth, _, hostpath = rest.rpartition("@")
+        uri_path, _, uri_query = hostpath.partition("?")
+        merged: Dict[str, Any] = {}
+        for part in uri_query.split("&"):
+            if not part:
+                continue
+            name, eq, value = part.partition("=")
+            merged[name] = value if eq else None
+        if kwargs.get("username") is not None:
+            auth = quote_plus(str(kwargs["username"]))
+            if kwargs.get("password") is not None:
+                auth += f":{quote_plus(str(kwargs['password']))}"
+            auth += "@"
+        elif auth:
+            # The URI's own credentials: rpartition consumed the
+            # separating '@'; re-attach it.
+            auth += "@"
+        for name in _URI_OPTIONS:
+            if name in kwargs:
+                value = kwargs[name]
+                if value is None:
+                    continue
+                merged[name] = _param_str(name, value)
+        if "appname" in kwargs:
+            merged["appName"] = str(kwargs["appname"])
+        parts = [
+            f"{name}={quote_plus(str(value))}"
+            for name, value in merged.items()
+            if value is not None
+        ]
+        parts.extend(name for name, value in merged.items() if value is None)
+        query = "&".join(parts)
+        return f"{scheme}://{auth}{uri_path}{'?' + query if query else ''}"
 
     unknown = sorted(
         k
@@ -127,12 +178,7 @@ def build_uri(host: str, port: int, kwargs: Dict[str, Any]) -> str:
 
     parts = []
     for name, param_value in params.items():
-        if isinstance(param_value, bool):
-            strval = "true" if param_value else "false"
-        elif name == "readPreference" and hasattr(param_value, "mode"):
-            strval = _MODE_NAMES.get(param_value.mode, "primary")
-        else:
-            strval = str(param_value)
+        strval = _param_str(name, param_value)
         parts.append(f"{name}={quote_plus(strval)}")
     query = "&".join(parts)
     return f"mongodb://{auth_part}{hosts}/?{query}" if query else f"mongodb://{auth_part}{hosts}/"

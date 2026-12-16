@@ -302,6 +302,22 @@ buildvariants:
       UV_PYTHON: 3.14t
       UV_PYTHON_PREFERENCE: only-managed
 
+  # Native stack perf atlas srv tests
+  - name: native-rust-stack-perf-sync-atlas-srv
+    patch_only: true
+    tasks:
+      - name: native-stack-perf-sync-atlas-srv
+    display_name: Native Rust Stack Perf Sync Atlas SRV
+    run_on:
+      - rhel90-dbx-perf-large
+    expansions:
+      SUITE: sync
+      UV_PYTHON: 3.11.9
+      UV_PYTHON_PREFERENCE: only-managed
+      TEST_SELECTOR: TestRunCommand or TestFindOneByID
+      DB_REQUIRE_AUTH: "1"
+      DB_AUTH_SOURCE: admin
+
   # Native stack perf tls tests
   - name: native-rust-stack-perf-sync-tls
     patch_only: true

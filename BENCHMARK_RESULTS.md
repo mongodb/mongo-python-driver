@@ -439,6 +439,36 @@ Findings:
   API (hand the raw reply bytes over; a driver-core change), not an
   allocator change.
 
+## Atlas +srv experiment (WAN, 2026-12-16)
+
+The production-shaped run: the remote Atlas dev cluster over
+`mongodb+srv://` (SRV + implied TLS + auth), both arms resolving SRV
+themselves — the base through dnspython, the native core through its
+own hickory resolver ([run
+6b22ead179c01700074f0925](https://spruce.corp.mongodb.com/version/6b22ead179c01700074f0925/tasks),
+success: the pre-flight auth A/B printed AUTH-OK for both arms, then
+4 passes of the RunCommand/FindOneByID families, all green). The
+first attempt's native pass failed on a build_uri bug (the URI-host
+merge dropped the separating `@` when the URI embedded its own
+credentials — the password merged into the hostname; fixed and
+verified).
+
+| Benchmark | C MB/s | Rust MB/s | Rust/C |
+| --- | --- | --- | --- |
+| FindOneByID | 2.1 | 2.0 | 0.99x |
+| FindOneByID8Threads | 5.7 | 11.4 | 1.99x |
+| RunCommand | 0.0 | 0.0 | 1.02x |
+| RunCommand8Threads | 0.1 | 0.1 | 2.16x |
+
+**Read-out: at real WAN RTT the single-shot wait-orchestration cost
+vanishes** — RunCommand 1.02x and FindOneByID 0.99x are parity (the
+local loopback's 0.88x/0.92x rows were loopback artifacts: the
+binding's block_on handoff is invisible when every op waits on the
+network), and the threaded rows win ~2x. The resource rows on the
+remote target match the local shape (threads 9/18, sockets 7/10,
+peak RSS 54/62 to 93/152MB). The SRV resolution in the core (no
+dnspython on the native side) works.
+
 ## Profile attributions (the current profile tasks)
 
 The profile tasks sample the hot rows with py-spy
@@ -824,6 +854,29 @@ evergreen patch --project mongo-python-driver \
 
 (No FFI prerequisite: this branch builds `_rdriver` with maturin — the
 libmongodb build step and the FFI clone are gone.)
+
+**Atlas +srv experiment (the DNS-in-core test):** the
+`native-stack-perf-sync-atlas-srv` task targets the remote Atlas
+connect host over `mongodb+srv://` — the only perf task without a
+"run server" step. The harness's uri-host mode connects the scheme'd
+URI as-is (a 30s probe timeout, one remote-blip retry, no local
+TLS-detection or client rebuilds), the base arm resolves SRV through
+dnspython and the native core through its own hickory resolver, and
+the script's pre-flight auth A/B prints one line per arm before the
+passes. The variant's TEST_SELECTOR default narrows the suite to the
+RunCommand and FindOneByID families (RTT dominates a remote cluster):
+the target rides the DB_IP param from the local ATLAS_SRV_REPL_ENC
+variable; DB_AUTH_SOURCE defaults to admin (the script rebuilds the
+query the patch-param chain strips):
+
+```
+evergreen patch --project mongo-python-driver \
+  --variants native-rust-stack-perf-sync-atlas-srv \
+  --tasks native-stack-perf-sync-atlas-srv \
+  --param DB_IP="$ATLAS_SRV_REPL_ENC" \
+  --description "PYTHON-6314 Atlas SRV experiment" \
+  --uncommitted --finalize
+```
 
 The runs above were submitted exactly this way on 2026-12-11/12,
 2026-12-15, and 2026-12-16. To rerun after a code change, submit the
