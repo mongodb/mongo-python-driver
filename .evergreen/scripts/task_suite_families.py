@@ -22,14 +22,14 @@ from generate_config_utils import (
     MIN_VERSION,
     SYNCS,
     TOPOLOGIES,
+    EvgTask,
+    FunctionCall,
     get_standard_auth_ssl,
     get_suite_mode,
     get_task_name,
     get_versions_from,
     zip_cycle,
 )
-from shrub.v3.evg_command import FunctionCall
-from shrub.v3.evg_task import EvgTask
 
 # The wire-protocol compressors exercised by the compression tasks.
 COMPRESSORS = ["snappy", "zlib", "zstd"]

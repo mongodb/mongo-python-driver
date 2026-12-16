@@ -58,6 +58,9 @@ tasks:
           working_dir: src
 
   - name: resync_specs
+    # The resync opens an automated spec PR with the github app, so only
+    # mainline commit builds may run it (PYTHON-6283).
+    allowed_requesters: [commit]
     commands:
       - command: subprocess.exec
         params:
