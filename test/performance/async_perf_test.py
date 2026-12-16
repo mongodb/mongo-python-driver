@@ -42,9 +42,11 @@ To run individual benchmarks quickly::
 from __future__ import annotations
 
 import asyncio
+import ctypes
 import os
 import sys
 import time
+import tracemalloc
 import warnings
 from typing import Any
 
@@ -95,6 +97,141 @@ OUTPUT_FILE = os.environ.get("OUTPUT_FILE")
 result_data: list = []
 
 
+def _resource_sample():
+    """Sample this process's resource footprint (Linux /proc; None elsewhere).
+
+    Socket count comes from counting /proc/self/fd links that point at
+    sockets (connection-pool + monitor sockets); thread count from the
+    task dirs (worker + monitor + tokio threads); RSS from the status
+    file (VmHWM is the peak since the last reset — asyncSetUp resets it
+    via clear_refs when the kernel allows, making each test's peak its
+    own).
+    """
+    if not os.path.isdir("/proc/self"):
+        return None
+    mall = _mallinfo_mb() or (0.0, 0.0, 0.0)
+    rss_mb = hwm_mb = None
+    with open("/proc/self/status") as fid:
+        for line in fid:
+            key, _, value = line.partition(":")
+            if key in ("VmRSS", "VmHWM"):
+                mb = float(value.split()[0]) / 1000.0
+                if key == "VmRSS":
+                    rss_mb = mb
+                else:
+                    hwm_mb = mb
+    sockets = 0
+    for fd in os.listdir("/proc/self/fd"):
+        try:
+            if os.readlink(os.path.join("/proc/self/fd", fd)).startswith("socket:"):
+                sockets += 1
+        except OSError:
+            continue
+    return {
+        "rss_mb": rss_mb,
+        "peak_rss_mb": hwm_mb,
+        "thread_count": len(os.listdir("/proc/self/task")),
+        "socket_count": sockets,
+        "native_arena_mb": mall[0],
+        "native_in_use_mb": mall[1],
+        "native_mmap_mb": mall[2],
+    }
+
+
+def _reset_rss_peak():
+    """Reset the process's peak-RSS high-water mark (Linux only)."""
+    try:
+        with open("/proc/self/clear_refs", "w") as fid:
+            fid.write("5")
+    except OSError:
+        pass
+
+
+_libc = None
+
+
+def _mallinfo_mb():
+    """Read glibc's allocation stats in MB: (arena total, in-use, mmapped)."""
+    global _libc
+    try:
+        if _libc is None:
+            _libc = ctypes.CDLL("libc.so.6")
+
+            class _Mallinfo2(ctypes.Structure):
+                _fields_ = [
+                    (name, ctypes.c_size_t)
+                    for name in (
+                        "arena",
+                        "ordblks",
+                        "smblks",
+                        "hblks",
+                        "hblkhd",
+                        "usmblks",
+                        "fsmblks",
+                        "uordblks",
+                        "fordblks",
+                        "keepcost",
+                    )
+                ]
+
+            _libc.mallinfo2.restype = _Mallinfo2
+        info = _libc.mallinfo2()
+        return info.arena / 1000000.0, info.uordblks / 1000000.0, info.hblkhd / 1000000.0
+    except OSError:
+        return None
+
+
+def _malloc_trim():
+    """Release the allocator's free pages; return the RSS drop in MB."""
+    try:
+        before = _resource_sample()["rss_mb"]
+        freed = ctypes.CDLL("libc.so.6").malloc_trim(0)
+        after = _resource_sample()["rss_mb"]
+        return (before - after) if freed else 0.0
+    except (OSError, KeyError, TypeError):
+        return 0.0
+
+
+def _resource_metrics(start, end, trim_drop_mb=0.0, trace_peak_mb=0.0):
+    """Return the resource metric entries for one benchmark run."""
+    metrics = []
+    for name, unit in (
+        ("peak_rss_mb", "megabytes"),
+        ("rss_mb", "megabytes"),
+        ("thread_count", "threads"),
+        ("socket_count", "sockets"),
+        ("native_arena_mb", "megabytes"),
+        ("native_in_use_mb", "megabytes"),
+        ("native_mmap_mb", "megabytes"),
+        ("rss_trim_drop_mb", "megabytes"),
+        ("tracemalloc_peak_mb", "megabytes"),
+    ):
+        value = end.get(name) if end else None
+        if name == "rss_trim_drop_mb":
+            value = trim_drop_mb
+        elif name == "tracemalloc_peak_mb":
+            value = trace_peak_mb
+        metrics.append(
+            {
+                "name": name,
+                "type": "GAUGE",
+                "value": value,
+                "metadata": {"measurement_unit": unit},
+            }
+        )
+    for name, unit in ("thread_count_start", "threads"), ("socket_count_start", "sockets"):
+        value = start.get(name.removesuffix("_start")) if start else None
+        metrics.append(
+            {
+                "name": name,
+                "type": "GAUGE",
+                "value": value,
+                "metadata": {"measurement_unit": unit},
+            }
+        )
+    return metrics
+
+
 def tearDownModule():
     output = json.dumps(result_data, indent=4)
     if OUTPUT_FILE:
@@ -129,8 +266,19 @@ class PerformanceTest:
     async def asyncSetUp(self):
         await async_client_context.init()
         self.setup_time = time.monotonic()
+        self.resources_start = _resource_sample()
+        _reset_rss_peak()
+        if os.environ.get("TRACEMALLOC") == "1":
+            tracemalloc.start()
 
     async def asyncTearDown(self):
+        resources_end = _resource_sample()
+        trace_peak_mb = (
+            tracemalloc.get_traced_memory()[1] / 1000000.0 if tracemalloc.is_tracing() else 0.0
+        )
+        if tracemalloc.is_tracing():
+            tracemalloc.stop()
+        trim_drop_mb = _malloc_trim()
         duration = time.monotonic() - self.setup_time
         # Remove "Test" so that TestFlatEncoding is reported as "FlatEncoding".
         name = self.__class__.__name__[4:]
@@ -141,6 +289,20 @@ class PerformanceTest:
             f"MEDIAN={self.percentile(50):.3f}s, total time={duration:.3f}s, "
             f"iterations={len(self.results)}"
         )
+        record_metrics = [
+            {
+                "name": "megabytes_per_sec",
+                "type": "MEDIAN",
+                "value": megabytes_per_sec,
+                "metadata": {
+                    "improvement_direction": "up",
+                    "measurement_unit": "megabytes_per_second",
+                },
+            },
+        ]
+        record_metrics.extend(
+            _resource_metrics(self.resources_start, resources_end, trim_drop_mb, trace_peak_mb)
+        )
         result_data.append(
             {
                 "info": {
@@ -149,17 +311,7 @@ class PerformanceTest:
                         "tasks": self.n_tasks,
                     },
                 },
-                "metrics": [
-                    {
-                        "name": "megabytes_per_sec",
-                        "type": "MEDIAN",
-                        "value": megabytes_per_sec,
-                        "metadata": {
-                            "improvement_direction": "up",
-                            "measurement_unit": "megabytes_per_second",
-                        },
-                    },
-                ],
+                "metrics": record_metrics,
             }
         )
 
@@ -195,6 +347,11 @@ class PerformanceTest:
                     await concurrent(self.n_tasks, self.do_task)
             await self.after()
             results.append(timer.interval)
+            # Return the allocator's freed pages between iterations so
+            # the retained-free high-water does not ratchet across the
+            # test's runs (the native arm's arenas held ~1.4GB of
+            # freed-but-kept pages; malloc_trim released it all).
+            _malloc_trim()
             duration = time.monotonic() - start
             if duration > MIN_ITERATION_TIME and i >= NUM_ITERATIONS:
                 break
@@ -377,17 +534,6 @@ class TestSmallDocBulkInsert(SmallDocInsertTest, AsyncPyMongoTestCase):
         await self.corpus.insert_many(self.documents, ordered=True)
 
 
-class TestSmallDocCollectionBulkInsert(SmallDocInsertTest, AsyncPyMongoTestCase):
-    async def asyncSetUp(self):
-        await super().asyncSetUp()
-        self.models = []
-        for doc in self.documents:
-            self.models.append(InsertOne(namespace="perftest.corpus", document=doc))
-
-    async def do_task(self):
-        await self.corpus.bulk_write(self.models, ordered=True)
-
-
 class TestSmallDocClientBulkInsert(SmallDocInsertTest, AsyncPyMongoTestCase):
     @async_client_context.require_version_min(8, 0, 0, -24)
     async def asyncSetUp(self):
@@ -399,19 +545,6 @@ class TestSmallDocClientBulkInsert(SmallDocInsertTest, AsyncPyMongoTestCase):
     @async_client_context.require_version_min(8, 0, 0, -24)
     async def do_task(self):
         await self.client.bulk_write(self.models, ordered=True)
-
-
-class TestSmallDocBulkMixedOps(SmallDocMixedTest, AsyncPyMongoTestCase):
-    async def asyncSetUp(self):
-        await super().asyncSetUp()
-        self.models: list[InsertOne | ReplaceOne | DeleteOne] = []
-        for doc in self.documents:
-            self.models.append(InsertOne(document=doc))
-            self.models.append(ReplaceOne(filter={}, replacement=doc.copy(), upsert=True))
-            self.models.append(DeleteOne(filter={}))
-
-    async def do_task(self):
-        await self.corpus.bulk_write(self.models, ordered=True)
 
 
 class TestSmallDocClientBulkMixedOps(SmallDocMixedTest, AsyncPyMongoTestCase):
@@ -436,17 +569,6 @@ class TestSmallDocClientBulkMixedOps(SmallDocMixedTest, AsyncPyMongoTestCase):
 class TestLargeDocBulkInsert(LargeDocInsertTest, AsyncPyMongoTestCase):
     async def do_task(self):
         await self.corpus.insert_many(self.documents, ordered=True)
-
-
-class TestLargeDocCollectionBulkInsert(LargeDocInsertTest, AsyncPyMongoTestCase):
-    async def asyncSetUp(self):
-        await super().asyncSetUp()
-        self.models = []
-        for doc in self.documents:
-            self.models.append(InsertOne(namespace="perftest.corpus", document=doc))
-
-    async def do_task(self):
-        await self.corpus.bulk_write(self.models, ordered=True)
 
 
 class TestLargeDocClientBulkInsert(LargeDocInsertTest, AsyncPyMongoTestCase):

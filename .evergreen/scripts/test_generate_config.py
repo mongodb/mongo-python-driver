@@ -404,7 +404,7 @@ def test_native_stack_profile_env_is_defined():
 
 
 def test_native_stack_perf_tls_task_enables_ssl():
-    """The TLS perf pair starts the server with TLS and whitelists SSL.
+    """The TLS perf pairs start the server with TLS and whitelist SSL.
 
     SSL is a run-server var (the orchestration's TLS switch), and the
     script's own setup-tests.sh call reads SSL from its env — so the
@@ -414,17 +414,24 @@ def test_native_stack_perf_tls_task_enables_ssl():
     must NOT whitelist SSL (an empty-but-whitelisted SSL would stay
     noSSL, but keeping it out documents the intent).
     """
-    (variant,) = generate_config.create_native_stack_perf_tls_variants()
-    expansions = variant.expansions or {}
-    assert expansions.get("SSL") == "ssl", expansions
-    assert variant.name in generate_config_utils.PATCH_ONLY_VARIANTS, variant.name
-    (task,) = generate_config.create_native_stack_perf_tls_tasks()
-    assert task.name == "native-stack-perf-sync-tls", task.name
-    server_func = task.commands[0]
-    assert server_func.vars["SSL"] == "ssl", server_func.vars
-    perf_cmd = task.commands[1]
-    includes = perf_cmd.params["include_expansions_in_env"]
-    assert "SSL" in includes, includes
+    variants = generate_config.create_native_stack_perf_tls_variants()
+    tasks = generate_config.create_native_stack_perf_tls_tasks()
+    assert len(variants) == len(tasks) == 3, (len(variants), len(tasks))
+    by_name = {t.name: t for t in tasks}
+    for variant in variants:
+        task_name = variant.tasks[0].name
+        assert task_name in by_name, (variant.name, task_name)
+        expansions = variant.expansions or {}
+        assert expansions.get("SSL") == "ssl", (variant.name, expansions)
+        assert expansions.get("UV_PYTHON"), (variant.name, expansions)
+        assert variant.name in generate_config_utils.PATCH_ONLY_VARIANTS, variant.name
+        task = by_name[task_name]
+        assert task.name.endswith("-tls"), task.name
+        server_func = task.commands[0]
+        assert server_func.vars["SSL"] == "ssl", server_func.vars
+        perf_cmd = task.commands[1]
+        includes = perf_cmd.params["include_expansions_in_env"]
+        assert "SSL" in includes, (task.name, includes)
     for plaintext in (
         generate_config.create_native_stack_perf_tasks()
         + generate_config.create_native_stack_perf_314t_tasks()

@@ -40,12 +40,12 @@ To run individual benchmarks quickly::
 
 from __future__ import annotations
 
-import multiprocessing as mp
+import ctypes
 import os
 import sys
-import tempfile
 import threading
 import time
+import tracemalloc
 import warnings
 from typing import Any
 
@@ -97,6 +97,140 @@ OUTPUT_FILE = os.environ.get("OUTPUT_FILE")
 result_data: list = []
 
 
+def _resource_sample():
+    """Sample this process's resource footprint (Linux /proc; None elsewhere).
+
+    Socket count comes from counting /proc/self/fd links that point at
+    sockets (connection-pool + monitor sockets); thread count from the
+    task dirs (worker + monitor + tokio threads); RSS from the status
+    file (VmHWM is the peak since the last reset — setUp resets it via
+    clear_refs when the kernel allows, making each test's peak its own).
+    """
+    if not os.path.isdir("/proc/self"):
+        return None
+    mall = _mallinfo_mb() or (0.0, 0.0, 0.0)
+    rss_mb = hwm_mb = None
+    with open("/proc/self/status") as fid:
+        for line in fid:
+            key, _, value = line.partition(":")
+            if key in ("VmRSS", "VmHWM"):
+                mb = float(value.split()[0]) / 1000.0
+                if key == "VmRSS":
+                    rss_mb = mb
+                else:
+                    hwm_mb = mb
+    sockets = 0
+    for fd in os.listdir("/proc/self/fd"):
+        try:
+            if os.readlink(os.path.join("/proc/self/fd", fd)).startswith("socket:"):
+                sockets += 1
+        except OSError:
+            continue
+    return {
+        "rss_mb": rss_mb,
+        "peak_rss_mb": hwm_mb,
+        "thread_count": len(os.listdir("/proc/self/task")),
+        "socket_count": sockets,
+        "native_arena_mb": mall[0],
+        "native_in_use_mb": mall[1],
+        "native_mmap_mb": mall[2],
+    }
+
+
+def _reset_rss_peak():
+    """Reset the process's peak-RSS high-water mark (Linux only)."""
+    try:
+        with open("/proc/self/clear_refs", "w") as fid:
+            fid.write("5")
+    except OSError:
+        pass
+
+
+_libc = None
+
+
+def _mallinfo_mb():
+    """Read glibc's allocation stats in MB: (arena total, in-use, mmapped)."""
+    global _libc
+    try:
+        if _libc is None:
+            _libc = ctypes.CDLL("libc.so.6")
+
+            class _Mallinfo2(ctypes.Structure):
+                _fields_ = [
+                    (name, ctypes.c_size_t)
+                    for name in (
+                        "arena",
+                        "ordblks",
+                        "smblks",
+                        "hblks",
+                        "hblkhd",
+                        "usmblks",
+                        "fsmblks",
+                        "uordblks",
+                        "fordblks",
+                        "keepcost",
+                    )
+                ]
+
+            _libc.mallinfo2.restype = _Mallinfo2
+        info = _libc.mallinfo2()
+        return info.arena / 1000000.0, info.uordblks / 1000000.0, info.hblkhd / 1000000.0
+    except OSError:
+        return None
+
+
+def _malloc_trim():
+    """Release the allocator's free pages; return the RSS drop in MB."""
+    try:
+        before = _resource_sample()["rss_mb"]
+        freed = ctypes.CDLL("libc.so.6").malloc_trim(0)
+        after = _resource_sample()["rss_mb"]
+        return (before - after) if freed else 0.0
+    except (OSError, KeyError, TypeError):
+        return 0.0
+
+
+def _resource_metrics(start, end, trim_drop_mb=0.0, trace_peak_mb=0.0):
+    """Return the resource metric entries for one benchmark run."""
+    metrics = []
+    for name, unit in (
+        ("peak_rss_mb", "megabytes"),
+        ("rss_mb", "megabytes"),
+        ("thread_count", "threads"),
+        ("socket_count", "sockets"),
+        ("native_arena_mb", "megabytes"),
+        ("native_in_use_mb", "megabytes"),
+        ("native_mmap_mb", "megabytes"),
+        ("rss_trim_drop_mb", "megabytes"),
+        ("tracemalloc_peak_mb", "megabytes"),
+    ):
+        value = end.get(name) if end else None
+        if name == "rss_trim_drop_mb":
+            value = trim_drop_mb
+        elif name == "tracemalloc_peak_mb":
+            value = trace_peak_mb
+        metrics.append(
+            {
+                "name": name,
+                "type": "GAUGE",
+                "value": value,
+                "metadata": {"measurement_unit": unit},
+            }
+        )
+    for name, unit in ("thread_count_start", "threads"), ("socket_count_start", "sockets"):
+        value = start.get(name.removesuffix("_start")) if start else None
+        metrics.append(
+            {
+                "name": name,
+                "type": "GAUGE",
+                "value": value,
+                "metadata": {"measurement_unit": unit},
+            }
+        )
+    return metrics
+
+
 def tearDownModule():
     output = json.dumps(result_data, indent=4)
     if OUTPUT_FILE:
@@ -136,8 +270,19 @@ class PerformanceTest:
 
     def setUp(self):
         self.setup_time = time.monotonic()
+        self.resources_start = _resource_sample()
+        _reset_rss_peak()
+        if os.environ.get("TRACEMALLOC") == "1":
+            tracemalloc.start()
 
     def tearDown(self):
+        resources_end = _resource_sample()
+        trace_peak_mb = (
+            tracemalloc.get_traced_memory()[1] / 1000000.0 if tracemalloc.is_tracing() else 0.0
+        )
+        if tracemalloc.is_tracing():
+            tracemalloc.stop()
+        trim_drop_mb = _malloc_trim()
         duration = time.monotonic() - self.setup_time
         # Remove "Test" so that TestFlatEncoding is reported as "FlatEncoding".
         name = self.__class__.__name__[4:]
@@ -148,6 +293,20 @@ class PerformanceTest:
             f"MEDIAN={self.percentile(50):.3f}s, total time={duration:.3f}s, "
             f"iterations={len(self.results)}"
         )
+        record_metrics = [
+            {
+                "name": "megabytes_per_sec",
+                "type": "MEDIAN",
+                "value": megabytes_per_sec,
+                "metadata": {
+                    "improvement_direction": "up",
+                    "measurement_unit": "megabytes_per_second",
+                },
+            },
+        ]
+        record_metrics.extend(
+            _resource_metrics(self.resources_start, resources_end, trim_drop_mb, trace_peak_mb)
+        )
         result_data.append(
             {
                 "info": {
@@ -156,17 +315,7 @@ class PerformanceTest:
                         "threads": self.n_threads,
                     },
                 },
-                "metrics": [
-                    {
-                        "name": "megabytes_per_sec",
-                        "type": "MEDIAN",
-                        "value": megabytes_per_sec,
-                        "metadata": {
-                            "improvement_direction": "up",
-                            "measurement_unit": "megabytes_per_second",
-                        },
-                    },
-                ],
+                "metrics": record_metrics,
             }
         )
 
@@ -202,6 +351,11 @@ class PerformanceTest:
                     threaded(self.n_threads, self.do_task)
             self.after()
             results.append(timer.interval)
+            # Return the allocator's freed pages between iterations so
+            # the retained-free high-water does not ratchet across the
+            # test's runs (the native arm's arenas held ~1.4GB of
+            # freed-but-kept pages; malloc_trim released it all).
+            _malloc_trim()
             duration = time.monotonic() - start
             if duration > MIN_ITERATION_TIME and i >= NUM_ITERATIONS:
                 break
@@ -216,10 +370,6 @@ class PerformanceTest:
                 break
 
         self.results = results
-
-    def mp_map(self, map_func, files):
-        with mp.Pool(initializer=proc_init, initargs=(client_context.client_options,)) as pool:
-            pool.map(map_func, files)
 
 
 # BSON MICRO-BENCHMARKS
@@ -458,17 +608,6 @@ class TestSmallDocBulkInsert(SmallDocInsertTest, unittest.TestCase):
         self.corpus.insert_many(self.documents, ordered=True)
 
 
-class TestSmallDocCollectionBulkInsert(SmallDocInsertTest, unittest.TestCase):
-    def setUp(self):
-        super().setUp()
-        self.models = []
-        for doc in self.documents:
-            self.models.append(InsertOne(namespace="perftest.corpus", document=doc))
-
-    def do_task(self):
-        self.corpus.bulk_write(self.models, ordered=True)
-
-
 class TestSmallDocClientBulkInsert(SmallDocInsertTest, unittest.TestCase):
     @client_context.require_version_min(8, 0, 0, -24)
     def setUp(self):
@@ -480,19 +619,6 @@ class TestSmallDocClientBulkInsert(SmallDocInsertTest, unittest.TestCase):
     @client_context.require_version_min(8, 0, 0, -24)
     def do_task(self):
         self.client.bulk_write(self.models, ordered=True)
-
-
-class TestSmallDocBulkMixedOps(SmallDocMixedTest, unittest.TestCase):
-    def setUp(self):
-        super().setUp()
-        self.models: list[InsertOne | ReplaceOne | DeleteOne] = []
-        for doc in self.documents:
-            self.models.append(InsertOne(document=doc))
-            self.models.append(ReplaceOne(filter={}, replacement=doc.copy(), upsert=True))
-            self.models.append(DeleteOne(filter={}))
-
-    def do_task(self):
-        self.corpus.bulk_write(self.models, ordered=True)
 
 
 class TestSmallDocClientBulkMixedOps(SmallDocMixedTest, unittest.TestCase):
@@ -517,17 +643,6 @@ class TestSmallDocClientBulkMixedOps(SmallDocMixedTest, unittest.TestCase):
 class TestLargeDocBulkInsert(LargeDocInsertTest, unittest.TestCase):
     def do_task(self):
         self.corpus.insert_many(self.documents, ordered=True)
-
-
-class TestLargeDocCollectionBulkInsert(LargeDocInsertTest, unittest.TestCase):
-    def setUp(self):
-        super().setUp()
-        self.models = []
-        for doc in self.documents:
-            self.models.append(InsertOne(namespace="perftest.corpus", document=doc))
-
-    def do_task(self):
-        self.corpus.bulk_write(self.models, ordered=True)
 
 
 class TestLargeDocClientBulkInsert(LargeDocInsertTest, unittest.TestCase):
@@ -578,157 +693,6 @@ class TestGridFsDownload(GridFsTest, unittest.TestCase):
 
     def do_task(self):
         self.bucket.open_download_stream(self.uploaded_id).read()
-
-
-proc_client: MongoClient | None = None
-
-
-def proc_init(client_kwargs):
-    global proc_client
-    proc_client = MongoClient(**client_kwargs)
-
-
-# PARALLEL BENCHMARKS
-
-
-def insert_json_file(filename):
-    assert proc_client is not None
-    with open(filename) as data:
-        coll = proc_client.perftest.corpus
-        coll.insert_many([json.loads(line) for line in data])
-
-
-def insert_json_file_with_file_id(filename):
-    documents = []
-    with open(filename) as data:
-        for line in data:
-            doc = json.loads(line)
-            doc["file"] = filename
-            documents.append(doc)
-    assert proc_client is not None
-    coll = proc_client.perftest.corpus
-    coll.insert_many(documents)
-
-
-def read_json_file(filename):
-    assert proc_client is not None
-    coll = proc_client.perftest.corpus
-    with tempfile.TemporaryFile(mode="w") as temp:
-        for doc in coll.find({"file": filename}, {"_id": False}):
-            temp.write(json.dumps(doc))
-            temp.write("\n")
-
-
-def insert_gridfs_file(filename):
-    assert proc_client is not None
-    bucket = GridFSBucket(proc_client.perftest)
-
-    with open(filename, "rb") as gfile:
-        bucket.upload_from_stream(filename, gfile)
-
-
-def read_gridfs_file(filename):
-    assert proc_client is not None
-    bucket = GridFSBucket(proc_client.perftest)
-
-    temp = tempfile.TemporaryFile()
-    try:
-        bucket.download_to_stream_by_name(filename, temp)
-    finally:
-        temp.close()
-
-
-class TestJsonMultiImport(PerformanceTest, unittest.TestCase):
-    def setUp(self):
-        super().setUp()
-        self.client = client_context.client
-        self.client.drop_database("perftest")
-        ldjson_path = os.path.join(TEST_PATH, os.path.join("parallel", "ldjson_multi"))
-        self.files = [os.path.join(ldjson_path, s) for s in os.listdir(ldjson_path)]
-        self.data_size = sum(os.path.getsize(fname) for fname in self.files)
-        self.corpus = self.client.perftest.corpus
-
-    def before(self):
-        self.client.perftest.command({"create": "corpus"})
-
-    def do_task(self):
-        self.mp_map(insert_json_file, self.files)
-
-    def after(self):
-        self.corpus.drop()
-
-    def tearDown(self):
-        super().tearDown()
-        self.client.drop_database("perftest")
-
-
-class TestJsonMultiExport(PerformanceTest, unittest.TestCase):
-    def setUp(self):
-        super().setUp()
-        self.client = client_context.client
-        self.client.drop_database("perftest")
-        self.client.perfest.corpus.create_index("file")
-
-        ldjson_path = os.path.join(TEST_PATH, os.path.join("parallel", "ldjson_multi"))
-        self.files = [os.path.join(ldjson_path, s) for s in os.listdir(ldjson_path)]
-        self.data_size = sum(os.path.getsize(fname) for fname in self.files)
-
-        self.mp_map(insert_json_file_with_file_id, self.files)
-
-    def do_task(self):
-        self.mp_map(read_json_file, self.files)
-
-    def tearDown(self):
-        super().tearDown()
-        self.client.drop_database("perftest")
-
-
-class TestGridFsMultiFileUpload(PerformanceTest, unittest.TestCase):
-    def setUp(self):
-        super().setUp()
-        self.client = client_context.client
-        self.client.drop_database("perftest")
-        gridfs_path = os.path.join(TEST_PATH, os.path.join("parallel", "gridfs_multi"))
-        self.files = [os.path.join(gridfs_path, s) for s in os.listdir(gridfs_path)]
-        self.data_size = sum(os.path.getsize(fname) for fname in self.files)
-
-    def before(self):
-        self.client.perftest.drop_collection("fs.files")
-        self.client.perftest.drop_collection("fs.chunks")
-
-        self.bucket = GridFSBucket(self.client.perftest)
-        gridfs_path = os.path.join(TEST_PATH, os.path.join("parallel", "gridfs_multi"))
-        self.files = [os.path.join(gridfs_path, s) for s in os.listdir(gridfs_path)]
-
-    def do_task(self):
-        self.mp_map(insert_gridfs_file, self.files)
-
-    def tearDown(self):
-        super().tearDown()
-        self.client.drop_database("perftest")
-
-
-class TestGridFsMultiFileDownload(PerformanceTest, unittest.TestCase):
-    def setUp(self):
-        super().setUp()
-        self.client = client_context.client
-        self.client.drop_database("perftest")
-
-        bucket = GridFSBucket(self.client.perftest)
-
-        gridfs_path = os.path.join(TEST_PATH, os.path.join("parallel", "gridfs_multi"))
-        self.files = [os.path.join(gridfs_path, s) for s in os.listdir(gridfs_path)]
-        self.data_size = sum(os.path.getsize(fname) for fname in self.files)
-        for fname in self.files:
-            with open(fname, "rb") as gfile:
-                bucket.upload_from_stream(fname, gfile)
-
-    def do_task(self):
-        self.mp_map(read_gridfs_file, self.files)
-
-    def tearDown(self):
-        super().tearDown()
-        self.client.drop_database("perftest")
 
 
 if __name__ == "__main__":

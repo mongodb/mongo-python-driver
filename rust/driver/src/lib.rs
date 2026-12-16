@@ -35,7 +35,7 @@ fn runtime() -> PyResult<Arc<Runtime>> {
             return Ok(rt.clone());
         }
     }
-    let rt = Arc::new(Runtime::new().map_err(to_pyerr)?);
+    let rt = Arc::new(runtime_with_workers().map_err(to_pyerr)?);
     if let Some(old) = guard.take() {
         // A replaced runtime's worker threads do not exist in a forked
         // child; dropping it would block forever, so leak it.
@@ -43,6 +43,21 @@ fn runtime() -> PyResult<Arc<Runtime>> {
     }
     *guard = Some((pid, rt.clone()));
     Ok(rt)
+}
+
+/// The global tokio runtime sized by RDRIVER_WORKER_THREADS when set
+/// (experiment knob: default is tokio's per-core sizing).
+fn runtime_with_workers() -> PyResult<Runtime> {
+    let mut builder = tokio::runtime::Builder::new_multi_thread();
+    if let Ok(n) = std::env::var("RDRIVER_WORKER_THREADS") {
+        if let Ok(n) = n.trim().parse::<usize>() {
+            if n > 0 {
+                builder.worker_threads(n);
+            }
+        }
+    }
+    builder.enable_all();
+    builder.build().map_err(to_pyerr)
 }
 
 pub(crate) fn to_pyerr<E: std::fmt::Display>(e: E) -> PyErr {

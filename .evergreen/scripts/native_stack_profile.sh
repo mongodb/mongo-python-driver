@@ -32,6 +32,13 @@
 #   TOPOLOGY=replica_set MONGODB_VERSION=8.0 just run-server
 set -euo pipefail
 
+# Cap glibc's malloc arenas: the many-core hosts spawn ~40 tokio
+# workers in the native arm, each churning the ~600KB batch buffers
+# through its own arena, and the arenas retain freed pages (~1.7GB at
+# the async 80-task row; malloc_trim released 1.4GB). 2 arenas bound
+# the retention; overridable at patch time for A/Bs.
+export MALLOC_ARENA_MAX="${MALLOC_ARENA_MAX:-2}"
+
 SCRIPT_DIR=$(dirname "${BASH_SOURCE:-$0}")
 SCRIPT_DIR="$(cd "$SCRIPT_DIR" > /dev/null 2>&1 && pwd)"
 ROOT_DIR="$(dirname "$(dirname "$SCRIPT_DIR")")"
@@ -175,6 +182,7 @@ profile_one() {
   # sampler keeps up and the pauses stop distorting the measured run.
   # Occasional torn stacks are noise across thousands of samples.
   env "${envs[@]}" TEST_PATH="$TEST_PATH" \
+    OUTPUT_FILE="profiles/${suite}_${short}_${arm}.resources.json" \
     .venv/bin/py-spy record --format raw --native --threads -r 25 -i \
     -o "profiles/${suite}_${short}_${arm}.raw.txt" \
     -- .venv/bin/python -m pytest "$module" -m perf -k "$bench" -q
@@ -293,6 +301,51 @@ for path in sorted(glob.glob("profiles/*.raw.txt")):
     print("  main-thread module attribution:")
     for mod, count in main_mods.most_common():
         print(f"    {count * 100.0 / main_total:5.1f}%  {mod}")
+PY
+
+echo "=== Resource footprint (base vs native, per profile) ==="
+# The profile runs carry the harness's resource metrics (peak RSS per
+# test, end-of-test thread/socket counts) in the OUTPUT_FILE JSONs; one
+# benchmark per file, base vs native by filename.
+.venv/bin/python - <<'PY'
+import glob
+import json
+import os
+
+
+def load(path):
+    with open(path) as fid:
+        records = json.load(fid)
+    metrics = {}
+    for record in records:
+        for metric in record["metrics"]:
+            if metric["name"] != "megabytes_per_sec" and metric["value"] is not None:
+                metrics[metric["name"]] = metric["value"]
+    return metrics
+
+
+rows = {}
+for path in sorted(glob.glob("profiles/*.resources.json")):
+    parts = os.path.basename(path).split("_")
+    suite = parts[0]
+    arm = "native" if "native" in path else "base"
+    name = f"{suite}_{parts[1]}"
+    rows.setdefault(name, {})[arm] = load(path)
+
+print(
+    f"{'Benchmark':40s} {'threads b/n':>14s} {'sockets b/n':>14s} "
+    f"{'peak RSS MB b/n':>18s}"
+)
+for name in sorted(rows):
+    pair = rows[name]
+    if "base" not in pair or "native" not in pair:
+        continue
+    b, n = pair["base"], pair["native"]
+    print(
+        f"{name:40s} {b.get('thread_count', 0):6.0f}/{n.get('thread_count', 0):<6.0f} "
+        f"{b.get('socket_count', 0):6.0f}/{n.get('socket_count', 0):<6.0f} "
+        f"{b.get('peak_rss_mb', 0):8.0f}/{n.get('peak_rss_mb', 0):<8.0f}"
+    )
 PY
 
 # Write the archive outside the directory being archived (GNU tar sees

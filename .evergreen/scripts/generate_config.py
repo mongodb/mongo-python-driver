@@ -1256,21 +1256,25 @@ def create_native_stack_perf_314t_tasks():
 
 
 def create_native_stack_perf_tls_tasks():
-    """TLS arm of the sync full-length native-stack run.
+    """TLS arms of the full-length native-stack runs: the primary tables.
 
-    Same task as native-stack-perf-sync, but the server starts with TLS
-    (SSL var "ssl": run_server.py passes --ssl and points
+    Same tasks as the plaintext perf tasks, but the server starts with
+    TLS (SSL var "ssl": run_server.py passes --ssl and points
     TLS_PEM_KEY_FILE/TLS_CA_FILE/TLS_CERT_KEY_FILE at
     test/certificates/{server,ca,client}.pem) and the script's
     setup-tests.sh call sees SSL=ssl in its env, so the benchmarks
-    connect with the TLS URI. Sync only: this prices the TLS overhead
-    against the plaintext quick tier on the same suite.
+    connect with the TLS URI. Production clients connect over TLS, so
+    these runs are the benchmark record's primary source.
     """
-    return [_native_stack_perf_task("sync", PERF_PYTHON_VERSION, name_suffix="-tls", ssl=True)]
+    return [
+        _native_stack_perf_task("sync", PERF_PYTHON_VERSION, name_suffix="-tls", ssl=True),
+        _native_stack_perf_task("async", PERF_PYTHON_VERSION, name_suffix="-tls", ssl=True),
+        _native_stack_perf_task("sync", "3.14t", name_suffix="-314t-tls", ssl=True),
+    ]
 
 
 def create_native_stack_perf_tls_variants():
-    # Patch-only TLS twin of the sync perf variant: same perf host, same
+    # Patch-only TLS twins of the perf variants: same perf host, same
     # SUITE expansion, plus the SSL expansion the script's env whitelist
     # reads (whitelisted-but-undefined expansions export as empty env
     # vars — see create_native_stack_perf_variants' comment).
@@ -1287,7 +1291,31 @@ def create_native_stack_perf_tls_variants():
                 "UV_PYTHON": PERF_PYTHON_VERSION,
                 "UV_PYTHON_PREFERENCE": "only-managed",
             },
-        )
+        ),
+        create_variant(
+            ["native-stack-perf-async-tls"],
+            "Native Rust Stack Perf Async TLS",
+            host=host,
+            patch_only=True,
+            expansions={
+                "SUITE": "async",
+                "SSL": "ssl",
+                "UV_PYTHON": PERF_PYTHON_VERSION,
+                "UV_PYTHON_PREFERENCE": "only-managed",
+            },
+        ),
+        create_variant(
+            ["native-stack-perf-sync-314t-tls"],
+            "Native Rust Stack Perf Sync 314t TLS",
+            host=host,
+            patch_only=True,
+            expansions={
+                "SUITE": "sync",
+                "SSL": "ssl",
+                "UV_PYTHON": "3.14t",
+                "UV_PYTHON_PREFERENCE": "only-managed",
+            },
+        ),
     ]
 
 

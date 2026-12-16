@@ -13,18 +13,7 @@ from test.performance import (
 )
 
 # The native arm cannot run these benchmarks. GridFSBucket requires a real
-# pymongo Database (PYTHON-6301, PYTHON-6314). The mp.Pool-based parallel
-# benchmarks fork a process holding a live Rust runtime: the PYTHON-6314
-# per-pid runtime rebuild makes forked children USUALLY work but the
-# rebuild is racy (a forked child segfaulted once in three runs when the
-# fork caught a dead thread's lock), so the skips stay until fork safety
-# is deterministic (PYTHON-6314).
-_MP_BASED_TESTS = (
-    "TestJsonMultiImport",
-    "TestJsonMultiExport",
-    "TestGridFsMultiFileUpload",
-    "TestGridFsMultiFileDownload",
-)
+# pymongo Database (PYTHON-6301, PYTHON-6314).
 _GRIDFS_TESTS = (
     "TestGridFsUpload",
     "TestGridFsDownload",
@@ -34,10 +23,6 @@ _GRIDFS_TESTS = (
 def pytest_collection_modifyitems(config, items):
     if not native_select.NATIVE_ACTIVE:
         return
-    skip_mp = pytest.mark.skip(
-        reason="mp.Pool forks a process holding a live Rust runtime; "
-        "the per-pid rebuild is racy (PYTHON-6314)"
-    )
     skip_gridfs = pytest.mark.skip(
         reason="GridFSBucket requires a pymongo Database; "
         "unsupported in the native arm (PYTHON-6301, PYTHON-6314)"
@@ -45,7 +30,5 @@ def pytest_collection_modifyitems(config, items):
     for item in items:
         if item.cls is None:
             continue
-        if item.cls.__name__ in _MP_BASED_TESTS:
-            item.add_marker(skip_mp)
-        elif item.cls.__name__ in _GRIDFS_TESTS:
+        if item.cls.__name__ in _GRIDFS_TESTS:
             item.add_marker(skip_gridfs)

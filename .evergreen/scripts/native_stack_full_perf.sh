@@ -18,6 +18,13 @@ set -euo pipefail
 
 SUITE="${SUITE:?SUITE must be 'sync' or 'async'}"
 
+# Cap glibc's malloc arenas: the many-core hosts spawn ~40 tokio
+# workers in the native arm, each churning the ~600KB batch buffers
+# through its own arena, and the arenas retain freed pages (~1.7GB at
+# the async 80-task row; malloc_trim released 1.4GB). 2 arenas bound
+# the retention; overridable at patch time for A/Bs.
+export MALLOC_ARENA_MAX="${MALLOC_ARENA_MAX:-2}"
+
 SCRIPT_DIR=$(dirname "${BASH_SOURCE:-$0}")
 SCRIPT_DIR="$(cd "$SCRIPT_DIR" > /dev/null 2>&1 && pwd)"
 ROOT_DIR="$(dirname "$(dirname "$SCRIPT_DIR")")"
@@ -162,6 +169,50 @@ echo "=== Comparison table ==="
 .venv/bin/python tools/compare_bson_perf.py \
   "results/results_base_${SUITE}.json" "results/results_native_${SUITE}.json" \
   | tee "results/native_stack_comparison_${SUITE}.md"
+
+echo "=== Resource footprint (base vs native, mean over passes) ==="
+# Memory / sockets / threads per benchmark: the runtime's standing cost
+# that the MB/s table cannot show. peak_rss_mb is the per-test high-water
+# mark (the harness resets VmHWM before each test); thread and socket
+# counts are end-of-test samples (start values in the JSONs give the
+# deltas).
+.venv/bin/python - <<'PY'
+import json
+import os
+
+SUITE = os.environ["SUITE"]
+
+
+def load(path):
+    rows = {}
+    with open(path) as fid:
+        for record in json.load(fid):
+            name = record["info"]["test_name"]
+            metrics = {m["name"]: m["value"] for m in record["metrics"] if m["value"] is not None}
+            rows.setdefault(name, []).append(metrics)
+    averaged = {}
+    for name, records in rows.items():
+        averaged[name] = {
+            key: sum(r.get(key, 0) for r in records) / len(records)
+            for key in ("peak_rss_mb", "thread_count", "socket_count")
+        }
+    return averaged
+
+
+base = load(f"results/results_base_{SUITE}.json")
+native = load(f"results/results_native_{SUITE}.json")
+print(
+    f"{'Benchmark':32s} {'threads b/n':>14s} {'sockets b/n':>14s} "
+    f"{'peak RSS MB b/n':>18s}"
+)
+for name in sorted(set(base) & set(native)):
+    b, n = base[name], native[name]
+    print(
+        f"{name:32s} {b['thread_count']:6.0f}/{n['thread_count']:<6.0f} "
+        f"{b['socket_count']:6.0f}/{n['socket_count']:<6.0f} "
+        f"{b['peak_rss_mb']:8.0f}/{n['peak_rss_mb']:<8.0f}"
+    )
+PY
 
 # Archive the raw pass files alongside the merged results.
 tar czf "results/results_raw_passes_${SUITE}.tgz" -C results \
