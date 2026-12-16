@@ -1159,15 +1159,19 @@ def create_native_stack_tasks():
     return [task]
 
 
-def _native_stack_perf_task(suite: str, python_version: str, name_suffix: str = ""):
+def _native_stack_perf_task(
+    suite: str, python_version: str, name_suffix: str = "", ssl: bool = False
+):
     """Build one full-length native-stack perf task for a suite.
 
     `python_version` is a uv Python request (e.g. "3.11.9" or "3.14t" for
-    the free-threaded build); `name_suffix` disambiguates the task name.
+    the free-threaded build); `name_suffix` disambiguates the task name;
+    `ssl` starts the server with TLS and hands the benchmark the TLS URI
+    (the server's certs come from test/certificates/ via run_server.py).
     """
     vars = dict(
         VERSION="v8.0-perf",
-        SSL="nossl",
+        SSL="ssl" if ssl else "nossl",
         # Match the spike methodology's server: a replica set (the
         # plan's Task 7 runs against one).
         TOPOLOGY="replica_set",
@@ -1180,21 +1184,28 @@ def _native_stack_perf_task(suite: str, python_version: str, name_suffix: str = 
     # (the script sources setup-dev-env.sh to put the pinned uv first
     # on PATH). SUITE comes from the variant's expansions and selects
     # the suite and names the outputs.
+    includes = [
+        "UV_PYTHON",
+        "UV_PYTHON_PREFERENCE",
+        "SUITE",
+        # Benchmark knobs for a quick approximation tier; unset on
+        # the full-length run (the suites' defaults apply).
+        "NUM_ITERATIONS",
+        "MIN_ITERATION_TIME",
+        "MAX_ITERATION_TIME",
+        "NUM_DOCS",
+        # Optional pytest -k expression picking a subset of the
+        # benchmarks; unset means the full suite.
+        "TEST_SELECTOR",
+    ]
+    if ssl:
+        # The script's setup-tests.sh call reads SSL from its env (it
+        # picks the TLS client URI + cert files); whitelisted and
+        # defined (the variant's expansions) per the empty-expansion
+        # hazard the generator tests document.
+        includes.append("SSL")
     perf_func = get_subprocess_exec(
-        include_expansions_in_env=[
-            "UV_PYTHON",
-            "UV_PYTHON_PREFERENCE",
-            "SUITE",
-            # Benchmark knobs for a quick approximation tier; unset on
-            # the full-length run (the suites' defaults apply).
-            "NUM_ITERATIONS",
-            "MIN_ITERATION_TIME",
-            "MAX_ITERATION_TIME",
-            "NUM_DOCS",
-            # Optional pytest -k expression picking a subset of the
-            # benchmarks; unset means the full suite.
-            "TEST_SELECTOR",
-        ],
+        include_expansions_in_env=includes,
         args=[".evergreen/scripts/native_stack_full_perf.sh"],
     )
     upload_func = FunctionCall(func="upload native stack perf artifacts", vars=dict(suite=suite))
@@ -1242,6 +1253,42 @@ def create_native_stack_perf_314t_tasks():
     the "3.14t" request.
     """
     return [_native_stack_perf_task("sync", "3.14t", name_suffix="-314t")]
+
+
+def create_native_stack_perf_tls_tasks():
+    """TLS arm of the sync full-length native-stack run.
+
+    Same task as native-stack-perf-sync, but the server starts with TLS
+    (SSL var "ssl": run_server.py passes --ssl and points
+    TLS_PEM_KEY_FILE/TLS_CA_FILE/TLS_CERT_KEY_FILE at
+    test/certificates/{server,ca,client}.pem) and the script's
+    setup-tests.sh call sees SSL=ssl in its env, so the benchmarks
+    connect with the TLS URI. Sync only: this prices the TLS overhead
+    against the plaintext quick tier on the same suite.
+    """
+    return [_native_stack_perf_task("sync", PERF_PYTHON_VERSION, name_suffix="-tls", ssl=True)]
+
+
+def create_native_stack_perf_tls_variants():
+    # Patch-only TLS twin of the sync perf variant: same perf host, same
+    # SUITE expansion, plus the SSL expansion the script's env whitelist
+    # reads (whitelisted-but-undefined expansions export as empty env
+    # vars — see create_native_stack_perf_variants' comment).
+    host = HOSTS["perf"]
+    return [
+        create_variant(
+            ["native-stack-perf-sync-tls"],
+            "Native Rust Stack Perf Sync TLS",
+            host=host,
+            patch_only=True,
+            expansions={
+                "SUITE": "sync",
+                "SSL": "ssl",
+                "UV_PYTHON": PERF_PYTHON_VERSION,
+                "UV_PYTHON_PREFERENCE": "only-managed",
+            },
+        )
+    ]
 
 
 def create_bson_codec_compare_tasks():

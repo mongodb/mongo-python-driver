@@ -302,6 +302,20 @@ buildvariants:
       UV_PYTHON: 3.14t
       UV_PYTHON_PREFERENCE: only-managed
 
+  # Native stack perf tls tests
+  - name: native-rust-stack-perf-sync-tls
+    patch_only: true
+    tasks:
+      - name: native-stack-perf-sync-tls
+    display_name: Native Rust Stack Perf Sync TLS
+    run_on:
+      - rhel90-dbx-perf-large
+    expansions:
+      SUITE: sync
+      SSL: ssl
+      UV_PYTHON: 3.11.9
+      UV_PYTHON_PREFERENCE: only-managed
+
   # Native stack perf tests
   - name: native-rust-stack-perf-sync
     patch_only: true

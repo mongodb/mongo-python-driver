@@ -403,6 +403,38 @@ def test_native_stack_profile_env_is_defined():
             assert stale not in includes, (task.name, stale)
 
 
+def test_native_stack_perf_tls_task_enables_ssl():
+    """The TLS perf pair starts the server with TLS and whitelists SSL.
+
+    SSL is a run-server var (the orchestration's TLS switch), and the
+    script's own setup-tests.sh call reads SSL from its env — so the
+    task's var AND the whitelist must both carry it, with the expansion
+    defined on the variant (whitelisted-but-undefined exports as empty;
+    see test_native_stack_perf_env_drops_ffi_knobs). The plaintext tasks
+    must NOT whitelist SSL (an empty-but-whitelisted SSL would stay
+    noSSL, but keeping it out documents the intent).
+    """
+    (variant,) = generate_config.create_native_stack_perf_tls_variants()
+    expansions = variant.expansions or {}
+    assert expansions.get("SSL") == "ssl", expansions
+    assert variant.name in generate_config_utils.PATCH_ONLY_VARIANTS, variant.name
+    (task,) = generate_config.create_native_stack_perf_tls_tasks()
+    assert task.name == "native-stack-perf-sync-tls", task.name
+    server_func = task.commands[0]
+    assert server_func.vars["SSL"] == "ssl", server_func.vars
+    perf_cmd = task.commands[1]
+    includes = perf_cmd.params["include_expansions_in_env"]
+    assert "SSL" in includes, includes
+    for plaintext in (
+        generate_config.create_native_stack_perf_tasks()
+        + generate_config.create_native_stack_perf_314t_tasks()
+    ):
+        assert plaintext.commands[0].vars["SSL"] == "nossl", plaintext.name
+        assert "SSL" not in plaintext.commands[1].params["include_expansions_in_env"], (
+            plaintext.name
+        )
+
+
 def test_pr_min_deps_tasks_also_run_coverage():
     offenders = [
         task.name
