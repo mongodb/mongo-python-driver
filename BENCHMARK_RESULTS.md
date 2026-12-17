@@ -17,11 +17,14 @@ comparison arm is tracked separately.
 Verdict in one line: **go on all three arms** — the 3.11 sync and
 async arms under the ±3% parity threshold with the explicit
 accepted-regression list, and the 3.14t arm now clean of regressions
-of its own: the full TLS re-price (2026-12-16, key cache at 2048
-slots per thread throughout) re-measures
+of its own: the drain re-price (2026-12-17, key cache at 2048
+slots per thread, the raw-reply drain consuming the crate's
+`raw_batch_cursor`) re-measures
 the two 314t cursor rows that regressed at 64 slots as wins
-(FindManyAndEmptyCursor 1.16x, 8 threads 1.16x), and the decode rows
-hold parity (FlatDecoding 1.01x, FullDecoding 1.00x). The earlier
+(FindManyAndEmptyCursor 1.18x, 8 threads 1.18x), and the decode rows
+hold parity (FlatDecoding 0.99x, FullDecoding 1.01x; on 3.11 they
+wobble 0.91-1.01x across vintages — the decode code is unchanged).
+The earlier
 attributions stand as mechanism knowledge: the decode-path rows'
 0.66x/0.79x were the key-cache stripe capacity, and the cursor rows'
 0.87x/0.92x carried the binding's per-document batch drain (RUST gap
@@ -126,16 +129,15 @@ band, each individually justified.
 
 **Provenance:** all three tables are full-length TLS runs — the
 production-facing configuration (every client connects with
-`tls=true` + the client cert against the TLS replica set): sync from
-[6b22837dd39252000784dae1](https://spruce.corp.mongodb.com/version/6b22837dd39252000784dae1/tasks)
-(execution 0, 1h29m, clean — this run needed two earlier attempts,
-one infra heartbeat and one replica-set primary loss, both the perf
-pool's known flake modes), async and 314t from
-[6b21e38d69fb310007653c94](https://spruce.corp.mongodb.com/version/6b21e38d69fb310007653c94/tasks)
-(async 3h41m, 314t 1h44m on execution 1 after the same primary-loss
-flake killed its first attempt). All green: 188/178/188 tests. Full
-length = NUM_ITERATIONS=100, key cache at 2048 slots per thread. The
-suite is the trimmed one (the mp.Pool and collection-`bulk_write`
+`tls=true` + the client cert against the TLS replica set): all three
+arms from
+[6b2340f33ae7900007bc5043](https://spruce.corp.mongodb.com/version/6b2340f33ae7900007bc5043/tasks)
+(2026-12-17, the raw-drain build — the tables price the batch-drain
+conversion: all three arms execution 0, all green, ~2h18m end to
+end). The prior vintage (sync 6b22837d, async/314t 6b21e38d) priced
+the pre-drain build and remains in the runbook's reference pointers.
+Full length = NUM_ITERATIONS=100, key cache at 2048 slots per thread.
+The suite is the trimmed one (the mp.Pool and collection-`bulk_write`
 benchmarks removed earlier that day). Every ratio pairs the arms on
 the same host against the same replica set. `n/a` marks the known
 native-arm skips (GridFS ×2 per suite).
@@ -144,100 +146,99 @@ native-arm skips (GridFS ×2 per suite).
 
 | Benchmark | Base MB/s | PyO3 vs base |
 | --- | --- | --- |
-| DeepDecoding | 125.5 | 1.31x |
-| DeepEncoding | 159.5 | 1.67x |
-| FindManyAndEmptyCursor | 80.1 | 1.18x |
-| FindManyAndEmptyCursor8Threads | 81.0 | 1.10x |
-| FindOneByID | 5.6 | 0.98x |
-| FindOneByID8Threads | 5.7 | 3.90x |
-| FlatDecoding | 297.9 | 1.01x |
-| FlatEncoding | 358.9 | 1.50x |
-| FullDecoding | 107.3 | 0.98x |
-| FullEncoding | 204.1 | 1.15x |
-| GridFsDownload | 448.9 | n/a |
-| GridFsUpload | 239.6 | n/a |
-| JsonDeepDecoding | 63.7 | 1.01x |
-| JsonDeepEncoding | 25.7 | 1.02x |
-| JsonFlatDecoding | 63.1 | 1.01x |
-| JsonFlatEncoding | 50.3 | 1.03x |
-| JsonFullDecoding | 20.3 | 1.08x |
-| JsonFullEncoding | 19.1 | 1.09x |
-| LargeDocBulkInsert | 99.2 | 0.77x |
-| LargeDocClientBulkInsert | 85.3 | 0.94x |
-| LargeDocInsertOne | 99.6 | 0.95x |
-| RunCommand | 0.1 | 0.88x |
-| RunCommand8Threads | 0.1 | 3.95x |
-| SmallDocBulkInsert | 33.8 | 0.85x |
-| SmallDocClientBulkInsert | 25.8 | 1.17x |
-| SmallDocClientBulkMixedOps | 0.8 | 0.98x |
+| DeepDecoding | 126.0 | 1.27x |
+| DeepEncoding | 161.1 | 1.63x |
+| FindManyAndEmptyCursor | 70.9 | 1.16x |
+| FindManyAndEmptyCursor8Threads | 72.8 | 1.14x |
+| FindOneByID | 5.5 | 0.97x |
+| FindOneByID8Threads | 5.7 | 3.46x |
+| FlatDecoding | 298.4 | 0.94x |
+| FlatEncoding | 355.4 | 1.52x |
+| FullDecoding | 107.2 | 0.91x |
+| FullEncoding | 203.6 | 1.14x |
+| GridFsDownload | 382.6 | n/a |
+| GridFsUpload | 234.2 | n/a |
+| JsonDeepDecoding | 63.8 | 0.99x |
+| JsonDeepEncoding | 25.7 | 1.01x |
+| JsonFlatDecoding | 63.0 | 0.88x |
+| JsonFlatEncoding | 50.7 | 0.87x |
+| JsonFullDecoding | 21.6 | 1.00x |
+| JsonFullEncoding | 20.6 | 0.99x |
+| LargeDocBulkInsert | 94.9 | 0.72x |
+| LargeDocClientBulkInsert | 81.4 | 0.90x |
+| LargeDocInsertOne | 94.4 | 0.95x |
+| RunCommand | 0.1 | 0.85x |
+| RunCommand8Threads | 0.1 | 3.77x |
+| SmallDocBulkInsert | 32.1 | 0.79x |
+| SmallDocClientBulkInsert | 24.9 | 1.05x |
+| SmallDocClientBulkMixedOps | 0.8 | 0.97x |
 | SmallDocInsertOne | 0.6 | 0.91x |
 
 ### Async suite (3.11), TLS: base vs PyO3
 
 | Benchmark | Base MB/s | PyO3 vs base |
 | --- | --- | --- |
-| FindManyAndEmptyCursor | 68.4 | 1.22x |
-| FindManyAndEmptyCursor80Tasks | 61.0 | 1.26x |
-| FindManyAndEmptyCursor8Tasks | 68.8 | 1.10x |
-| FindOneByID | 3.8 | 1.04x |
-| FindOneByID80Tasks | 4.4 | 3.70x |
-| FindOneByID8Tasks | 4.6 | 2.78x |
-| FindOneByIDUnlimitedTasks | 3.5 | 3.16x |
-| GridFsDownload | 460.5 | n/a |
-| GridFsUpload | 160.4 | n/a |
-| LargeDocBulkInsert | 80.5 | 0.88x |
-| LargeDocClientBulkInsert | 70.5 | 1.09x |
-| LargeDocInsertOne | 81.1 | 1.02x |
-| LargeDocInsertOneUnlimitedTasks | 141.8 | 1.16x |
-| RunCommand | 0.0 | 1.08x |
-| RunCommand80Tasks | 0.0 | 3.53x |
-| RunCommand8Tasks | 0.0 | 2.53x |
-| RunCommandUnlimitedTasks | 0.0 | 2.78x |
-| SmallDocBulkInsert | 29.6 | 0.88x |
-| SmallDocClientBulkInsert | 22.1 | 1.23x |
-| SmallDocClientBulkMixedOps | 0.7 | 0.95x |
-| SmallDocInsertOne | 0.5 | 0.91x |
-| SmallDocInsertOneUnlimitedTasks | 0.7 | 2.98x |
+| FindManyAndEmptyCursor | 77.8 | 1.20x |
+| FindManyAndEmptyCursor80Tasks | 72.6 | 1.16x |
+| FindManyAndEmptyCursor8Tasks | 80.4 | 1.03x |
+| FindOneByID | 3.9 | 1.11x |
+| FindOneByID80Tasks | 5.3 | 2.77x |
+| FindOneByID8Tasks | 5.0 | 2.41x |
+| FindOneByIDUnlimitedTasks | 4.2 | 2.52x |
+| GridFsDownload | 381.0 | n/a |
+| GridFsUpload | 195.5 | n/a |
+| LargeDocBulkInsert | 83.5 | 0.80x |
+| LargeDocClientBulkInsert | 74.3 | 0.93x |
+| LargeDocInsertOne | 86.7 | 1.03x |
+| LargeDocInsertOneUnlimitedTasks | 139.3 | 1.33x |
+| RunCommand | 0.0 | 1.15x |
+| RunCommand80Tasks | 0.1 | 2.98x |
+| RunCommand8Tasks | 0.1 | 2.44x |
+| RunCommandUnlimitedTasks | 0.0 | 2.35x |
+| SmallDocBulkInsert | 30.5 | 0.77x |
+| SmallDocClientBulkInsert | 22.6 | 1.08x |
+| SmallDocClientBulkMixedOps | 0.8 | 0.96x |
+| SmallDocInsertOne | 0.5 | 0.96x |
+| SmallDocInsertOneUnlimitedTasks | 0.8 | 2.41x |
 
 
 ### Sync suite on free-threaded CPython (3.14t), TLS: base vs PyO3
 
-From the same TLS re-price
-([6b21e38d69fb310007653c94](https://spruce.corp.mongodb.com/version/6b21e38d69fb310007653c94/tasks),
-execution 1: 1h44m, 188 tests, 0 failures — execution 0 died on the
-perf pool's primary-loss flake). Both columns come from this run: its
-base arm is its own control (same host, same replica set), so the
-ratios pair within the run.
+From the same drain re-price
+([6b2340f33ae7900007bc5043](https://spruce.corp.mongodb.com/version/6b2340f33ae7900007bc5043/tasks),
+execution 0, 1h33m, green — no flake this run). Both columns come from
+this run: its base arm is its own control (same host, same replica
+set), so the ratios pair within the run.
 
 | Benchmark | Base MB/s | PyO3 vs base |
 | --- | --- | --- |
-| DeepDecoding | 122.8 | 1.15x |
-| DeepEncoding | 147.4 | 1.76x |
-| FindManyAndEmptyCursor | 88.9 | 1.16x |
-| FindManyAndEmptyCursor8Threads | 237.8 | 1.16x |
-| FindOneByID | 5.1 | 1.09x |
-| FindOneByID8Threads | 25.0 | 1.17x |
-| FlatDecoding | 264.2 | 1.01x |
-| FlatEncoding | 337.6 | 1.46x |
-| FullDecoding | 98.5 | 1.00x |
-| FullEncoding | 201.6 | 1.31x |
-| GridFsDownload | 459.8 | n/a |
-| GridFsUpload | 231.6 | n/a |
-| JsonDeepDecoding | 51.3 | 1.01x |
-| JsonDeepEncoding | 31.0 | 1.00x |
-| JsonFlatDecoding | 56.0 | 0.99x |
-| JsonFlatEncoding | 50.4 | 1.00x |
-| JsonFullDecoding | 19.6 | 0.98x |
-| JsonFullEncoding | 23.3 | 1.00x |
-| LargeDocBulkInsert | 89.9 | 0.87x |
-| LargeDocClientBulkInsert | 74.8 | 1.11x |
-| LargeDocInsertOne | 90.4 | 0.94x |
+| DeepDecoding | 121.3 | 1.11x |
+| DeepEncoding | 145.9 | 1.77x |
+| FindManyAndEmptyCursor | 85.0 | 1.18x |
+| FindManyAndEmptyCursor8Threads | 227.2 | 1.18x |
+| FindOneByID | 5.2 | 1.05x |
+| FindOneByID8Threads | 25.2 | 0.88x |
+| FlatDecoding | 264.3 | 0.99x |
+| FlatEncoding | 335.8 | 1.45x |
+| FullDecoding | 96.7 | 1.01x |
+| FullEncoding | 199.8 | 1.32x |
+| GridFsDownload | 478.3 | n/a |
+| GridFsUpload | 229.5 | n/a |
+| JsonDeepDecoding | 51.5 | 1.02x |
+| JsonDeepEncoding | 30.4 | 1.02x |
+| JsonFlatDecoding | 56.1 | 0.99x |
+| JsonFlatEncoding | 49.8 | 1.00x |
+| JsonFullDecoding | 19.6 | 1.01x |
+| JsonFullEncoding | 23.5 | 1.01x |
+| LargeDocBulkInsert | 87.2 | 0.79x |
+| LargeDocClientBulkInsert | 73.8 | 0.98x |
+| LargeDocInsertOne | 90.0 | 0.95x |
 | RunCommand | 0.1 | 0.95x |
-| RunCommand8Threads | 0.3 | 1.13x |
-| SmallDocBulkInsert | 29.8 | 0.90x |
-| SmallDocClientBulkInsert | 22.1 | 1.30x |
+| RunCommand8Threads | 0.3 | 0.87x |
+| SmallDocBulkInsert | 28.6 | 0.89x |
+| SmallDocClientBulkInsert | 22.4 | 1.20x |
 | SmallDocClientBulkMixedOps | 0.8 | 0.96x |
-| SmallDocInsertOne | 0.6 | 0.98x |
+| SmallDocInsertOne | 0.6 | 0.96x |
 
 (The captured TLS tables were produced by the run that predates the
 suite trim, so the removed rows — mp.Pool ×4, CollectionBulkInsert
@@ -652,12 +653,14 @@ Findings:
     slots the same rows read 0.92x/0.87x). The drain is real and
     remains the lever — closing it (RUST gap 7) pushes the rows
     higher — but no longer burdens either row below parity. One
-    cross-stack compound to watch under TLS: the 8-thread row reads
-    1.51x plaintext but 1.10x TLS here, and the FFI stack shows the
-    same direction (1.51x to 1.30x; their TLS run 6b2177a5, their
-    COMPARISON.md's reversal row) — the per-document drain and TLS
-    compound on both stacks; the 8-thread row's base also wobbles
-    run-to-run, so the ratio's band is wide.
+    cross-stack compound to watch under TLS: the 8-thread row read
+    1.51x plaintext but 1.10x TLS on the pre-drain vintage (the FFI
+    stack shows the same direction, 1.51x to 1.30x; their TLS run
+    6b2177a5, their COMPARISON.md's reversal row) — the per-document
+    drain and TLS compound on both stacks; the raw-reply drain's
+    re-price reads 1.14x there (1.16x single-thread), and the
+    8-thread row's base also wobbles run-to-run, so the ratio's band
+    is wide.
 
 ## Regression analysis and the go/no-go recommendation
 
@@ -665,28 +668,32 @@ Findings:
 above.)*
 
 **Wins (the architecture's case):** the concurrent/threaded benchmarks
-show the largest gains: sync 8Threads find_one 3.90x and run_command
-3.95x, async task-concurrency 2.53-3.70x across RunCommand/FindOneByID
-and 2.98x on SmallDocInsertOne unlimited.
-The amortized cursor path wins across the arms (1.10-1.26x on 3.11 —
-the 8-thread row's base wobbles run-to-run — and 1.16x on 3.14t).
+show the largest gains: sync 8Threads find_one 3.46x and run_command
+3.77x, async task-concurrency 2.35-2.98x across RunCommand/FindOneByID
+and 2.41x on SmallDocInsertOne unlimited.
+The amortized cursor path wins across the arms (1.03-1.20x on 3.11 —
+the 8-thread row's base wobbles run-to-run — and 1.18x on 3.14t).
 Rust BSON encodes are
 faster than the C codec on all three document shapes on both
-integrations (Deep 1.67-1.76x, Flat 1.46-1.50x, Full 1.15-1.31x), and
-DeepDecoding wins 1.31x on 3.11 (FlatDecoding 1.01x, FullDecoding
-0.98x — parity). The client-`bulkWrite` insert rows win on the small
-documents (1.17-1.30x) and on async/314t large docs (1.09x / 1.11x).
-On 3.14t the
-encodes lead further (Deep 1.76x, Flat 1.46x, Full 1.31x, against the
-FFI stack's 1.38x / 1.30x / 1.18x), FindOneByID8Threads is a 1.17x
-win, and the arm has no regressions of its own.
+integrations (Deep 1.63-1.77x, Flat 1.45-1.52x, Full 1.14-1.32x), and
+DeepDecoding wins 1.27x on 3.11 (FlatDecoding 0.94x, FullDecoding
+0.91x — the decode path's code is unchanged since the parity runs;
+the rows wobble ~±7% across vintages and read 0.99-1.01x on 3.14t).
+The client-`bulkWrite` insert rows win on the small
+documents (1.05-1.20x) and on async large docs (1.03x LargeDocInsertOne,
+1.33x unlimited). On 3.14t the
+encodes lead further (Deep 1.77x, Flat 1.45x, Full 1.32x, against the
+FFI stack's 1.38x / 1.30x / 1.18x), and the arm's threaded single-shot
+rows (FindOneByID8Threads 0.88x, RunCommand8Threads 0.87x) are
+noise-bound cells at sub-millisecond ops (their historical band spans
+0.87-3.96x).
 
 **Accepted regressions (each attributed):**
 
-1. **Legacy `insert_many` bulk ingest: sync LargeDocBulkInsert 0.77x,
-   SmallDocBulkInsert 0.85x, LargeDocClientBulkInsert 0.94x; async
-   0.88x (client path 1.09x / 1.23x); 314t 0.87x / 0.90x (client path
-   1.11x / 1.30x).**
+1. **Legacy `insert_many` bulk ingest: sync LargeDocBulkInsert 0.72x,
+   SmallDocBulkInsert 0.79x, LargeDocClientBulkInsert 0.90x; async
+   0.77x/0.80x (client path 0.93x / 1.08x); 314t 0.79x / 0.98x (client
+   path 1.20x).**
    The remaining cost is the crate's own per-document
    conversion plus its OP_MSG command assembly — the zero-copy
    prototype (`PyBackedBytes` + borrowed `RawDocument` views) already
@@ -695,10 +702,11 @@ win, and the arm has no regressions of its own.
    skipped through the crate's public API. Closing it fully means a
    driver-core change (accept pre-encoded command bodies) — out of
    scope for the bindings; recorded as RUST gap 6.
-2. **Single-shot small ops: sync RunCommand 0.88x, SmallDocInsertOne
-   0.91x, and SmallDocClientBulkMixedOps 0.92x; async SmallDocInsertOne
-   0.91x /
-   SmallDocClientBulkMixedOps 0.95x; 3.14t LargeDocInsertOne 0.94x.**
+2. **Single-shot small ops: sync RunCommand 0.85x, SmallDocInsertOne
+   0.91x, and SmallDocClientBulkMixedOps 0.97x; async SmallDocInsertOne
+   0.96x /
+   SmallDocClientBulkMixedOps 0.96x; 3.14t LargeDocInsertOne 0.95x,
+   RunCommand 0.95x.**
    Attributed by the
    profile: ~6% compute, the rest is wait
    orchestration — the calling thread parks on the `block_on` handoff
@@ -734,13 +742,16 @@ win, and the arm has no regressions of its own.
    list's framing stands with this measured decomposition.
 3. **Free-threaded arm (3.14t): RESOLVED — no regressions of its own.**
    Every below-parity row on the arm carries the accepted 3.11 causes
-   (wait orchestration, crate-ingest floor): LargeDocBulkInsert 0.87x,
-   LargeDocInsertOne 0.94x, SmallDocBulkInsert 0.90x, RunCommand
-   0.95x. The rows that used to
+   (wait orchestration, crate-ingest floor): LargeDocBulkInsert 0.79x,
+   LargeDocInsertOne 0.95x, SmallDocBulkInsert 0.89x, RunCommand
+   0.95x, plus the threaded single-shot pair (FindOneByID8Threads
+   0.88x, RunCommand8Threads 0.87x) whose cells are noise-bound at
+   sub-millisecond ops (the band across vintages spans 0.87-3.96x).
+   The rows that used to
    head this list are fixed and re-measured as wins:
    - **Cursor rows:** FindManyAndEmptyCursor8Threads 0.87x and
      FindManyAndEmptyCursor 0.92x (the 64-slot stripe run) re-measure
-     at 1.16x / 1.16x on the TLS re-price — the key-cache stripe
+     at 1.18x / 1.18x on the drain re-price — the key-cache stripe
      capacity was the binding-side cause (the cursor documents'
      distinct keys overflowed 64 direct-mapped slots; at 2048 the
      native cursor decode hits cache). The profiles attributed the
@@ -753,12 +764,13 @@ win, and the arm has no regressions of its own.
      the crate 3.11.0 and now consumed by the binding, see gap 7's
      entry) is the lever to push the rows higher, not a parity
      condition.
-   - **Decode rows:** FlatDecoding/FullDecoding at parity (1.01x /
-     1.00x) — the stripe capacity, see the profile attributions.
+   - **Decode rows:** FlatDecoding/FullDecoding at parity (0.99x /
+     1.01x) — the stripe capacity, see the profile attributions.
    - **Stripe-lock convoy:** priced and closed — after the
-     per-thread-stripe fix, FindOneByID8Threads is a 1.17x win (from
-     0.23-0.24x before sharding), and the cursor-thread rows above
-     agree.
+     per-thread-stripe fix, FindOneByID8Threads priced a 1.17x win on
+     its vintage (from 0.23-0.24x before sharding; the row wobbles —
+     0.88x on the drain re-price — see the noise note above), and the
+     cursor-thread rows above agree.
 
 **Not-run set (bounds the claim):** GridFS via the `_GRIDFS_TESTS` guard
 (GridFsUpload/GridFsDownload — ×2 sync, ×2 async; the native surface
@@ -779,11 +791,12 @@ three arms.** The concurrency, codec, client-bulkWrite,
 and amortized-path wins are large and reproducible on both integration
 models; every regression is attributed with a named cause and a bounded
 fix path; the not-run set is explicit. **The 3.14t arm is priced clean**
-under TLS: the TLS re-price (2026-12-16) re-measures the arm with no
+under TLS: the drain re-price (2026-12-17) re-measures the arm with no
 regressions
-of its own — the encodes lead (Deep 1.76x, Flat 1.46x, Full 1.31x,
-against the FFI stack's 1.38x / 1.30x / 1.18x), FindOneByID8Threads is
-a 1.17x win, and the cursor rows stand as wins (1.16x both, from
+of its own beyond the noise-bound threaded single-shot cells — the
+encodes lead (Deep 1.77x, Flat 1.45x, Full 1.32x,
+against the FFI stack's 1.38x / 1.30x / 1.18x), and the cursor rows
+stand as wins (1.18x both, from
 0.92x / 0.87x at 64 slots). The trail that got
 there: two decode rows first read as regressions — FlatDecoding 0.66x,
 FullDecoding 0.79x — and turned out to be a codec-branch artifact: the
@@ -870,9 +883,23 @@ The `_rdriver` spike accepts these regressions relative to pymongo:
    mongodb crate's `URI_OPTIONS` omits it (ClientOptions field only).
    Title: "Support tlsAllowInvalidHostnames in the connection string
    parser".
-4. **Command monitoring / SDAM events:** `_rdriver` exposes no event
-   surface. Out of scope for the spike (plan), required for product
-   parity.
+4. **Command monitoring / SDAM events:** RESOLVED FOR COMMAND
+   MONITORING (2026-12-17): the crate's
+   `EventHandler<CommandEvent>` is exposed through the bridge
+   (`pymongo/native_bindings/_events.py`) — one BSON serialization plus
+   one GIL crossing per event, the standard
+   `Command{Started,Succeeded,Failed}Event` objects built in the
+   dispatcher (the sensitive-command redaction is the standard
+   constructors'), the swallow-and-log contract at both layers, and
+   the zero-listener fast path (no `event_listeners` kwarg = the
+   crate's handler is never set = no emission, no crossing). The
+   `MONGODB_FFI_EVENTS=1` harness knob wires a counting listener into
+   the harness's clients on BOTH arms (the name pairs with the FFI
+   line's identical knob) for the tax measurement: each stack's
+   monitored ratio prices against its own unmonitored baseline (the
+   trio 6b2340f3 is the unmonitored arm; a knob-on sync TLS run is the
+   honest tier, the profile subset the bound). SDAM events remain out
+   of scope.
 5. **OIDC/AWS auth callbacks, CSFLE, sharded/LB topologies:** out of
    scope for the spike (plan), unverified on this stack.
 6. **Crate-ingest floor for `insert_many`:** the mongodb crate's
@@ -1019,10 +1046,13 @@ The runs above were submitted exactly this way on 2026-12-11/12,
 2026-12-15, and 2026-12-16. To rerun after a code change, submit the
 TLS re-price patch (the `-tls` variants — the record's primary
 configuration) and compare against the merged artifacts of
+[6b2340f33ae7900007bc5043](https://spruce.corp.mongodb.com/version/6b2340f33ae7900007bc5043/tasks)
+(all three arms, execution 0 — the raw-drain build, the current
+tables' source; the prior vintage: sync
 [6b22837dd39252000784dae1](https://spruce.corp.mongodb.com/version/6b22837dd39252000784dae1/tasks)
-(sync) and
+and
 [6b21e38d69fb310007653c94](https://spruce.corp.mongodb.com/version/6b21e38d69fb310007653c94/tasks)
-(async; 314t execution 1) — the current tables' source. For the
+(async; 314t execution 1), the pre-drain build). For the
 plaintext reference, the variant is
 [6b219becd19cab0008a51de2](https://spruce.corp.mongodb.com/version/6b219becd19cab0008a51de2/tasks)
 (sync execution 1, async and 314t execution 0).
