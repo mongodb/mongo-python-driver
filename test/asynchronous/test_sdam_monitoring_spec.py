@@ -260,7 +260,7 @@ def create_test(scenario_def):
 def create_tests():
     for dirpath, _, filenames in os.walk(TEST_PATH):
         for filename in filenames:
-            with open(os.path.join(dirpath, filename)) as scenario_stream:
+            with open(os.path.join(dirpath, filename), encoding="utf-8") as scenario_stream:
                 scenario_def = json.load(scenario_stream, object_hook=object_hook)
             # Construct test from scenario.
             new_test = create_test(scenario_def)

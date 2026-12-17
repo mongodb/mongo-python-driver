@@ -314,7 +314,7 @@ JSON_OPTS = JSONOptions(document_class=SON, tz_aware=False)
 
 
 def read(*paths):
-    with open(os.path.join(BASE, *paths)) as fp:
+    with open(os.path.join(BASE, *paths), encoding="utf-8") as fp:
         return fp.read()
 
 

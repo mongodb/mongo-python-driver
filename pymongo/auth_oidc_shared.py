@@ -27,8 +27,7 @@ import bson
 from bson.binary import Binary
 from pymongo._azure_helpers import _get_azure_response
 from pymongo._gcp_helpers import _get_gcp_response
-from pymongo.errors import ConfigurationError, OperationFailure
-from pymongo.helpers_shared import _AUTHENTICATION_FAILURE_CODE
+from pymongo.errors import _AUTHENTICATION_FAILURE_CODE, ConfigurationError, OperationFailure
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, MutableMapping

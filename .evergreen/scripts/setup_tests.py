@@ -79,6 +79,8 @@ SANITIZER_FILES = [
 # (MONGOCRYPT-938).
 LIBMONGOCRYPT_VERSION = "1.21.0"
 
+_HTTP_OK = 200
+
 
 def is_set(var: str) -> bool:
     value = os.environ.get(var, "")
@@ -154,7 +156,7 @@ def setup_libmongocrypt():
 
     LOGGER.info(f"Fetching {url}...")
     with request.urlopen(request.Request(url), timeout=15.0) as response:  # noqa: S310
-        if response.status == 200:
+        if response.status == _HTTP_OK:
             with Path("libmongocrypt.tar.gz").open("wb") as f:
                 f.write(response.read())
             Path("libmongocrypt").mkdir()
@@ -190,6 +192,10 @@ def load_config_from_file(path: str | Path) -> dict[str, str]:
     return config
 
 
+# Minimum major OpenSSL version to use the system library instead of a local build.
+_MIN_SYSTEM_OPENSSL_MAJOR = 3
+
+
 def ensure_openssl3() -> None:
     """Build a local OpenSSL 3 when the system library is older (PYTHON-6167).
 
@@ -202,7 +208,7 @@ def ensure_openssl3() -> None:
         version = subprocess.run(  # noqa: S603
             [openssl, "version"], capture_output=True, text=True, check=True
         ).stdout.split()[1]
-        if int(version.split(".")[0]) >= 3:
+        if int(version.split(".")[0]) >= _MIN_SYSTEM_OPENSSL_MAJOR:
             return
     LOGGER.info("No system OpenSSL 3: building one into the drivers-evergreen-tools prefix...")
     env = subprocess.run(  # noqa: S603
@@ -598,17 +604,15 @@ def handle_test_env() -> None:
         with zipfile.ZipFile(zip_path) as zf:
             zf.extractall(corpus_dir)
         zip_path.unlink()
-        if sub_test_name == "fuzz":
-            # PYTHON-6178 Also seed from the committed corpus of previously
-            # captured inputs, so the nightly builds on prior discoveries
-            # instead of the spec seeds alone. Regression runs (PRs) keep
-            # running only the reproducers and the spec seed corpus.
-            committed_dir = ROOT / "fuzz" / "corpus"
-            if committed_dir.is_dir():
-                for path in sorted(committed_dir.iterdir()):
-                    if path.name.startswith("."):
-                        continue
-                    shutil.copyfile(path, corpus_dir / path.name)
+        # PYTHON-6178 Also seed from the committed corpus of previously
+        # captured inputs, so the run builds on prior discoveries instead
+        # of the spec seeds alone.
+        committed_dir = ROOT / "fuzz" / "corpus"
+        if committed_dir.is_dir():
+            for path in sorted(committed_dir.iterdir()):
+                if path.name.startswith("."):
+                    continue
+                shutil.copyfile(path, corpus_dir / path.name)
         # Manifest of every input this run starts from; capture_corpus.py
         # treats these digests as already-known, so only units the fuzzer
         # discovered during the run get captured.
@@ -678,6 +682,11 @@ def handle_test_env() -> None:
             TEST_ARGS = f"test/asynchronous {TEST_ARGS}"
         elif opts.sync == "sync":
             TEST_ARGS = f"--ignore=test/asynchronous {TEST_ARGS}"
+
+    # pytest>=9.2 caches rewritten modules as hash-based pycs; importlib
+    # rejects them on FIPS hosts (PYTHON-6287).
+    if is_set("REQUIRE_FIPS"):
+        TEST_ARGS = f"--assert=plain {TEST_ARGS}"
 
     write_env("TEST_ARGS", TEST_ARGS)
     write_env("UV_ARGS", " ".join(UV_ARGS))

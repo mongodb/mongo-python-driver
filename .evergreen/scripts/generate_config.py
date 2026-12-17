@@ -22,6 +22,10 @@ from generate_config_utils import (
     OTHER_HOSTS,
     SYNCS,
     TOPOLOGIES,
+    EvgTask,
+    EvgTaskDependency,
+    EvgTaskRef,
+    FunctionCall,
     create_variant,
     get_assume_role,
     get_s3_put,
@@ -37,7 +41,6 @@ from generate_config_utils import (
     zip_cycle,
 )
 from shrub.v3.evg_command import (
-    FunctionCall,
     archive_targz_pack,
     attach_results,
     attach_xunit_results,
@@ -45,7 +48,6 @@ from shrub.v3.evg_command import (
     expansions_update,
     git_get_project,
 )
-from shrub.v3.evg_task import EvgTask, EvgTaskDependency, EvgTaskRef
 
 # Re-exported so the writer scans and the tests discover the per-suite
 # family creators alongside this module's own creators.
@@ -389,19 +391,25 @@ def create_doctests_variants():
 
 
 def create_fuzz_variants():
-    # Two variants for the two fuzz flows: the regression reproducers run
-    # on every PR, the time-boxed fuzzing runs nightly. The nightly variant
-    # carries no "pr" tag, so PR patch builds never select it, while its
-    # default patchability keeps it manually runnable
-    # (`evergreen patch --variant fuzz-rhel8 --task fuzz`). The host needs
-    # CPython, which the rhel8 toolchain provides.
+    # One pr-tagged variant hosts all the fuzz flows (PYTHON-6169). The full
+    # flows allow only commit and patch requesters, so PR builds skip them
+    # while manual patch runs still work (PYTHON-6283). The capture ref's
+    # weekly batchtime overrides the variant's daily one, and the large
+    # rhel8.7 distro matches the other drivers' fuzz jobs.
     host = HOSTS["rhel8"]
     return [
         create_variant(
-            [".fuzz-regression"], get_variant_name("Fuzz Regression", host), host=host, tags=["pr"]
-        ),
-        create_variant(
-            [".fuzz-nightly"], get_variant_name("Fuzz", host), host=host, batchtime=BATCHTIME_DAY
+            [
+                "fuzz-regression",
+                "fuzz-python-full",
+                "fuzz-native-full",
+                EvgTaskRef(name="fuzz-corpus-capture", batchtime=BATCHTIME_WEEK),
+            ],
+            get_variant_name("Fuzzing", host),
+            host=host,
+            run_on="rhel8.7-large",
+            batchtime=BATCHTIME_DAY,
+            tags=["pr"],
         ),
     ]
 
@@ -716,20 +724,77 @@ def create_no_orchestration_tasks():
 
 
 def create_fuzz_tasks():
-    # Deterministic regression test over the committed known-bug reproducers.
-    tags = ["fuzz", "fuzz-regression", "pr"]
-    test_vars = dict(TEST_NAME="fuzz", SUB_TEST_NAME="regression", UV_PYTHON="3.13")
-    test_func = FunctionCall(func="run tests", vars=test_vars)
-    tasks = [EvgTask(name="fuzz-regression", tags=tags, commands=[test_func])]
+    # The PR regression task runs two checks (PYTHON-6169): the
+    # python-side helper suite replays the reproducers through both bson
+    # implementations on the regular build, and the native replay runs the
+    # whole corpus under ASan. The pytest step runs before the instrumented
+    # build so the regular venv is still in place.
+    build_cmd = get_subprocess_exec(args=["fuzz/build_native.sh"])
+    install_cmd = get_subprocess_exec(args=[".evergreen/scripts/install-dependencies.sh"])
+    tasks = [
+        EvgTask(
+            name="fuzz-regression",
+            tags=["fuzz", "fuzz-regression", "pr"],
+            commands=[
+                install_cmd,
+                get_subprocess_exec(
+                    binary="uv",
+                    args=[
+                        "run",
+                        "--extra",
+                        "test",
+                        "python",
+                        "-m",
+                        "pytest",
+                        "test/test_fuzz_shared.py",
+                        "-m",
+                        "default",
+                    ],
+                ),
+                build_cmd,
+                get_subprocess_exec(args=["fuzz/run_native.sh"], env=dict(FUZZ_MAX_TIME="0")),
+            ],
+        )
+    ]
 
-    # Time-boxed fuzzing against the generated seed corpus.
-    tags = ["fuzz", "fuzz-nightly"]
+    # Time-boxed atheris fuzzing on mainline, for crash discovery. Allow
+    # only commit and patch requesters so PR builds skip this task while
+    # manual evergreen patch runs keep working.
+    tags = ["fuzz", "fuzz-python"]
     test_vars = dict(TEST_NAME="fuzz", SUB_TEST_NAME="fuzz", UV_PYTHON="3.13")
     test_func = FunctionCall(func="run tests", vars=test_vars)
-    # PYTHON-6178: while the scratch corpus still exists, capture the new
-    # coverage-increasing inputs, replay them through every target so a
-    # unit that fails one is never published, and open an automated PR
-    # growing fuzz/corpus/.
+    tasks.append(
+        EvgTask(
+            name="fuzz-python-full",
+            tags=tags,
+            commands=[test_func],
+            allowed_requesters=["commit", "patch"],
+        )
+    )
+
+    # Time-boxed native fuzzing (PYTHON-6169). Plain subprocess.exec: the
+    # "run tests" function would reinstall pymongo without sanitizer flags
+    # and clobber the instrumented build.
+    tasks.append(
+        EvgTask(
+            name="fuzz-native-full",
+            tags=["fuzz", "fuzz-native"],
+            commands=[
+                install_cmd,
+                build_cmd,
+                get_subprocess_exec(
+                    args=["fuzz/run_native.sh"], include_expansions_in_env=["FUZZ_MAX_TIME"]
+                ),
+            ],
+            allowed_requesters=["commit", "patch"],
+        )
+    )
+
+    # The capture fuzzes natively (PYTHON-6169): the instrumented build
+    # discovers C-extension coverage, and captured units are
+    # ASan-validated before publication. The run targets
+    # fuzz-scratch/corpus, where capture_corpus.py harvests (PYTHON-6178).
+    tags = ["fuzz", "fuzz-corpus-capture"]
     capture_cmd = get_subprocess_exec(
         args=[".evergreen/scripts/capture-fuzz-corpus.sh"],
         include_expansions_in_env=[
@@ -743,7 +808,22 @@ def create_fuzz_tasks():
             "AWS_SESSION_TOKEN",
         ],
     )
-    tasks.append(EvgTask(name="fuzz", tags=tags, commands=[test_func, capture_cmd]))
+    tasks.append(
+        EvgTask(
+            name="fuzz-corpus-capture",
+            tags=tags,
+            commands=[
+                install_cmd,
+                build_cmd,
+                get_subprocess_exec(
+                    args=["fuzz/run_native.sh", "fuzz-scratch/corpus"],
+                    include_expansions_in_env=["FUZZ_MAX_TIME"],
+                ),
+                capture_cmd,
+            ],
+            allowed_requesters=["commit", "patch"],
+        )
+    )
     return tasks
 
 
@@ -1164,6 +1244,26 @@ def create_upload_mo_artifacts_func():
     )
     cmds = [get_assume_role(), archive_cmd, s3_dumps, s3_logs]
     return "upload mo artifacts", cmds
+
+
+def create_upload_fuzz_artifacts_func():
+    # Retain libFuzzer crash-* reproducers (PYTHON-6169): they land in
+    # src/fuzz-scratch/ and no other post-task upload collects them. Outside
+    # fuzz tasks the include matches nothing, so optional keeps the upload
+    # a no-op.
+    archive_cmd = archive_targz_pack(
+        target="fuzz-native-artifacts.tgz", source_dir="./", include=["./src/fuzz-scratch/**"]
+    )
+    display_name = "Fuzz Artifacts - Execution"
+    remote_file = (
+        "${build_variant}/${revision}/${version_id}/${build_id}/fuzz/"
+        "${task_id}-${execution}-fuzz-native-artifacts.tar.gz"
+    )
+    s3_artifacts = get_s3_put(
+        local_file="fuzz-native-artifacts.tgz", remote_file=remote_file, display_name=display_name
+    )
+    cmds = [get_assume_role(), archive_cmd, s3_artifacts]
+    return "upload fuzz artifacts", cmds
 
 
 def create_fetch_source_func():

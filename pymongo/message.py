@@ -41,7 +41,10 @@ from bson.raw_bson import (
     RawBSONDocument,
     _inflate_bson,
 )
-from pymongo.common import MONGOS_EXHAUST_WIRE_VERSION
+from pymongo.common import (
+    _OP_COMPRESSED_MESSAGE_SIZE,
+    MONGOS_EXHAUST_WIRE_VERSION,
+)
 
 try:
     from pymongo import _cmessage  # type: ignore[attr-defined]
@@ -243,7 +246,6 @@ def _gen_get_more_command(
 
 
 _pack_compression_header = struct.Struct("<iiiiiiB").pack
-_COMPRESSION_HEADER_SIZE = 25
 
 
 def _compress(
@@ -254,7 +256,7 @@ def _compress(
     request_id = _randint()
 
     header = _pack_compression_header(
-        _COMPRESSION_HEADER_SIZE + len(compressed),  # Total message length
+        _OP_COMPRESSED_MESSAGE_SIZE + len(compressed),  # Total message length
         request_id,  # Request id
         0,  # responseTo
         2012,  # operation id

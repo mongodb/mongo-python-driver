@@ -266,7 +266,7 @@ def create_tests():
         for filename in filenames:
             if os.path.splitext(filename)[1] != ".json":
                 continue
-            with open(os.path.join(dirpath, filename)) as scenario_stream:
+            with open(os.path.join(dirpath, filename), encoding="utf-8") as scenario_stream:
                 scenario_def = json_util.loads(scenario_stream.read())
 
             # Construct test from scenario.
