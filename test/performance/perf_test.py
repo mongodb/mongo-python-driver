@@ -336,7 +336,9 @@ class PerformanceTest:
                     # this row, over which wire configuration (the
                     # arm's self-identification — a bare result file
                     # without it cannot prove its own arm).
-                    "client_class": type(self.client).__name__,
+                    "client_class": (
+                        type(self.client).__name__ if hasattr(self, "client") else None
+                    ),
                     "tls": "tls=true"
                     in str(os.environ.get("MONGODB_URI", os.environ.get("MONGODB_TLS_URI", ""))),
                 },
