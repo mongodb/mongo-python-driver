@@ -8,6 +8,7 @@ use std::sync::Arc;
 use pyo3::prelude::*;
 use pyo3::pybacked::PyBackedBytes;
 
+use crate::cursor::BatchBuffer;
 use crate::{doc_from_bytes, doc_to_bytes, raise_driver_error, runtime, split_bson_stream, stream_docs, to_pyerr};
 
 tokio::task_local! {
@@ -636,8 +637,12 @@ impl AsyncClient {
 }
 
 enum CursorInner {
-    Plain(mongodb::Cursor<bson::RawDocumentBuf>),
-    Sessioned(mongodb::SessionCursor<bson::RawDocumentBuf>, LazySession),
+    Plain(mongodb::raw_batch_cursor::RawBatchCursor, BatchBuffer),
+    Sessioned(
+        mongodb::raw_batch_cursor::SessionRawBatchCursor,
+        LazySession,
+        BatchBuffer,
+    ),
 }
 
 /// A pending find/aggregate whose cursor materializes on first use: the
@@ -751,11 +756,18 @@ impl CursorState {
                 Some(s) => {
                     let mut guard = s.lock().await?;
                     CursorInner::Sessioned(
-                        agg.session(&mut *guard).await.map_err(raise_driver_error)?,
+                        agg.session(&mut *guard)
+                            .batch()
+                            .await
+                            .map_err(raise_driver_error)?,
                         s.clone(),
+                        None,
                     )
                 }
-                None => CursorInner::Plain(agg.await.map_err(raise_driver_error)?),
+                None => CursorInner::Plain(
+                    agg.batch().await.map_err(raise_driver_error)?,
+                    None,
+                ),
             }
         } else {
             let filter = filter.unwrap_or_default();
@@ -768,17 +780,21 @@ impl CursorState {
                             .find(filter)
                             .with_options(find_options)
                             .session(&mut *guard)
+                            .batch()
                             .await
                             .map_err(raise_driver_error)?,
                         s.clone(),
+                        None,
                     )
                 }
                 None => CursorInner::Plain(
                     collection
                         .find(filter)
                         .with_options(find_options)
+                        .batch()
                         .await
                         .map_err(raise_driver_error)?,
+                    None,
                 ),
             }
         };
@@ -801,8 +817,6 @@ impl AsyncCursor {
     /// Drain up to `max_docs` documents; resolves to (concatenated BSON
     /// bytes, exhausted).
     fn next_batch<'py>(&self, py: Python<'py>, max_docs: usize) -> PyResult<Bound<'py, PyAny>> {
-        use futures::TryStreamExt;
-
         let inner = self.state.clone();
         future_into_py(py, async move {
             {
@@ -813,36 +827,16 @@ impl AsyncCursor {
             let Some(cursor) = guard.as_ready_mut() else {
                 return Ok::<_, PyErr>((Vec::new(), true));
             };
-            let mut buf: Vec<u8> = Vec::new();
-            let mut done = false;
-            match cursor {
-                CursorInner::Plain(cursor) => {
-                    for _ in 0..max_docs {
-                        match cursor.advance().await {
-                            Ok(true) => buf.extend_from_slice(cursor.current().as_bytes()),
-                            Ok(false) => {
-                                done = true;
-                                break;
-                            }
-                            Err(e) => return Err(raise_driver_error(e)),
-                        }
-                    }
+            let (buf, done) = match cursor {
+                CursorInner::Plain(cursor, buffered) => {
+                    crate::cursor::drain_raw_batches(cursor, buffered, max_docs).await?
                 }
-                CursorInner::Sessioned(cursor, session) => {
+                CursorInner::Sessioned(cursor, session, buffered) => {
                     let mut session_guard = session.lock().await?;
                     let mut stream = cursor.stream(&mut *session_guard);
-                    for _ in 0..max_docs {
-                        match stream.try_next().await {
-                            Ok(Some(doc)) => buf.extend_from_slice(doc.as_bytes()),
-                            Ok(None) => {
-                                done = true;
-                                break;
-                            }
-                            Err(e) => return Err(raise_driver_error(e)),
-                        }
-                    }
+                    crate::cursor::drain_raw_batches(&mut stream, buffered, max_docs).await?
                 }
-            }
+            };
             Ok((buf, done))
         })
     }

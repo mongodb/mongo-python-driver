@@ -1182,6 +1182,9 @@ def _perf_include_expansions(atlas=False):
         # The script's allocator cap (the script exports it with an
         # overridable default; the expansion lets --param override it).
         "MALLOC_ARENA_MAX",
+        # The tokio worker-count experiment knob (the core's runtime
+        # construction; the thread-count attribution A/Bs).
+        "RDRIVER_WORKER_THREADS",
         # RUST_LOG rides to the core's tracing for connect-path
         # diagnostics.
         "RUST_LOG",
@@ -1676,6 +1679,9 @@ def _native_stack_profile_task(python_version: str, name_suffix: str = "") -> Ev
             "NUM_ITERATIONS",
             "MIN_ITERATION_TIME",
             "MAX_ITERATION_TIME",
+            # The tokio worker-count experiment knob (the thread-count
+            # attribution A/Bs; read at the core's runtime construction).
+            "RDRIVER_WORKER_THREADS",
         ],
         args=[".evergreen/scripts/native_stack_profile.sh"],
     )

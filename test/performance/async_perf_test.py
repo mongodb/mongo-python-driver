@@ -127,11 +127,20 @@ def _resource_sample():
                 sockets += 1
         except OSError:
             continue
+    thread_names: dict = {}
+    for tid in os.listdir("/proc/self/task"):
+        try:
+            with open(f"/proc/self/task/{tid}/comm") as fid:
+                name = fid.read().strip()
+        except OSError:
+            name = "?"
+        thread_names[name] = thread_names.get(name, 0) + 1
     return {
         "rss_mb": rss_mb,
         "peak_rss_mb": hwm_mb,
         "thread_count": len(os.listdir("/proc/self/task")),
         "socket_count": sockets,
+        "thread_names": ",".join(f"{k}x{v}" for k, v in sorted(thread_names.items())),
         "native_arena_mb": mall[0],
         "native_in_use_mb": mall[1],
         "native_mmap_mb": mall[2],
@@ -200,6 +209,7 @@ def _resource_metrics(start, end, trim_drop_mb=0.0, trace_peak_mb=0.0):
         ("rss_mb", "megabytes"),
         ("thread_count", "threads"),
         ("socket_count", "sockets"),
+        ("thread_names", "threads"),
         ("native_arena_mb", "megabytes"),
         ("native_in_use_mb", "megabytes"),
         ("native_mmap_mb", "megabytes"),

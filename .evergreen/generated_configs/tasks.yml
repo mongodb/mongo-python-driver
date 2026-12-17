@@ -197,8 +197,6 @@ tasks:
             - AWS_SECRET_ACCESS_KEY
             - AWS_SESSION_TOKEN
         type: test
-    allowed_requesters:
-      - commit
 
   # Bson codec compare tests
   - name: bson-codec-compare
@@ -383,6 +381,7 @@ tasks:
             - NUM_DOCS
             - TEST_SELECTOR
             - MALLOC_ARENA_MAX
+            - RDRIVER_WORKER_THREADS
             - RUST_LOG
         type: test
       - func: upload native stack perf artifacts
@@ -410,6 +409,7 @@ tasks:
             - NUM_DOCS
             - TEST_SELECTOR
             - MALLOC_ARENA_MAX
+            - RDRIVER_WORKER_THREADS
             - RUST_LOG
             - DB_IP
             - DB_USER
@@ -449,6 +449,7 @@ tasks:
             - NUM_DOCS
             - TEST_SELECTOR
             - MALLOC_ARENA_MAX
+            - RDRIVER_WORKER_THREADS
             - RUST_LOG
         type: test
       - func: upload native stack perf artifacts
@@ -481,6 +482,7 @@ tasks:
             - NUM_DOCS
             - TEST_SELECTOR
             - MALLOC_ARENA_MAX
+            - RDRIVER_WORKER_THREADS
             - RUST_LOG
         type: test
       - func: upload native stack perf artifacts
@@ -515,6 +517,7 @@ tasks:
             - NUM_DOCS
             - TEST_SELECTOR
             - MALLOC_ARENA_MAX
+            - RDRIVER_WORKER_THREADS
             - RUST_LOG
             - SSL
         type: test
@@ -548,6 +551,7 @@ tasks:
             - NUM_DOCS
             - TEST_SELECTOR
             - MALLOC_ARENA_MAX
+            - RDRIVER_WORKER_THREADS
             - RUST_LOG
             - SSL
         type: test
@@ -581,6 +585,7 @@ tasks:
             - NUM_DOCS
             - TEST_SELECTOR
             - MALLOC_ARENA_MAX
+            - RDRIVER_WORKER_THREADS
             - RUST_LOG
             - SSL
         type: test
@@ -612,6 +617,7 @@ tasks:
             - NUM_ITERATIONS
             - MIN_ITERATION_TIME
             - MAX_ITERATION_TIME
+            - RDRIVER_WORKER_THREADS
         type: test
       - func: upload native stack profiles
     exec_timeout_secs: 7200
@@ -639,6 +645,7 @@ tasks:
             - NUM_ITERATIONS
             - MIN_ITERATION_TIME
             - MAX_ITERATION_TIME
+            - RDRIVER_WORKER_THREADS
         type: test
       - func: upload native stack profiles
     exec_timeout_secs: 7200

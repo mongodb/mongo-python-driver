@@ -407,11 +407,19 @@ Findings:
   versus 9 on the sync rows; 36-52 at 80 tasks) — the shared tokio
   runtime's per-core workers. All of them idle: the profile samples
   show 90-100% of work on the main thread. Cost is address space and
-  scheduler presence, not CPU.
+  scheduler presence, not CPU. The FFI stack's same-design run shows
+  the STRUCTURALLY identical thread/socket shape (9/18 sync rows, the
+  same socket pairs) with one exception: the 80-task arm holds 36
+  threads where the FFI holds 19 (18 workers + the loop thread) —
+  the leading hypothesis is tokio's blocking pool growing ~18 threads
+  under the 80-task fan-out (lazily reaped, alive at the end-of-test
+  sample); the harness's thread-name histogram (thread_names) and the
+  `--param RDRIVER_WORKER_THREADS=8` A/B confirm it.
 - **Sockets:** modest and structured. Single-connection rows: 7 vs 10
   (the native pool holds a few more). At 80 tasks the picture flips:
   38 vs 28 — the native pool serves the task fan-out from fewer
-  connections.
+  connections. The FFI stack's numbers are structurally identical on
+  all three pairs.
 - **Memory: the async 80-task row is the headline — the native arm
   peaks at 4346 MB (3.11) / 4847 MB (3.14t) versus the base's
   349 / 464 MB, a 10-12x difference, reproduced on both
@@ -582,13 +590,19 @@ Findings:
     profile's shape at the perf hosts' sample counts. The async rows
     in the same runs carry the same signature (`get_value_with_raw_array`
     31-43% inclusive), so the attribution is consistent across the
-    suite, the concurrency levels, and both runs. Outcome: the
+    suite, the concurrency levels, and both runs.     Outcome: the
     full-length re-price (2026-12-15) re-measures both cursor rows as
     wins on the same 2048-slot build (1.17x single-thread, 1.16x at 8
     threads — the capacity fix lifted the native cursor decode; at 64
     slots the same rows read 0.92x/0.87x). The drain is real and
     remains the lever — closing it (RUST gap 7) pushes the rows
-    higher — but no longer burdens either row below parity.
+    higher — but no longer burdens either row below parity. One
+    cross-stack compound to watch under TLS: the 8-thread row reads
+    1.51x plaintext but 1.10x TLS here, and the FFI stack shows the
+    same direction (1.51x to 1.30x; their TLS run 6b2177a5, their
+    COMPARISON.md's reversal row) — the per-document drain and TLS
+    compound on both stacks; the 8-thread row's base also wobbles
+    run-to-run, so the ratio's band is wide.
 
 ## Regression analysis and the go/no-go recommendation
 
@@ -807,7 +821,15 @@ The `_rdriver` spike accepts these regressions relative to pymongo:
      shares one raw message buffer per batch). The binding's own
      in-use is clean (11 MB at test end); the retention component was
      the allocator (fixed: the harnesses trim between iterations). The
-     peak's fix is this gap's API, not an allocator change.
+     peak's fix is this gap's API, not an allocator change. **The
+     cross-stack data point prices the memory payoff:** the FFI
+     stack's same-design resource run (the PYTHON-6301 session's
+     [6b22e6229773b0000757f5e9](https://spruce.corp.mongodb.com/version/6b22e6229773b0000757f5e9/tasks)
+     async run, the matching plaintext subset) measured the same row
+     at **1694 MB** over the same ~350-370 MB base — the FFI's
+     GIL-held batch decode runs in Python against the batch buffer,
+     while the PyO3 core's per-task reply copies hold ~2.5x more at
+     that concurrency. The batch-drain API's payoff is memory AND CPU.
    Title: "Surface a raw getMore batch
    (contiguous buffer) on Cursor / Cursor stream".
 

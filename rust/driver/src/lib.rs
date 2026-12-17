@@ -6,6 +6,17 @@ use std::str::FromStr;
 use std::sync::{Arc, RwLock};
 use tokio::runtime::Runtime;
 
+// Optional: route this extension's Rust allocations (cursor replies,
+// drain buffers, the crate's command assembly) through jemalloc. The
+// allocator-level lever for the high-task memory caveat: glibc's
+// per-worker arenas grow to the churn's high-water and retain freed
+// pages; jemalloc bounds per-arena cache and decays dirty pages back.
+// Each cdylib statically links its own jemalloc instance, so setting
+// this here does not change _rbson's or CPython's allocators.
+#[cfg(feature = "jemalloc")]
+#[global_allocator]
+static GLOBAL: jemallocator::Jemalloc = jemallocator::Jemalloc;
+
 mod async_client;
 mod cursor;
 mod session;
@@ -619,6 +630,7 @@ impl SyncClient {
                             .find(filter)
                             .with_options(options)
                             .session(&mut *guard)
+                            .batch()
                             .await
                             .map_err(raise_driver_error)?;
                         Ok::<_, PyErr>(SyncCursor::new_sessioned(cursor, s.clone()))
@@ -627,6 +639,7 @@ impl SyncClient {
                         let cursor = collection
                             .find(filter)
                             .with_options(options)
+                            .batch()
                             .await
                             .map_err(raise_driver_error)?;
                         Ok(SyncCursor::new(cursor))
@@ -836,6 +849,7 @@ impl SyncClient {
                         }
                         let cursor = agg
                             .session(&mut *guard)
+                            .batch()
                             .await
                             .map_err(raise_driver_error)?;
                         Ok::<_, PyErr>(SyncCursor::new_sessioned(cursor, s.clone()))
@@ -847,7 +861,7 @@ impl SyncClient {
                         if let Ok(batch_size) = options.get_i64("batchSize") {
                             agg = agg.batch_size(batch_size as u32);
                         }
-                        let cursor = agg.await.map_err(raise_driver_error)?;
+                        let cursor = agg.batch().await.map_err(raise_driver_error)?;
                         Ok(SyncCursor::new(cursor))
                     }
                 }
