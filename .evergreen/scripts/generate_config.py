@@ -621,6 +621,24 @@ def create_native_stack_perf_variants():
                 "DB_AUTH_SOURCE": "admin",
             },
         ),
+        create_variant(
+            ["native-stack-perf-sync-tls"],
+            "Native Rust Stack Perf Sync TLS",
+            host=host,
+            patch_only=True,
+            # The TLS-server arm: SSL=ssl rides the variant expansions
+            # into the script env (include_expansions_in_env) for the
+            # microbench's URI composition; the SERVER's TLS comes from
+            # the task's baked run-server var (SSL: ssl — a --param SSL
+            # cannot override it, the function vars win; see
+            # _native_stack_perf_task). The two must agree.
+            expansions={
+                "SUITE": "sync",
+                "UV_PYTHON": PERF_PYTHON_VERSION,
+                "UV_PYTHON_PREFERENCE": "only-managed",
+                "SSL": "ssl",
+            },
+        ),
     ]
 
 
@@ -1224,21 +1242,35 @@ def _perf_include_expansions(atlas=False):
         "MONGODB_FFI_SYNC_SPIN_US",
         "MONGODB_FFI_SYNC_FAST",
         "MONGODB_FFI_WORKERS",
+        "MONGODB_FFI_ASYNC_BRIDGE",
+        "MONGODB_FFI_EVENTS",
         "BENCH_FILTER",
         "RUST_LOG",
         "AFFINITY_MICRO",
+        # The -tls task's server: the microbench composes its URI's
+        # tls=true + the host's CA_PEM (written to test-env.sh by
+        # setup_tests.py) from it; the pytest path's TLS-detection dance
+        # needs no env (it retries with the test certificates).
+        "SSL",
     ] + (["DB_IP", "DB_USER", "DB_PASSWORD", "DB_AUTH_SOURCE", "DB_REQUIRE_AUTH"] if atlas else [])
 
 
-def _native_stack_perf_task(suite: str, python_version: str, name_suffix: str = ""):
+def _native_stack_perf_task(
+    suite: str, python_version: str, name_suffix: str = "", tls: bool = False
+):
     """Build one full-length native-stack perf task for a suite.
 
     `python_version` is a uv Python request (e.g. "3.11.9" or "3.14t" for
     the free-threaded build); `name_suffix` disambiguates the task name.
+    `tls` bakes SSL=ssl into the server (the -tls task): a --param SSL
+    cannot flip this — the run server function's vars override patch
+    parameters, so the TLS full-length study's --param SSL=ssl ran
+    plaintext servers (6b2177a5's log prints SSL='nossl' and uses
+    basic.json); the baked variant is the only honest TLS mechanism.
     """
     vars = dict(
         VERSION="v8.0-perf",
-        SSL="nossl",
+        SSL="ssl" if tls else "nossl",
         # Match the spike methodology's server: a replica set (the
         # plan's Task 7 runs against one).
         TOPOLOGY="replica_set",
@@ -1284,6 +1316,12 @@ def create_native_stack_perf_tasks():
     return [
         _native_stack_perf_task("sync", PERF_PYTHON_VERSION),
         _native_stack_perf_task("async", PERF_PYTHON_VERSION),
+        # The TLS server arm: the production-basis condition (the
+        # protocol's TLS tax measured per row). The microbench's
+        # SSL=ssl arm composes the TLS URI; the pytest path detects TLS
+        # by the connect-then-retry dance (test/certificates via
+        # CA_PEM/CLIENT_PEM are the x509gen files setup_tests.py wrote).
+        _native_stack_perf_task("sync", PERF_PYTHON_VERSION, name_suffix="-tls", tls=True),
     ]
 
 

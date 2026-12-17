@@ -339,6 +339,18 @@ buildvariants:
       BENCH_FILTER: TestRunCommand or TestFindOneByID
       DB_REQUIRE_AUTH: "1"
       DB_AUTH_SOURCE: admin
+  - name: native-rust-stack-perf-sync-tls
+    patch_only: true
+    tasks:
+      - name: native-stack-perf-sync-tls
+    display_name: Native Rust Stack Perf Sync TLS
+    run_on:
+      - rhel90-dbx-perf-large
+    expansions:
+      SUITE: sync
+      UV_PYTHON: 3.11.9
+      UV_PYTHON_PREFERENCE: only-managed
+      SSL: ssl
 
   # Native stack profile 314t tests
   - name: native-rust-stack-profile-314t

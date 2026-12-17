@@ -142,7 +142,7 @@ if [ "${AFFINITY_MICRO:-}" = "1" ]; then
     env "${@:2}" MICRO_ARM="$1" LIBMONGODB_PATH="$LIBMONGODB_PATH" \
       .venv/bin/python test/performance/ffi_affinity_microbench.py
   }
-  micro_arm "base (C driver)"
+  micro_arm "base (C driver)" -u PYMONGO_NATIVE -u BSON_IMPL -u LIBMONGODB_PATH
   micro_arm "multi (spawn + park)"
   micro_arm "spin (spawn + busy-poll)" MONGODB_FFI_SPIN=1
   micro_arm "affinity (inline block_on)" MONGODB_FFI_CURRENT_THREAD_RUNTIME=1
@@ -245,8 +245,16 @@ fi
 run_pass() {
   local output=$1 native=$2
   local envs=()
+  # The command-monitoring tax A/B (MONGODB_FFI_EVENTS=1) applies to
+  # BOTH arms: the base routes pymongo's own monitoring, the native
+  # arm routes the FFI's MongoCommandEventHandler.
+  [ -n "${MONGODB_FFI_EVENTS:-}" ] && envs+=(MONGODB_FFI_EVENTS="$MONGODB_FFI_EVENTS")
   if [ "$native" = "native" ]; then
     envs+=(PYMONGO_NATIVE=1 BSON_IMPL=rust)
+    # The async bridge mode (PYTHON-6301 F4's waker prototype): the
+    # completion schedules the loop and the BSON decode runs in the
+    # awaiting coroutine's thread instead of GIL-held on a worker.
+    [ -n "${MONGODB_FFI_ASYNC_BRIDGE:-}" ] && envs+=(MONGODB_FFI_ASYNC_BRIDGE="$MONGODB_FFI_ASYNC_BRIDGE")
     # --param RUST_LOG=... (e.g. mongodb=debug) rides through to the core's
     # tracing for connect-path diagnostics.
     [ -n "${RUST_LOG:-}" ] && envs+=(RUST_LOG="$RUST_LOG")

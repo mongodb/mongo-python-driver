@@ -31,7 +31,7 @@ import _rbson
 import bson
 from bson import ObjectId
 from bson.codec_options import DEFAULT_CODEC_OPTIONS, CodecOptions
-from pymongo.native_bindings._callbacks import SyncCallbackBridge
+from pymongo.native_bindings._callbacks import SyncCallbackBridge, WakerOps
 from pymongo.native_bindings._client import NativeClient
 from pymongo.native_bindings._ffi import cast_to_int, ffi
 from pymongo.operations import DeleteOne, InsertOne, ReplaceOne, UpdateOne
@@ -203,6 +203,72 @@ def _convert_command(result_ptr, codec_options: CodecOptions) -> Dict[str, Any]:
     return bson.decode(ffi.buffer(result_ptr.data, result_ptr.len)[:], codec_options=codec_options)
 
 
+# Waker-bridge pairs (PYTHON-6301 F4): the cheap worker-side raw capture
+# (a copy — the FFI's result buffers die with the callback) and the
+# loop-side conversion for the async ops whose conversion is the expensive
+# part (the BSON decode). Only the async client uses these.
+
+
+def _raw_command(result_ptr) -> bytes:
+    if result_ptr == ffi.NULL:
+        return b""
+    return ffi.buffer(result_ptr.data, result_ptr.len)[:]
+
+
+def _convert_command_raw(raw: bytes, codec_options: CodecOptions) -> Dict[str, Any]:
+    return bson.decode(raw, codec_options=codec_options) if raw else {}
+
+
+def _raw_find(result_ptr):
+    """Capture a CursorResult as (cursor_handle, exhausted, raw batch bytes)."""
+    if result_ptr == ffi.NULL:
+        return None, True, b""
+    cursor = result_ptr.cursor
+    exhausted = result_ptr.exhausted
+    batch = result_ptr.first_batch
+    if batch.data == ffi.NULL or batch.len == 0:
+        return cursor, exhausted, b""
+    return (
+        cursor,
+        exhausted,
+        _rbson._copy_docs_from_ptrs(cast_to_int(batch.data), batch.len),
+    )
+
+
+def _convert_find_raw(raw, codec_options: CodecOptions):
+    cursor, exhausted, buffer = raw
+    docs = _rbson._decode_all(buffer, codec_options) if buffer else []
+    return cursor, exhausted, docs
+
+
+def _raw_get_more(result):
+    """Capture a getMore callback's (exhausted, BsonArray) as (exhausted, bytes)."""
+    exhausted, batch = result
+    if batch.data == ffi.NULL or batch.len == 0:
+        return exhausted, b""
+    return (
+        exhausted,
+        _rbson._copy_docs_from_ptrs(cast_to_int(batch.data), batch.len),
+    )
+
+
+def _convert_get_more_raw(raw, codec_options: CodecOptions):
+    exhausted, buffer = raw
+    return exhausted, (_rbson._decode_all(buffer, codec_options) if buffer else [])
+
+
+def _command_waker(codec_options: CodecOptions) -> WakerOps:
+    return WakerOps(_raw_command, lambda raw: _convert_command_raw(raw, codec_options))
+
+
+def _find_waker(codec_options: CodecOptions) -> WakerOps:
+    return WakerOps(_raw_find, lambda raw: _convert_find_raw(raw, codec_options))
+
+
+def _get_more_waker(codec_options: CodecOptions) -> WakerOps:
+    return WakerOps(_raw_get_more, lambda raw: _convert_get_more_raw(raw, codec_options))
+
+
 def _convert_find(result_ptr, codec_options: CodecOptions):
     """Convert FFI CursorResult to (cursor_handle, exhausted, docs)."""
     if result_ptr == ffi.NULL:
@@ -310,7 +376,12 @@ class NativeSyncMongoClient:
         else:
             hosts = f"{host}:{port}"
 
-        self._native = NativeClient(hosts, **_build_native_client_kwargs(kwargs))
+        # Command monitoring: event_listeners is a pymongo option, not an
+        # FFI connection option — extract it before the kwargs filter.
+        listeners = kwargs.pop("event_listeners", None)
+        self._native = NativeClient(
+            hosts, event_listeners=listeners or [], **_build_native_client_kwargs(kwargs)
+        )
         self._codec_options = kwargs.get("codec_options", DEFAULT_CODEC_OPTIONS)
 
     def close(self) -> None:

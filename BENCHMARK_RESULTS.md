@@ -235,6 +235,15 @@ native arm (GridFS ×2-4, JsonMulti ×2, mp.Pool ×4, the known gaps).
 
 ### Handoff decomposition micro-check (run_command / find_one, ops/s)
 
+> **INVALID — the seven arms all measured the base stack.** The
+> microbench is a bare script: nothing imported `native_select`, so
+> `PYMONGO_NATIVE=1` never swapped the client (the conftest does that
+> for the pytest suites only) and the seven arms differ by noise. The
+> table below is the record of the run, not a measurement of the
+> runtime modes. The script now selects the stack explicitly and
+> prints the client class per arm; the corrected micro ships in the
+> next patch.
+
 `test/performance/ffi_affinity_microbench.py` (see the `AFFINITY_MICRO=1`
 task mode), 2000 ops × 3 rounds, best round. It decomposes the
 single-shot wait cost across the base arm and the six runtime modes
@@ -290,7 +299,8 @@ architecture):**
    the cffi binding ceremony is ~1% of
    the op, and the raw Rust core is faster than the C stack on the same
    ops. The cost is the async machinery per se. A raw-blocking-socket
-   fast path prototype (FINDINGS F20, env-gated, noauth/nossl scope)
+   fast path prototype (FINDINGS F20, env-gated, noauth scope, now
+   extended with rustls over the blocking sockets for TLS)
    measured the lever's band in the suite regime: **RunCommand 2.07x,
    RunCommand8Threads 4.37x** (the ceiling, and the prototype omits the
    session and monitoring bookkeeping a production path must carry; the
@@ -371,6 +381,16 @@ profile). The PyO3 binding migration remains a code-health play
 of this verdict.
 
 ## TLS full-length results (the production-reflective basis)
+
+> **INVALID — this section's "TLS" run was plaintext.** The `--param
+> SSL=ssl` never reached the server: the run server function's vars
+> override patch parameters, and 6b2177a5's own task log prints
+> `SSL='nossl'` and uses `replica_sets/basic.json` (no TLS flags on any
+> mongod). Every quotient below is run-to-run drift on plaintext
+> servers. The TLS-conditioned rows (including the 314t 8-thread
+> cursor's 0.63x) return to pending; the honest TLS mechanism is a
+> baked `SSL: ssl` variant (native-stack-perf-sync-tls, in the config
+> now) and the re-measure. The plaintext tables above stand.
 
 Most production connections run TLS, so the study was re-run with TLS on
 the wire: the same three tasks at full-length defaults with `--param
@@ -507,14 +527,50 @@ resource-profile run 6b229221, the same subset and design):
   holds fewer (19 against the native stack's 31).
 - **Memory: the async 80-task row is the headline on both stacks, and
   the FFI's peak is about a quarter of the native stack's** — 1694 MB
-  against 4346 MB (3.11), over the same ~350-370 MB base. The FFI's
-  async path holds less per-task state: its GIL-held batch decode
-  runs in Python against the batch buffer rather than materializing
-  per-task reply copies in the core. Single-thread rows sit in the
+  against the native stack's ~3.8-4.5 GB wobble band (3.11), over the
+  same ~350-370 MB base. The native stack's follow-up attribution
+  (its workers=8 A/B and the drain fix) corrected the mechanism on
+  both counts: the per-document reply materialization was a minor
+  term (the crate 3.11.0's `raw_batch_cursor` drain moved the CPU,
+  68.3 → 89.2 MB/s on the 314t 8-thread row at the profile tier, and
+  NOT the peak), the allocator lever is refuted (jemalloc holds the
+  same peak), and the peak is thread-insensitive (4x fewer workers
+  moved it 4346 → 3685 MB). What remains: the per-operation buffer
+  churn volume through per-thread allocator caches plus the PyO3
+  boundary's per-op object materialization — at the A/B's equal
+  thread counts the FFI holds ~1.7 GB at 19 threads where PyO3 holds
+  ~3.7 GB at 20. The FFI's async path avoids the churn: its GIL-held
+  batch decode runs in Python against the batch buffer the core
+  already owns. Single-thread rows sit in the
   same band on both stacks (RunCommand 60 vs 58, FindOneByID 129 vs
   144, LargeDocInsertOne 180 vs 129), the 8-thread cursor is at
   parity (627 vs 613), and the single amortized cursor runs higher on
-  the FFI (220 vs 152).
+  the FFI (220 vs 152). On 3.14t the end-of-test RSS (not the peak)
+  is mimalloc's retained freed pages (root-caused upstream; the
+  benchmarks deliberately model mimalloc's defaults).
 - The subset run's throughput ratios are small-sample (20 iterations,
   10-second floors, one 80-task iteration per pass) and do not amend
   the full-length record above.
+
+**The async bridge A/B (the waker prototype, 2026-12-17):** the F4
+regression's candidate fix — schedule the loop from the completion
+callback and run the BSON decode in the coroutine's thread instead of
+GIL-held on the completing worker
+(`MONGODB_FFI_ASYNC_BRIDGE=waker`,
+[6b234636](https://spruce.corp.mongodb.com/version/6b234636f898200007d509f0/tasks),
+the same async cursor rows and knobs as 6b22eb1c) — **made the
+80-task row worse and is rejected**: FindManyAndEmptyCursor80Tasks
+0.74x to **0.59x** (native 63.7 to 48.9 MB/s) and the peak RSS 1694
+to **4206 MB**, while the thread profile stayed identical
+(`pythonx3,tokio-runtime-wx16`, 13/19 — the bridge mode does not
+change the thread structure). The mechanism is now measured: the
+waker serializes all 80 cursors' decodes onto the one loop thread,
+which cannot both drive the coroutines and decode; the queued raw
+batches are the RSS growth. The callback mode's worker-side decode,
+though GIL-held, rotates the GIL across the 18 workers and pipelines
+with the waits — the better structure. The single-task row's 1.13x to
+1.22x is within the small-sample band. **The F4 async
+high-concurrency regression is architecture-bound within the cffi
+binding** (the last FFI-layer lever, measured and closed like the
+worker-count A/B); its fix is the native-stack integration (the loop driven
+from Rust) or the direct-drive sync-capable core.

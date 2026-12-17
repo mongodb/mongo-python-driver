@@ -72,6 +72,48 @@ def _replica_set(client):
     return bool(result.get("setName"))
 
 
+class TestNativeFFICommandMonitoring(unittest.TestCase):
+    """The FFI's MongoCommandEventHandler dispatches to the client's CommandListeners.
+
+    PYTHON-6301 command monitoring prototype.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        _skip_without_native_stack()
+
+    def test_events_reach_listeners(self):
+        counts = dict.fromkeys(("started", "succeeded", "failed"), 0)
+        seen = []
+
+        class Listener:
+            def command_started(self, event):
+                counts["started"] += 1
+                seen.append(event)
+
+            def command_succeeded(self, event):
+                counts["succeeded"] += 1
+                self.assertEqual(event.command_name, seen[-1].command_name)
+
+            def command_failed(self, event):
+                counts["failed"] += 1
+
+        client = NativeSyncMongoClient(HOST, PORT, event_listeners=[Listener()])
+        try:
+            result = client["admin"].command("ping")
+            self.assertEqual(result.get("ok"), 1.0)
+        finally:
+            client.close()
+        # The ping plus the client's own establishment commands.
+        self.assertGreaterEqual(counts["started"], 1)
+        self.assertGreaterEqual(counts["succeeded"], 1)
+        self.assertEqual(counts["failed"], 0)
+        started = seen[0]
+        self.assertEqual(started.command_name, "ping")
+        self.assertEqual(started.database_name, "admin")
+        self.assertTrue(started.connection_id)
+
+
 class TestNativeFFISyncLifecycle(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

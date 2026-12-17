@@ -25,7 +25,9 @@ creation); the caller runs this script once per arm, e.g.::
     MONGODB_FFI_SPIN=1 PYMONGO_NATIVE=1 ... <same command>
     MONGODB_FFI_CURRENT_THREAD_RUNTIME=1 PYMONGO_NATIVE=1 ... <same command>
 
-Requires a live server (MONGO_URI, default localhost:27017).
+Requires a live server (MONGO_URI, default localhost:27017). Under
+SSL=ssl (the -tls variant) the URI gains tls=true and the host's CA_PEM
+— the x509gen certificate the orchestration server presents.
 """
 
 from __future__ import annotations
@@ -63,12 +65,32 @@ def main() -> int:
         # measurable in the same task as the native arms so the ratios
         # share one host and process shape.
         pass
+    else:
+        # Select the native stack EXPLICITLY: this is a bare script, not
+        # a pytest run — the conftest that swaps pymongo.MongoClient for
+        # the suite never loads here, and a silent no-swap would measure
+        # the base stack in every arm (the Atlas pre-flight's false
+        # positive, and the seven-arm micro's actual 6b1c6223 result —
+        # its "0.999x of base" was base versus base).
+        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        sys.path.insert(0, root)
+        # Importing the module selects the stack (the module-level
+        # select_native() call); NATIVE_ACTIVE asserts it worked.
+        from test.performance import native_select
+
+        assert native_select.NATIVE_ACTIVE
 
     import pymongo
 
-    client = pymongo.MongoClient(
-        os.environ.get("MONGO_URI") or "mongodb://localhost:27017/?replicaSet=repl0"
-    )
+    uri = os.environ.get("MONGO_URI") or "mongodb://localhost:27017/?replicaSet=repl0"
+    # The -tls variant's server requires TLS (SSL is the evergreen
+    # expansion driving the orchestration file; CA_PEM is the host's
+    # generated CA, written by setup_tests.py). The orchestration
+    # config's ports/topology match the default URI's.
+    if os.environ.get("SSL", "").lower() not in ("", "nossl") and "tls=true" not in uri:
+        ca_file = os.environ.get("CA_PEM", "test/certificates/ca.pem")
+        uri += f"&tls=true&tlsCAFile={ca_file}"
+    client = pymongo.MongoClient(uri)
     db = client.perftest
     # Affinity-safe setup: command and insert_one are inline-routed
     # (mongo_run_command_sync / mongo_insert_one_sync); everything else
@@ -82,6 +104,8 @@ def main() -> int:
 
     print(
         f"arm: {os.environ.get('MICRO_ARM', 'native' if native else 'base')} "
+        f"client={type(client).__name__} "
+        f"tls={'tls=true' in uri} "
         f"({OPS_PER_ROUND} ops x {ROUNDS} rounds, best round)"
     )
     rc = _bench(lambda: db.command("ping"), "run_command")
@@ -96,6 +120,8 @@ def main() -> int:
             {
                 "arm": os.environ.get("MICRO_ARM", "native" if native else "base"),
                 "native": native,
+                "stack": type(client).__name__,
+                "tls": "tls=true" in uri,
                 "run_command_ops_per_s": rc,
                 "find_one_ops_per_s": fo,
             }

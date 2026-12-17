@@ -54,6 +54,7 @@ import pymongo.errors
 from bson.son import SON
 from pymongo.common import partition_node
 from pymongo.hello import HelloCompat
+from pymongo.monitoring import CommandListener
 from pymongo.server_api import ServerApi
 from pymongo.ssl_support import HAVE_SSL, _ssl  # type:ignore[attr-defined]
 from pymongo.synchronous.mongo_client import MongoClient
@@ -88,6 +89,36 @@ if TYPE_CHECKING:
     from pymongo.synchronous.database import Database
 
 _IS_SYNC = True
+
+
+class _CountingCommandListener(CommandListener):
+    """A minimal command listener for the monitoring-tax A/B.
+
+    Enabled with MONGODB_FFI_EVENTS=1: one instance per process,
+    counting. The base arm routes pymongo's own monitoring through it;
+    the native arm routes the FFI's MongoCommandEventHandler.
+    Subclasses pymongo's CommandListener because the BASE stack's
+    event_listeners validates listener types (a plain duck-typed class
+    is a TypeError there — 6b234e5b's five instant subset errors); the
+    native stack's dispatcher never checks.
+    """
+
+    started = succeeded = failed = 0
+
+    def command_started(self, event):
+        _CountingCommandListener.started += 1
+
+    def command_succeeded(self, event):
+        _CountingCommandListener.succeeded += 1
+
+    def command_failed(self, event):
+        _CountingCommandListener.failed += 1
+
+
+def _event_listeners_kwargs():
+    if os.environ.get("MONGODB_FFI_EVENTS") == "1":
+        return {"event_listeners": [_CountingCommandListener()]}
+    return {}
 
 
 def _connection_string(h):
@@ -178,6 +209,7 @@ class ClientContext:
 
     def _connect(self, host, port=None, timeout_ms=5000, **kwargs):
         kwargs.update(self.default_client_options)
+        kwargs.update(_event_listeners_kwargs())
         # No positional port with a URI host — the native client's
         # construction stays identical to a plain MongoClient(URI).
         extra = () if port is None else (port,)

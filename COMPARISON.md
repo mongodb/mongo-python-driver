@@ -115,6 +115,18 @@ contract is a product requirement, not a benchmark detail.
 
 ## Benchmark comparison (the PYTHON-6314 runs)
 
+> **BASIS BROKEN — the FFI side's "TLS" run was plaintext.** The FFI's
+> 6b2177a5 was submitted with `--param SSL=ssl`, but the run server
+> function's vars override patch parameters: its task log prints
+> `SSL='nossl'` and uses `replica_sets/basic.json` — plaintext
+> servers. The native stack's TLS tables (6b22837d / 6b21e38d, the
+> baked -tls variants) are real TLS. The cross-spike tables below are
+> TLS-versus-plaintext for the FFI side and read as if the FFI carried
+> a TLS tax it has not been measured under; the FFI's TLS rows are
+> pending the re-measure on the baked `native-stack-perf-sync-tls`
+> variant. The plaintext-vs-plaintext comparisons elsewhere in this
+> document are unaffected.
+
 Both stacks' comparison basis is TLS: the native stack's full-length
 TLS tables
 ([6b22837d](https://spruce.corp.mongodb.com/version/6b22837dd39252000784dae1/tasks)
@@ -290,24 +302,64 @@ narrowing 1.51x to 1.10x) are consistent with each other, and TLS
 changes no stack or integration-model decision.
 
 **Resource footprint (threads, sockets, memory — the FFI stack's
-replication of the native stack's experiment, 2026-12-16):** both
+replication of the native stack's experiment, 2026-12-16, and the
+native stack's follow-up attribution, 2026-12-17):** both
 spikes measured per-test peak RSS, thread counts, and socket counts
 over the same plaintext profile subset (the FFI run
 [6b22e61d](https://spruce.corp.mongodb.com/version/6b22e61d8237be0007691813/tasks)
 / [6b22e622](https://spruce.corp.mongodb.com/version/6b22e6229773b0000757f5e9/tasks);
-the native stack's 6b229221). The standing costs are the same model on
+the native stack's 6b229221 and its workers=8 A/B
+[6b233038](https://spruce.corp.mongodb.com/version/6b2330387cdc670007254f04/tasks)).
+The standing costs are the same model on
 both stacks: 2x the OS threads on the native arm (9/18 on every sync
 row — the tokio per-core workers, idle in the profiles), near-identical
 socket counts (7/10 single-connection, 14/17 at 8 threads, 36/28 at 80
-tasks), and single-thread RSS in the same band. Two differences: at 80
-async tasks the FFI arm holds 19 threads where the native stack's
-holds 36; and the memory headline — the 80-task find peaks at 1694 MB
-on the FFI arm against the native stack's 4346 MB (3.11) over the same
-~350-370 MB base. The FFI's GIL-held batch decode runs in Python
-against the batch buffer; the native stack's per-task reply copies in
-the core (RUST gap 7's memory face) hold roughly 2.5x more at that
-concurrency. The detail tables live in the FFI stack's
-BENCHMARK_RESULTS.md.
+tasks), and single-thread RSS in the same band. The 80-task thread
+difference is attributed and knob-tunable: the native arm's 36 (3.11)
+/ 52 (3.14t) are the per-core workers plus a 10-13-thread tokio
+blocking pool — the workers=8 A/B drops them to 20/23 with the
+histogram reading `pythonx2,tokio-rt-workerx18`; the FFI's 19 are 18
+workers plus the loop thread (the histograms:
+`pythonx3,tokio-runtime-wx16`, no blocking-pool growth — and the
+waker-bridge A/B proved the bridge mode does not change it).
+
+**Memory: the async 80-task headline, with the mechanism now pinned by
+both sides' A/Bs.** The native arm peaks at ~3.8-4.5 GB (3.11, the
+wobble band) / ~4.6-4.8 GB (3.14t) over the same ~350-460 MB base;
+the FFI arm holds ~1.7 GB. Three candidate mechanisms are
+refuted: the per-document reply materialization (the crate 3.11.0's
+`raw_batch_cursor` drained the raw reply and the peak did not move —
+the CPU side of the drain gap closed with it, the 314t 8-thread row
+68.3 → 89.2 MB/s at the profile tier), the allocator (jemalloc holds
+the same peak), and per-thread allocator state (4x fewer workers
+moved the peak only 4346 → 3685 MB). What remains, thread-insensitive
+and allocator-independent: the **per-operation buffer churn volume**
+(~2.2 GB/iteration at 80 tasks through per-thread allocator caches,
+where the base reuses one buffer per connection) plus the **PyO3
+boundary's per-op object materialization** — at the A/B's equal thread
+counts the FFI holds ~1.7 GB at 19 threads where PyO3 holds ~3.7 GB
+at 20. On 3.14t the end-of-test RSS (not the peak) is mimalloc's
+retained freed pages, root-caused with an isolated probe and
+deliberately not purged (the benchmarks model mimalloc's defaults).
+For PYTHON-6162 this prices the high-concurrency memory caveat as
+the PyO3 boundary's churn, open, with the FFI's callback path as the
+measured contrast.
+
+**The async bridge A/B — the F4 fix path measured and closed
+(2026-12-17):** the candidate fix for the FFI's async
+high-concurrency regression (the 8/80-task rows at 0.87-0.90x full
+length) — schedule the loop from the completion callback and decode
+in the coroutine's thread (`MONGODB_FFI_ASYNC_BRIDGE=waker`) — made
+the 80-task row **worse** (0.74x to 0.59x, the peak RSS 1694 to 4206
+MB, the thread profile identical:
+[6b234636](https://spruce.corp.mongodb.com/version/6b234636f898200007d509f0/tasks)
+against 6b22eb1c). The waker serializes all 80 cursors' decodes onto
+the one loop thread; the callback mode's worker-side decode rotates
+the GIL across 18 workers and pipelines with the waits. The FFI's
+async row is architecture-bound within cffi — the same conclusion as
+the native stack's sync 8-thread cursor: the fix is the other
+integration's model or the direct-drive sync-capable core, not a
+bridge tweak.
 
 **Atlas +srv over WAN — the experiment both stacks ran, with
 converging results.** Each spike ran the RunCommand/FindOneByID
@@ -522,14 +574,21 @@ versus 3.04-3.10x on the threaded sync rows, 2.53-3.70x versus
 GIL-held-callback regression does not appear), on encodes, and on
 boundary safety and build simplicity. It is behind on the legacy
 `insert_many` bulk rows (the crate's ingest floor, 0.77-0.90x versus
-the FFI stack's ~1.0-1.1x) and on TLS expressiveness until the core's
-rustls gains the missing options. Under TLS one row reverses: the
-sync 8-thread amortized cursor narrows to 1.10x (from 1.51x) while
+the FFI stack's ~1.0-1.1x), on the high-concurrency memory face (the
+80-task peak ~3.8-4.5 GB versus the FFI's ~1.7 GB — the per-op buffer
+churn plus the boundary's per-op materialization, pinned by the A/Bs,
+and knob-tunable only in part), and on TLS expressiveness until the
+core's rustls gains the missing options. Under TLS one row reverses:
+the sync 8-thread amortized cursor narrows to 1.10x (from 1.51x) while
 the FFI stack's batch-level drain holds 1.30x. Its 314t arm carries
 no regressions of its own (the cursor rows are 1.16-1.17x wins under
-TLS); the cursor drain (RUST gap 7) remains the lever that pushes the
-cursor rows higher. The FFI stack's costs are a maintained fork, an
-unsafe ABI contract, and a replay cost on every core rebase. For
+TLS); the cursor drain's CPU share is closed (the crate 3.11.0's
+`raw_batch_cursor` is consumed), leaving the batch-level drain's
+shape advantage as the lever that pushes the cursor rows higher. The
+FFI stack's costs are a maintained fork, an unsafe ABI contract, and
+a replay cost on every core rebase, plus its own async
+high-concurrency regression (architecture-bound: the waker-bridge A/B
+closed the last binding-layer lever). For
 PYTHON-6162, the native PyO3 model is the recommendation, with the
-crate-ingest floor and the cursor drain as its two priced core
-changes.
+crate-ingest floor and the high-concurrency memory churn as its two
+priced core changes.

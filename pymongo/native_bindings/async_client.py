@@ -40,6 +40,7 @@ from pymongo.native_bindings.sync_client import (
     _build_native_client_kwargs,
     _bulk_write_cb,
     _command_cb,
+    _command_waker,
     _convert_bulk_write_result,
     _convert_command,
     _convert_count,
@@ -52,7 +53,9 @@ from pymongo.native_bindings.sync_client import (
     _delete_cb,
     _distinct_cb,
     _find_cb,
+    _find_waker,
     _get_more_cb,
+    _get_more_waker,
     _insert_many_cb,
     _insert_one_cb,
     _update_cb,
@@ -156,7 +159,12 @@ class NativeAsyncMongoClient:
         else:
             hosts = f"{host}:{port}"
 
-        self._native = NativeClient(hosts, **_build_native_client_kwargs(kwargs))
+        # Command monitoring: event_listeners is a pymongo option, not an
+        # FFI connection option — extract it before the kwargs filter.
+        listeners = kwargs.pop("event_listeners", None)
+        self._native = NativeClient(
+            hosts, event_listeners=listeners or [], **_build_native_client_kwargs(kwargs)
+        )
         self._codec_options = kwargs.get("codec_options", DEFAULT_CODEC_OPTIONS)
 
     async def close(self) -> None:
@@ -329,7 +337,10 @@ class NativeAsyncDatabase:
         else:
             cmd_doc = {**command, **kwargs}
         cmd_bytes = bson.encode(cmd_doc, codec_options=self._codec_options)
-        bridge = AsyncCallbackBridge(lambda r: _convert_command(r, self._codec_options))
+        bridge = AsyncCallbackBridge(
+            lambda r: _convert_command(r, self._codec_options),
+            waker_ops=_command_waker(self._codec_options),
+        )
         self._client._native.run_command(self._name, cmd_bytes, _command_cb, bridge.handle)
         return await bridge.future
 
@@ -793,7 +804,10 @@ class NativeAsyncCursor:
             return
         self._started = True
 
-        bridge = AsyncCallbackBridge(lambda r: _convert_find(r, self._codec_options))
+        bridge = AsyncCallbackBridge(
+            lambda r: _convert_find(r, self._codec_options),
+            waker_ops=_find_waker(self._codec_options),
+        )
         if self._aggregate_pipeline is not None:
             keepalive: list = []
             self._native.aggregate(
@@ -866,7 +880,7 @@ class NativeAsyncCursor:
             docs = _rbson._decode_all_from_ptrs(data_ptr, batch.len, codec_opts)
             return exhausted, docs
 
-        bridge = AsyncCallbackBridge(convert)
+        bridge = AsyncCallbackBridge(convert, waker_ops=_get_more_waker(codec_opts))
         self._native.cursor_get_more(
             self._cursor, _get_more_cb, bridge.handle, session=self._session
         )

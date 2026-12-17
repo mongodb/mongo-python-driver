@@ -77,6 +77,8 @@ class NativeClient:
         tls_ca_file: str | None = None,
         tls_cert_file: str | None = None,
         tls_certificate_key_file: str | None = None,
+        # Command monitoring
+        event_listeners: list | None = None,
     ):
         """Create a new native client.
 
@@ -146,10 +148,25 @@ class NativeClient:
             tls_settings.cert_file = keep_cstr(tls_cert_file)
             tls_settings.cert_key_file = keep_cstr(tls_certificate_key_file)
 
-        # Create the client. The command event handler stays NULL: command
-        # monitoring is not wired up in the native stack (PYTHON-6301).
+        # Command monitoring: the FFI handler is built only when the
+        # client was given listeners (the base stack's event_listeners
+        # option); NULL otherwise — no events are built or dispatched,
+        # the zero-listener fast path. The dispatcher (and its cdata)
+        # lives on this client; the FFI copies the function pointers but
+        # the cdata must outlive it.
+        self._event_dispatcher = None
+        event_handler = ffi.NULL
+        if event_listeners:
+            from pymongo.native_bindings._events import NativeEventDispatcher
+
+            self._event_dispatcher = NativeEventDispatcher(event_listeners)
+            event_handler = self._event_dispatcher.handler
+
+        # Create the client.
         error_out = ffi.new("Error **")
-        self._client = self._lib.mongo_client_new(conn, auth, tls_settings, ffi.NULL, error_out)
+        self._client = self._lib.mongo_client_new(
+            conn, auth, tls_settings, event_handler, error_out
+        )
 
         if self._client == ffi.NULL:
             if error_out[0] != ffi.NULL:

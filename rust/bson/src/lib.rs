@@ -321,6 +321,55 @@ fn _decode_all_from_ptrs<'py>(
     Ok(results.into_any())
 }
 
+/// Copies documents from an FFI BsonArray's per-document pointer array
+/// into one contiguous buffer. The waker bridge's worker-side capture:
+/// the FFI callback's buffers die with the callback, so the worker makes
+/// one cheap memcpy pass and the event-loop thread decodes the returned
+/// bytes later with `_decode_all`.
+///
+/// # Safety
+///
+/// The pointer array and every document it points to must stay valid for
+/// the duration of this call.
+#[pyfunction]
+fn _copy_docs_from_ptrs(py: Python<'_>, ptr: usize, count: usize) -> PyResult<Py<PyBytes>> {
+    if ptr == 0 && count > 0 {
+        return Err(invalid_bson(py, "null pointer array"));
+    }
+    let ptrs = unsafe { std::slice::from_raw_parts(ptr as *const *const u8, count) };
+    // Validate every document first, then copy, so a bad pointer cannot
+    // leave a half-written buffer behind (mirrors _decode_all_from_ptrs's
+    // bounds hardening).
+    let mut sizes = Vec::with_capacity(count);
+    let mut total = 0usize;
+    for &doc_ptr in ptrs {
+        if doc_ptr.is_null() {
+            return Err(invalid_bson(py, "null document pointer"));
+        }
+        let size_bytes = unsafe { std::slice::from_raw_parts(doc_ptr, 4) };
+        let size = i32::from_le_bytes(size_bytes.try_into().unwrap());
+        if size < BSON_MIN_SIZE as i32 {
+            return Err(invalid_bson(py, "objsize too small"));
+        }
+        if size as usize > BSON_MAX_SIZE {
+            return Err(invalid_bson(py, "objsize too large"));
+        }
+        let size = size as usize;
+        let data = unsafe { std::slice::from_raw_parts(doc_ptr, size) };
+        if data[size - 1] != 0 {
+            return Err(invalid_bson(py, "document not null terminated"));
+        }
+        sizes.push(size);
+        total += size;
+    }
+    let mut out = Vec::with_capacity(total);
+    for (i, &doc_ptr) in ptrs.iter().enumerate() {
+        let data = unsafe { std::slice::from_raw_parts(doc_ptr, sizes[i]) };
+        out.extend_from_slice(data);
+    }
+    Ok(PyBytes::new(py, &out).unbind())
+}
+
 /// Reads the 4-byte size prefix of the next document and validates it.
 fn read_size_prefix(py: Python<'_>, data: &[u8]) -> PyResult<usize> {
     if data.len() < BSON_MIN_SIZE {
@@ -573,6 +622,7 @@ fn _rbson(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(debug_decode_utf8, module)?)?;
     module.add_function(wrap_pyfunction!(_decode_all, module)?)?;
     module.add_function(wrap_pyfunction!(_decode_all_from_ptrs, module)?)?;
+    module.add_function(wrap_pyfunction!(_copy_docs_from_ptrs, module)?)?;
     module.add_function(wrap_pyfunction!(_element_to_dict, module)?)?;
     module.add_function(wrap_pyfunction!(_raw_to_dict, module)?)?;
     module.add_function(wrap_pyfunction!(_array_of_documents_to_buffer, module)?)?;
