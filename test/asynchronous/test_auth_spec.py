@@ -91,7 +91,7 @@ def create_test(test_case):
 def create_tests():
     for filename in glob.glob(os.path.join(_TEST_PATH, "legacy", "*.json")):
         test_suffix, _ = os.path.splitext(os.path.basename(filename))
-        with open(filename) as auth_tests:
+        with open(filename, encoding="utf-8") as auth_tests:
             test_cases = json.load(auth_tests)["tests"]
             for test_case in test_cases:
                 if test_case.get("optional", False):

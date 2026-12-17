@@ -1673,7 +1673,7 @@ def generate_test_classes(
         for filename in filenames:
             found_any = True
             fpath = os.path.join(dirpath, filename)
-            with open(fpath) as scenario_stream:
+            with open(fpath, encoding="utf-8") as scenario_stream:
                 # Use tz_aware=False to match how CodecOptions decodes
                 # dates.
                 opts = json_util.JSONOptions(tz_aware=False)

@@ -212,6 +212,7 @@ buildvariants:
     run_on:
       - rhel8.7-large
     batchtime: 1440
+    tags: [pr]
 
   # Green framework tests
   - name: green-gevent-rhel8

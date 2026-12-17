@@ -22,6 +22,10 @@ from generate_config_utils import (
     OTHER_HOSTS,
     SYNCS,
     TOPOLOGIES,
+    EvgTask,
+    EvgTaskDependency,
+    EvgTaskRef,
+    FunctionCall,
     create_variant,
     get_assume_role,
     get_s3_put,
@@ -37,7 +41,6 @@ from generate_config_utils import (
     zip_cycle,
 )
 from shrub.v3.evg_command import (
-    FunctionCall,
     archive_targz_pack,
     attach_results,
     attach_xunit_results,
@@ -45,7 +48,6 @@ from shrub.v3.evg_command import (
     expansions_update,
     git_get_project,
 )
-from shrub.v3.evg_task import EvgTask, EvgTaskDependency, EvgTaskRef
 
 # Re-exported so the writer scans and the tests discover the per-suite
 # family creators alongside this module's own creators.
@@ -389,12 +391,11 @@ def create_doctests_variants():
 
 
 def create_fuzz_variants():
-    # One variant hosts all the fuzz flows (PYTHON-6169). The GitHub
-    # patch definition runs only the "pr"-tagged regression task on PRs;
-    # the full flows run only on mainline. The capture ref's weekly
-    # batchtime overrides the variant's daily one (the kms tasks do the
-    # same), and the large rhel8.7 distro matches the other drivers'
-    # fuzz jobs and fits the growing corpus.
+    # One pr-tagged variant hosts all the fuzz flows (PYTHON-6169). The full
+    # flows allow only commit and patch requesters, so PR builds skip them
+    # while manual patch runs still work (PYTHON-6283). The capture ref's
+    # weekly batchtime overrides the variant's daily one, and the large
+    # rhel8.7 distro matches the other drivers' fuzz jobs.
     host = HOSTS["rhel8"]
     return [
         create_variant(
@@ -408,6 +409,7 @@ def create_fuzz_variants():
             host=host,
             run_on="rhel8.7-large",
             batchtime=BATCHTIME_DAY,
+            tags=["pr"],
         ),
     ]
 
@@ -756,11 +758,20 @@ def create_fuzz_tasks():
         )
     ]
 
-    # Time-boxed atheris fuzzing on mainline, for crash discovery.
+    # Time-boxed atheris fuzzing on mainline, for crash discovery. Allow
+    # only commit and patch requesters so PR builds skip this task while
+    # manual evergreen patch runs keep working.
     tags = ["fuzz", "fuzz-python"]
     test_vars = dict(TEST_NAME="fuzz", SUB_TEST_NAME="fuzz", UV_PYTHON="3.13")
     test_func = FunctionCall(func="run tests", vars=test_vars)
-    tasks.append(EvgTask(name="fuzz-python-full", tags=tags, commands=[test_func]))
+    tasks.append(
+        EvgTask(
+            name="fuzz-python-full",
+            tags=tags,
+            commands=[test_func],
+            allowed_requesters=["commit", "patch"],
+        )
+    )
 
     # Time-boxed native fuzzing (PYTHON-6169). Plain subprocess.exec: the
     # "run tests" function would reinstall pymongo without sanitizer flags
@@ -776,6 +787,7 @@ def create_fuzz_tasks():
                     args=["fuzz/run_native.sh"], include_expansions_in_env=["FUZZ_MAX_TIME"]
                 ),
             ],
+            allowed_requesters=["commit", "patch"],
         )
     )
 
@@ -810,6 +822,7 @@ def create_fuzz_tasks():
                 ),
                 capture_cmd,
             ],
+            allowed_requesters=["commit", "patch"],
         )
     )
     return tasks

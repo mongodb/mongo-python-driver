@@ -197,6 +197,8 @@ tasks:
             - AWS_SECRET_ACCESS_KEY
             - AWS_SESSION_TOKEN
         type: test
+    allowed_requesters:
+      - commit
 
   # Coverage report tests
   - name: coverage-report
@@ -255,6 +257,9 @@ tasks:
           SUB_TEST_NAME: fuzz
           UV_PYTHON: "3.13"
     tags: [fuzz, fuzz-python]
+    allowed_requesters:
+      - commit
+      - patch
   - name: fuzz-native-full
     commands:
       - command: subprocess.exec
@@ -281,6 +286,9 @@ tasks:
             - FUZZ_MAX_TIME
         type: test
     tags: [fuzz, fuzz-native]
+    allowed_requesters:
+      - commit
+      - patch
   - name: fuzz-corpus-capture
     commands:
       - command: subprocess.exec
@@ -321,6 +329,9 @@ tasks:
             - AWS_SESSION_TOKEN
         type: test
     tags: [fuzz, fuzz-corpus-capture]
+    allowed_requesters:
+      - commit
+      - patch
 
   # Getdata tests
   - name: getdata
