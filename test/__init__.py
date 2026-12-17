@@ -52,9 +52,11 @@ from urllib.parse import quote_plus
 
 import pymongo
 import pymongo.errors
+import pymongo.monitoring
 from bson.son import SON
 from pymongo.common import partition_node
 from pymongo.hello import HelloCompat
+from pymongo.monitoring import CommandListener
 from pymongo.server_api import ServerApi
 from pymongo.ssl_support import HAVE_SSL, _ssl  # type:ignore[attr-defined]
 from pymongo.synchronous.mongo_client import MongoClient
@@ -89,6 +91,44 @@ if TYPE_CHECKING:
     from pymongo.synchronous.database import Database
 
 _IS_SYNC = True
+
+
+class _CommandCounter(CommandListener):
+    """The MONGODB_FFI_EVENTS=1 harness's counting listener (both arms).
+
+    The name pairs with the FFI line's identical knob: the command-
+    monitoring overhead measurement compares each stack against its own
+    unmonitored baseline, so the knob (and the listener's shape) must be
+    identical across the two lines' runs.
+    """
+
+    def __init__(self):
+        self.started_count = 0
+        self.succeeded_count = 0
+        self.failed_count = 0
+
+    def started(self, event):
+        self.started_count += 1
+
+    def succeeded(self, event):
+        self.succeeded_count += 1
+
+    def failed(self, event):
+        self.failed_count += 1
+
+
+_COMMAND_COUNTER = _CommandCounter()
+
+
+def _wire_event_listener(kwargs):
+    """MONGODB_FFI_EVENTS=1 wires the counting listener into the client.
+
+    Works on both arms: the base client takes event_listeners natively;
+    the native client routes them through the command-monitoring bridge
+    (pymongo/native_bindings/_events.py).
+    """
+    if os.environ.get("MONGODB_FFI_EVENTS") == "1":
+        kwargs["event_listeners"] = [_COMMAND_COUNTER]
 
 
 def _connection_string(h):
@@ -179,6 +219,7 @@ class ClientContext:
 
     def _connect(self, host, port=None, timeout_ms=5000, **kwargs):
         kwargs.update(self.default_client_options)
+        _wire_event_listener(kwargs)
         # No positional port with a URI host — the native client's
         # construction stays identical to a plain MongoClient(URI).
         extra = () if port is None else (port,)

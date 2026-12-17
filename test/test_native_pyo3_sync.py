@@ -576,3 +576,107 @@ class TestBulkModelEncoding(unittest.TestCase):
         self.assertEqual([m["type"] for m in models], ["insert", "update", "replace", "delete"])
         self.assertEqual(models[2]["replacement"], {"x": 3})
         self.assertTrue(models[3]["filter"] == {"x": 4})
+
+
+class TestNativePyO3SyncCommandMonitoring(unittest.TestCase):
+    """The command-monitoring bridge (pymongo/native_bindings/_events.py)."""
+
+    @classmethod
+    def setUpClass(cls):
+        _skip_without_native_stack()
+
+    def test_events_fire_and_pair(self):
+        import pymongo.monitoring as mon
+
+        events = []
+
+        class Listener(mon.CommandListener):
+            def started(self, event):
+                events.append(("started", event))
+
+            def succeeded(self, event):
+                events.append(("succeeded", event))
+
+            def failed(self, event):
+                events.append(("failed", event))
+
+        client = NativeSyncMongoClient(HOST, PORT, event_listeners=[Listener()])
+        try:
+            result = client["admin"].command("ping")
+            self.assertEqual(result.get("ok"), 1.0)
+        finally:
+            client.close()
+        kinds = [kind for kind, _ in events]
+        self.assertIn("started", kinds)
+        self.assertIn("succeeded", kinds)
+        self.assertEqual(kinds.count("failed"), 0)
+        # started/succeeded pair by request_id; the ping's started
+        # carries the command document and the server's connection id.
+        started = next(e for kind, e in events if kind == "started")
+        succeeded = next(e for kind, e in events if kind == "succeeded")
+        self.assertEqual(started.command_name, "ping")
+        self.assertEqual(started.request_id, succeeded.request_id)
+        self.assertEqual(started.command["ping"], 1)
+        self.assertEqual(started.command["$db"], "admin")
+        self.assertIsInstance(started.connection_id, tuple)
+        self.assertEqual(started.connection_id[0], HOST)
+
+    def test_listener_exception_is_swallowed(self):
+        import pymongo.monitoring as mon
+
+        good = []
+
+        class Bad(mon.CommandListener):
+            def started(self, event):
+                raise RuntimeError("a broken listener must not break ops")
+
+            def succeeded(self, event):
+                pass
+
+            def failed(self, event):
+                pass
+
+        class Good(mon.CommandListener):
+            def started(self, event):
+                good.append(event)
+
+            def succeeded(self, event):
+                good.append(event)
+
+            def failed(self, event):
+                pass
+
+        client = NativeSyncMongoClient(HOST, PORT, event_listeners=[Bad(), Good()])
+        try:
+            self.assertEqual(client["admin"].command("ping")["ok"], 1.0)
+        finally:
+            client.close()
+        self.assertGreater(len(good), 0)
+
+    def test_sensitive_command_is_redacted(self):
+        import pymongo.monitoring as mon
+
+        events = []
+
+        class Listener(mon.CommandListener):
+            def started(self, event):
+                events.append(event)
+
+            def succeeded(self, event):
+                pass
+
+            def failed(self, event):
+                pass
+
+        client = NativeSyncMongoClient(HOST, PORT, event_listeners=[Listener()])
+        try:
+            client["admin"].command({"saslStart": 1, "payload": b"\x00secret"})
+        except Exception:
+            # saslStart fails without credentials; the event still fires.
+            pass
+        finally:
+            client.close()
+        if events:
+            started = events[0]
+            if started.command_name.lower() == "saslstart":
+                self.assertEqual(started.command, {})

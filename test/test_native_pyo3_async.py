@@ -417,3 +417,74 @@ class TestBulkModelEncodingAsync(unittest.IsolatedAsyncioTestCase):
     def test_unsupported_model_rejected(self):
         with self.assertRaises(UnsupportedOperationError):
             _encode_bulk_models([object()], default_namespace=None, codec_options=CodecOptions())
+
+
+@unittest.skipIf(not _stack_available(), "_rdriver is not built")
+class TestNativePyO3AsyncCommandMonitoring(unittest.IsolatedAsyncioTestCase):
+    """The command-monitoring bridge (pymongo/native_bindings/_events.py)."""
+
+    async def test_events_fire_and_pair(self):
+        import pymongo.monitoring as mon
+
+        events = []
+
+        class Listener(mon.CommandListener):
+            def started(self, event):
+                events.append(("started", event))
+
+            def succeeded(self, event):
+                events.append(("succeeded", event))
+
+            def failed(self, event):
+                events.append(("failed", event))
+
+        client = NativeAsyncMongoClient(HOST, PORT, event_listeners=[Listener()])
+        try:
+            result = await client["admin"].command("ping")
+            self.assertEqual(result.get("ok"), 1.0)
+        finally:
+            await client.close()
+        kinds = [kind for kind, _ in events]
+        self.assertIn("started", kinds)
+        self.assertIn("succeeded", kinds)
+        self.assertEqual(kinds.count("failed"), 0)
+        started = next(e for kind, e in events if kind == "started")
+        succeeded = next(e for kind, e in events if kind == "succeeded")
+        self.assertEqual(started.command_name, "ping")
+        self.assertEqual(started.request_id, succeeded.request_id)
+        self.assertEqual(started.command["ping"], 1)
+        self.assertEqual(started.command["$db"], "admin")
+        self.assertIsInstance(started.connection_id, tuple)
+
+    async def test_listener_exception_is_swallowed(self):
+        import pymongo.monitoring as mon
+
+        good = []
+
+        class Bad(mon.CommandListener):
+            def started(self, event):
+                raise RuntimeError("a broken listener must not break ops")
+
+            def succeeded(self, event):
+                pass
+
+            def failed(self, event):
+                pass
+
+        class Good(mon.CommandListener):
+            def started(self, event):
+                good.append(event)
+
+            def succeeded(self, event):
+                good.append(event)
+
+            def failed(self, event):
+                pass
+
+        client = NativeAsyncMongoClient(HOST, PORT, event_listeners=[Bad(), Good()])
+        try:
+            result = await client["admin"].command("ping")
+            self.assertEqual(result.get("ok"), 1.0)
+        finally:
+            await client.close()
+        self.assertGreater(len(good), 0)

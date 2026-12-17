@@ -1189,6 +1189,11 @@ def _perf_include_expansions(atlas=False):
         # --features jemalloc (the high-task memory caveat's
         # allocator-level lever; the profile task prices the mechanism).
         "RDRIVER_JEMALLOC",
+        # The command-monitoring tax knob: MONGODB_FFI_EVENTS=1 wires
+        # the counting listener into the harness's clients on both arms
+        # (the name pairs with the FFI line's identical knob). The
+        # monitored run pairs against the same variant without it.
+        "MONGODB_FFI_EVENTS",
         # RUST_LOG rides to the core's tracing for connect-path
         # diagnostics.
         "RUST_LOG",
@@ -1690,6 +1695,10 @@ def _native_stack_profile_task(python_version: str, name_suffix: str = "") -> Ev
             # with --features jemalloc; the high-task memory caveat's
             # allocator-level lever).
             "RDRIVER_JEMALLOC",
+            # The command-monitoring tax knob: with the counting
+            # listener wired, the profiles bound the event path's share
+            # (the dispatcher's frames in the leaf analysis).
+            "MONGODB_FFI_EVENTS",
         ],
         args=[".evergreen/scripts/native_stack_profile.sh"],
     )

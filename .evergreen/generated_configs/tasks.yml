@@ -383,6 +383,7 @@ tasks:
             - MALLOC_ARENA_MAX
             - RDRIVER_WORKER_THREADS
             - RDRIVER_JEMALLOC
+            - MONGODB_FFI_EVENTS
             - RUST_LOG
         type: test
       - func: upload native stack perf artifacts
@@ -412,6 +413,7 @@ tasks:
             - MALLOC_ARENA_MAX
             - RDRIVER_WORKER_THREADS
             - RDRIVER_JEMALLOC
+            - MONGODB_FFI_EVENTS
             - RUST_LOG
             - DB_IP
             - DB_USER
@@ -453,6 +455,7 @@ tasks:
             - MALLOC_ARENA_MAX
             - RDRIVER_WORKER_THREADS
             - RDRIVER_JEMALLOC
+            - MONGODB_FFI_EVENTS
             - RUST_LOG
         type: test
       - func: upload native stack perf artifacts
@@ -487,6 +490,7 @@ tasks:
             - MALLOC_ARENA_MAX
             - RDRIVER_WORKER_THREADS
             - RDRIVER_JEMALLOC
+            - MONGODB_FFI_EVENTS
             - RUST_LOG
         type: test
       - func: upload native stack perf artifacts
@@ -523,6 +527,7 @@ tasks:
             - MALLOC_ARENA_MAX
             - RDRIVER_WORKER_THREADS
             - RDRIVER_JEMALLOC
+            - MONGODB_FFI_EVENTS
             - RUST_LOG
             - SSL
         type: test
@@ -558,6 +563,7 @@ tasks:
             - MALLOC_ARENA_MAX
             - RDRIVER_WORKER_THREADS
             - RDRIVER_JEMALLOC
+            - MONGODB_FFI_EVENTS
             - RUST_LOG
             - SSL
         type: test
@@ -593,6 +599,7 @@ tasks:
             - MALLOC_ARENA_MAX
             - RDRIVER_WORKER_THREADS
             - RDRIVER_JEMALLOC
+            - MONGODB_FFI_EVENTS
             - RUST_LOG
             - SSL
         type: test
@@ -626,6 +633,7 @@ tasks:
             - MAX_ITERATION_TIME
             - RDRIVER_WORKER_THREADS
             - RDRIVER_JEMALLOC
+            - MONGODB_FFI_EVENTS
         type: test
       - func: upload native stack profiles
     exec_timeout_secs: 7200
@@ -655,6 +663,7 @@ tasks:
             - MAX_ITERATION_TIME
             - RDRIVER_WORKER_THREADS
             - RDRIVER_JEMALLOC
+            - MONGODB_FFI_EVENTS
         type: test
       - func: upload native stack profiles
     exec_timeout_secs: 7200

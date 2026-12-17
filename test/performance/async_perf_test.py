@@ -243,6 +243,14 @@ def _resource_metrics(start, end, trim_drop_mb=0.0, trace_peak_mb=0.0):
 
 
 def tearDownModule():
+    if os.environ.get("MONGODB_FFI_EVENTS") == "1":
+        from test.asynchronous import _COMMAND_COUNTER
+
+        c = _COMMAND_COUNTER
+        print(
+            f"\nCommand-monitoring tax run (MONGODB_FFI_EVENTS=1): "
+            f"started={c.started_count} succeeded={c.succeeded_count} failed={c.failed_count}"
+        )
     output = json.dumps(result_data, indent=4)
     if OUTPUT_FILE:
         with open(OUTPUT_FILE, "w") as opf:
