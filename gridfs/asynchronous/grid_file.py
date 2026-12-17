@@ -1873,7 +1873,7 @@ class AsyncGridOut(GRIDOUT_BASE_CLASS):  # type: ignore
     # __IOBase_closed which calls _ensure_file and potentially performs I/O.
     # We cannot do I/O in __del__ since it can lead to a deadlock.
     def __del__(self) -> None:
-        """Clean up the file without performing any I/O."""
+        """Do nothing during finalization to avoid file I/O."""
 
 
 class _AsyncGridOutChunkIterator:
