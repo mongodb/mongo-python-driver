@@ -740,6 +740,35 @@ noise-bound cells at sub-millisecond ops (their historical band spans
    the recoverable slice is the crate's ~18 us op-machinery tax (a
    pool/selection fast path), not the socket model. The accepted
    list's framing stands with this measured decomposition.
+   **The direct-drive prototype ON THIS STACK (2026-12-17):**
+   `rust/driver/src/sync_fast.rs` — a raw blocking socket, hand-encoded
+   OP_MSG hello, `$db` appended to the caller's command bytes, primary
+   discovery from the rejected hellos' `hosts` arrays (the perf host's
+   replica set elects its primary anywhere in the seed list), rustls
+   `StreamOwned` TLS with the client cert loaded (the perf hosts' TLS
+   servers reject cert-less clients — a deliberate deviation from the
+   sibling's no-client-certs scope). Local run_command ping loop:
+   fast 92.7 us/op vs the crate 178.9 vs base 200.8 — **2.17x base**,
+   matching the sibling's corrected micro (their 2.17-2.30x plaintext,
+   2.36x TLS). Over the local TLS container: fast 32.7 / crate 102.0 /
+   base 201.4 us/op (the two local containers are not
+   arm-comparable; the perf-host micro task prices the honest
+   numbers). The checkout-FAILURE path: CLEAN (a RuntimeError; no
+   abort on aarch64 — the sibling's x86_64/glibc double-free does not
+   reproduce here; the micro's task runs the check on x86_64 and
+   records it). **The perf-host pricing (the micro task 6b240c26,
+   plaintext AND TLS, engagement lines confirmed):** plaintext — base
+   6,226 ops/s / native 5,650 (0.91x, the accepted row's cause visible
+   in isolation) / **fast 22,109 ops/s (45.2 us/op) = 3.55x base and
+   3.91x the crate path**; TLS — base 5,904 / native 5,115 (0.87x) /
+   **fast 16,860 ops/s (59.3 us/op) = 2.86x base and 3.30x the crate
+   path**. The failure path: **CLEAN on x86_64 too** (a RuntimeError;
+   the sibling's double-free does not reproduce on the PyO3 stack).
+   The hybrid recommendation's second half is now priced on this
+   stack: a direct-drive sync entry runs the single-shot family ~3x
+   the C driver (vs the crate path's 0.87-0.91x) — productizing it
+   (beyond run_command, with the production surface) is the
+   PYTHON-6162 item.
 3. **Free-threaded arm (3.14t): RESOLVED — no regressions of its own.**
    Every below-parity row on the arm carries the accepted 3.11 causes
    (wait orchestration, crate-ingest floor): LargeDocBulkInsert 0.79x,
@@ -872,7 +901,19 @@ The `_rdriver` spike accepts these regressions relative to pymongo:
    client USUALLY work (the naive version deadlocked or hung on every
    run), but a child still segfaulted once in three runs. Title:
    "Make fork() after runtime init deterministic (child-side runtime
-   rebuild)". The mp.Pool benchmarks were removed from the perf suite
+   rebuild)".
+   **The fork tests (2026-12-17) pin the two deterministic cases and
+   the broken one:** fork with the runtime idle after ops → the
+   child's NEW client works (ping + CRUD + cursor, plain AND TLS —
+   3 tests, green); the gunicorn pattern (fork before any client; ops
+   in several children) → green ×3; the child operating on the
+   PARENT's inherited client → **BROKEN, pinned as a strict-xfail**:
+   the copied pool's connections belong to the fork-killed runtime's
+   I/O driver — observed a HANG (the checkout never resolves) and a
+   SEGFAULT (signal 11), one run each. The parent's client keeps
+   working after the fork. A core fix flips the xfail to xpass and
+   flags the record. The mp.Pool benchmarks were removed from the perf
+   suite
    (2026-12-16): they could never run on the native arm, and their
    fork-heavy base-arm runs kept killing the shared replica set. The
    gap remains for real workloads that fork after runtime init.
@@ -895,11 +936,30 @@ The `_rdriver` spike accepts these regressions relative to pymongo:
    crate's handler is never set = no emission, no crossing). The
    `MONGODB_FFI_EVENTS=1` harness knob wires a counting listener into
    the harness's clients on BOTH arms (the name pairs with the FFI
-   line's identical knob) for the tax measurement: each stack's
-   monitored ratio prices against its own unmonitored baseline (the
-   trio 6b2340f3 is the unmonitored arm; a knob-on sync TLS run is the
-   honest tier, the profile subset the bound). SDAM events remain out
-   of scope.
+   line's identical knob) for the tax measurement. **The tax is
+   measured: ~1-2% marginal, within noise** (the knob-on full-length
+   sync TLS run 6b23dc985 vs the trio 6b2340f3, swapped-order means
+   both sides: the base arm's own monitoring machinery reads -0.9%
+   median — the run-level control, negative = the monitored run was
+   nominally faster — and the native bridge reads -2.0%; the
+   MARGINAL cost of the bridge = ~1.1 points; the ratio-level check
+   agrees, 1.16x→1.19x cursor on the monitored vintage). The profile
+   bound agrees: the dispatcher's frames = 0 of 424 do_task samples.
+   Every row's engagement line (client_class + tls) now rides the
+   results JSON's info. SDAM events remain out of scope.
+4b. **Compressed wire protocol (zstd): SUPPORT wired (2026-12-17).**
+   The blind spot's finding: the crate built without its compression
+   features REJECTS `compressors` at the URI parse ("Unsupported
+   option"; the crate's features are opt-in). Fixed by building the
+   mongodb crate with `zstd-compression`; the harness knob
+   `COMPRESSORS=zstd` wires the option into the harness's clients on
+   both arms (the base arm additionally needs the `zstandard` module
+   installed — pymongo's zstd path imports it, and without it the
+   base client silently runs UNCOMPRESSED: the tax patch's setup must
+   install it). The local round trip verified (ping + CRUD over zstd
+   on the native arm). The CPU tax per row = the quick-tier zstd
+   patch (the hand-off): both arms, plaintext AND the -tls variant
+   for the TLS interaction.
 5. **OIDC/AWS auth callbacks, CSFLE, sharded/LB topologies:** out of
    scope for the spike (plan), unverified on this stack.
 6. **Crate-ingest floor for `insert_many`:** the mongodb crate's
@@ -974,6 +1034,60 @@ The `_rdriver` spike accepts these regressions relative to pymongo:
    Title: was "Surface a raw getMore batch (contiguous buffer) on
    Cursor / Cursor stream" — SHIPPED (crate 3.11.0), consumed by the
    binding; the memory face's residual is the PYTHON-6162 item.
+
+## Startup cost (the Lambda cold-start decomposition)
+
+**Directional sandbox numbers** (2-core aarch64, 7 fresh subprocesses
+per config, medians; the bare interpreter floor: 9 ms; the script:
+`test/performance/startup_cost.py` — the child measures one cold
+process's phases, the parent prints the medians). The interpreter and
+the dlopen are the platform-sensitive terms.
+
+| config | import pymongo | selector | construct | first op | warm op |
+| --- | --- | --- | --- | --- | --- |
+| base plaintext | 79.9 | — | 2.9 | 1.8 | 0.26 |
+| base TLS | 80.1 | — | 5.0 | 9.9 | 0.24 |
+| native plaintext | 82.3 | 19.7 | 0.3 | 2.1 | 0.28 |
+| native TLS | 83.4 | 19.8 | 0.8 | 38.7 | 0.21 |
+| native plaintext, RDRIVER_WORKER_THREADS=2 | 82.6 | 19.8 | 0.2 | 2.2 | 0.27 |
+| native TLS, RDRIVER_WORKER_THREADS=2 | 83.6 | 19.9 | 0.8 | 38.3 | 0.21 |
+
+The five questions:
+
+1. **The PyO3 selector costs ~20 ms** — 4.6x cheaper than the FFI
+   stack's dominant 92 ms (the cffi ABI-mode cdef parse): a compiled
+   extension's import is the dlopen + the module init, no parse.
+2. **The global tokio runtime is created at the FIRST CLIENT
+   CONSTRUCTION, not at import** — the import phases are identical
+   between the arms (~80-83 ms, the plain interpreter's import), and
+   the construct phase pays the runtime + its workers (0.2-0.8 ms on
+   2 cores). A Lambda pays it at the handler's first client, once per
+   process — init-time, not import-time.
+3. **No worker overspawn on a small machine**: the default sizes the
+   runtime to num_cpus (2 workers on this 2-core host; the 18-34
+   worker counts in the resource section are the perf host's
+   num_cpus). The RDRIVER_WORKER_THREADS=2 rows are identical within
+   noise — the knob is the platform-mismatch safety (a host that
+   misreports cores), not a small-machine necessity.
+4. **The first op through the wrapper: +0.3-0.9 ms plaintext** (2.0-2.2
+   vs the base's 1.7-1.8) — better than the sibling's +8 ms cold
+   connect. **BUT the native TLS first op = 38.3-38.7 ms vs the
+   base's 9.9** — the rustls first-handshake path (the provider init +
+   the handshake + the chain verify, all one-time per process; the
+   warm op shows none of it). The FFI's TLS first op = 11.6 ms: the
+   rustls cold start is the PyO3 stack's TLS cold-start finding
+   (~30 ms), a PYTHON-6162 candidate (warm the provider at import).
+5. **The warm op: 0.19-0.28 ms across all six configs** — identical to
+   both other stacks.
+
+Two bonus findings: the base client's subprocess TEARDOWN costs ~500 ms
+(the monitor threads' shutdown — the wall column reads 626-634 ms for
+the base vs 142-182 ms for the native, whose teardown is
+drop-and-go); and the native cold start totals ~118 ms plaintext /
+~157 ms TLS (interpreter + stdlib + the phases) versus the sibling
+FFI's ~200 ms — the PyO3 stack's cold start beats the FFI's by ~45-85
+ms and sits ~20-50 ms above the base's.
+
 
 ## Evergreen runbook
 
