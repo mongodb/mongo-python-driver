@@ -89,6 +89,7 @@ class DBRef:
         return self.__database
 
     def __getattr__(self, key: Any) -> Any:
+        """Get a keyword argument set on this :class:`DBRef`."""
         try:
             return self.__kwargs[key]
         except KeyError:
@@ -106,12 +107,14 @@ class DBRef:
         return doc
 
     def __repr__(self) -> str:
+        """Return a string representation of this :class:`DBRef`."""
         extra = "".join([f", {k}={v!r}" for k, v in self.__kwargs.items()])
         if self.database is None:
             return f"DBRef({self.collection!r}, {self.id!r}{extra})"
         return f"DBRef({self.collection!r}, {self.id!r}, {self.database!r}{extra})"
 
     def __eq__(self, other: object) -> bool:
+        """Compare this :class:`DBRef` for equality against `other`."""
         if isinstance(other, DBRef):
             us = (self.__database, self.__collection, self.__id, self.__kwargs)
             them = (other.__database, other.__collection, other.__id, other.__kwargs)
@@ -119,6 +122,7 @@ class DBRef:
         return NotImplemented
 
     def __ne__(self, other: object) -> bool:
+        """Compare this :class:`DBRef` for inequality against `other`."""
         return not self == other
 
     def __hash__(self) -> int:

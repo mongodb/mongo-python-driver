@@ -35,6 +35,7 @@ class PyMongoError(Exception):
     """Base class for all PyMongo exceptions."""
 
     def __init__(self, message: str = "", error_labels: Iterable[str] | None = None) -> None:
+        """Initialize the error with a message and optional error labels."""
         super().__init__(message)
         self._message = message
         self._error_labels = set(error_labels or [])
@@ -81,6 +82,7 @@ class WaitQueueTimeoutError(ConnectionFailure):
 
     @property
     def timeout(self) -> bool:
+        """Return True since this error was caused by a timeout."""
         return True
 
 
@@ -104,6 +106,7 @@ class AutoReconnect(ConnectionFailure):
     def __init__(
         self, message: str = "", errors: Mapping[str, Any] | Sequence[Any] | None = None
     ) -> None:
+        """Initialize the error with a message and optional error details."""
         error_labels = None
         if errors is not None:
             if isinstance(errors, dict):
@@ -123,6 +126,7 @@ class NetworkTimeout(AutoReconnect):
 
     @property
     def timeout(self) -> bool:
+        """Return True since this error was caused by a timeout."""
         return True
 
 
@@ -151,6 +155,7 @@ class NotPrimaryError(AutoReconnect):
     def __init__(
         self, message: str = "", errors: Mapping[str, Any] | list[Any] | None = None
     ) -> None:
+        """Initialize the error with a message and optional error details."""
         super().__init__(_format_detailed_error(message, errors), errors=errors)
 
 
@@ -168,6 +173,7 @@ class ServerSelectionTimeoutError(AutoReconnect):
 
     @property
     def timeout(self) -> bool:
+        """Return True since this error was caused by a timeout."""
         return True
 
 
@@ -189,6 +195,7 @@ class OperationFailure(PyMongoError):
         details: Mapping[str, Any] | None = None,
         max_wire_version: int | None = None,
     ) -> None:
+        """Initialize the error with a message and optional error details."""
         error_labels = None
         base_backoff_ms = None
         if details is not None:
@@ -223,6 +230,7 @@ class OperationFailure(PyMongoError):
 
     @property
     def timeout(self) -> bool:
+        """Return True if the server returned the MaxTimeMSExpired error code."""
         return self.__code == 50
 
     @property
@@ -250,6 +258,7 @@ class ExecutionTimeout(OperationFailure):
 
     @property
     def timeout(self) -> bool:
+        """Return True since this error was caused by a timeout."""
         return True
 
 
@@ -278,6 +287,7 @@ class WTimeoutError(WriteConcernError):
 
     @property
     def timeout(self) -> bool:
+        """Return True since this error was caused by a timeout."""
         return True
 
 
@@ -299,13 +309,16 @@ class BulkWriteError(OperationFailure):
     details: _DocumentOut
 
     def __init__(self, results: _DocumentOut) -> None:
+        """Initialize the error with the raw bulk write result document."""
         super().__init__("batch op errors occurred", 65, results)
 
     def __reduce__(self) -> tuple[Any, Any]:
+        """Return state information for pickling."""
         return self.__class__, (self.details,)
 
     @property
     def timeout(self) -> bool:
+        """Return True if this error was caused by a timeout."""
         # Check the last writeConcernError and last writeError to determine if this
         # BulkWriteError was caused by a timeout.
         wces = self.details.get("writeConcernErrors", [])
@@ -323,10 +336,12 @@ class ClientBulkWriteException(OperationFailure):
     verbose: bool
 
     def __init__(self, results: _DocumentOut, verbose: bool) -> None:
+        """Initialize the error with results and a verbose flag."""
         super().__init__("batch op errors occurred", 65, results)
         self.verbose = verbose
 
     def __reduce__(self) -> tuple[Any, Any]:
+        """Return state information for pickling."""
         return self.__class__, (self.details,)
 
     @property
@@ -404,6 +419,7 @@ class EncryptionError(PyMongoError):
     """
 
     def __init__(self, cause: Exception) -> None:
+        """Initialize the error with the exception that caused it."""
         super().__init__(str(cause))
         self.__cause = cause
 
@@ -414,6 +430,7 @@ class EncryptionError(PyMongoError):
 
     @property
     def timeout(self) -> bool:
+        """Return True if the wrapped error was caused by a timeout."""
         if isinstance(self.__cause, PyMongoError):
             return self.__cause.timeout
         return False
@@ -426,6 +443,7 @@ class EncryptedCollectionError(EncryptionError):
     """
 
     def __init__(self, cause: Exception, encrypted_fields: Mapping[str, Any]) -> None:
+        """Initialize the error with its cause and the encrypted fields."""
         super().__init__(cause)
         self.__encrypted_fields = encrypted_fields
 

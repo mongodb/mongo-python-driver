@@ -221,37 +221,45 @@ class ObjectId:
             self.__id = oid
 
     def __str__(self) -> str:
+        """Return a hex string representation of this :class:`ObjectId`."""
         return self.__id.hex()
 
     def __repr__(self) -> str:
+        """Return a string representation."""
         return f"ObjectId('{self!s}')"
 
     def __eq__(self, other: object) -> bool:
+        """Check if two instances are equal."""
         if isinstance(other, ObjectId):
             return self.__id == other.binary
         return NotImplemented
 
     def __ne__(self, other: object) -> bool:
+        """Check if two instances are not equal."""
         if isinstance(other, ObjectId):
             return self.__id != other.binary
         return NotImplemented
 
     def __lt__(self, other: Any) -> bool:
+        """Test if this instance is less than the other."""
         if isinstance(other, ObjectId):
             return self.__id < other.binary
         return NotImplemented
 
     def __le__(self, other: Any) -> bool:
+        """Test if this instance is less than or equal to the other."""
         if isinstance(other, ObjectId):
             return self.__id <= other.binary
         return NotImplemented
 
     def __gt__(self, other: Any) -> bool:
+        """Test if this instance is greater than the other."""
         if isinstance(other, ObjectId):
             return self.__id > other.binary
         return NotImplemented
 
     def __ge__(self, other: Any) -> bool:
+        """Test if this instance is greater than or equal to the other."""
         if isinstance(other, ObjectId):
             return self.__id >= other.binary
         return NotImplemented

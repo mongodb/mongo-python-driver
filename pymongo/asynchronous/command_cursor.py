@@ -148,9 +148,11 @@ class AsyncCommandCursor(
         return len(self._data)
 
     def __aiter__(self) -> AsyncIterator[_DocumentType]:
+        """Return this cursor as an async iterator."""
         return self
 
     async def __aenter__(self) -> AsyncCommandCursor[_DocumentType]:
+        """Return this cursor as an async context manager."""
         return self
 
     async def next(self) -> _DocumentType:
@@ -164,6 +166,7 @@ class AsyncCommandCursor(
         raise StopAsyncIteration
 
     async def __anext__(self) -> _DocumentType:
+        """Get the next document from this cursor."""
         return await self.next()
 
     async def _try_next(self, get_more_allowed: bool) -> _DocumentType | None:
@@ -211,6 +214,8 @@ class AsyncCommandCursor(
 
 
 class AsyncRawBatchCommandCursor(AsyncCommandCursor[_DocumentType]):
+    """An asynchronous cursor / iterator over raw batches of BSON data."""
+
     _getmore_class = _RawBatchGetMore
 
     def __init__(
@@ -258,4 +263,5 @@ class AsyncRawBatchCommandCursor(AsyncCommandCursor[_DocumentType]):
         return raw_response  # type: ignore[return-value]
 
     def __getitem__(self, index: int) -> NoReturn:
+        """Raise :class:`~pymongo.errors.InvalidOperation` because indexing is not supported."""
         raise InvalidOperation("Cannot call __getitem__ on AsyncRawBatchCommandCursor")

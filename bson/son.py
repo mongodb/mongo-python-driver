@@ -57,30 +57,36 @@ class SON(dict[_Key, _Value]):
         data: Mapping[_Key, _Value] | Iterable[tuple[_Key, _Value]] | None = None,
         **kwargs: Any,
     ) -> None:
+        """Initialize a SON with the given data and keyword arguments."""
         self.__keys = []
         dict.__init__(self)
         self.update(data)
         self.update(kwargs)
 
     def __new__(cls: type[SON[_Key, _Value]], *args: Any, **kwargs: Any) -> SON[_Key, _Value]:
+        """Create a new SON instance with an empty key list."""
         instance = super().__new__(cls, *args, **kwargs)
         instance.__keys = []
         return instance
 
     def __repr__(self) -> str:
+        """Return a representation of this SON."""
         result = [f"({key!r}, {self[key]!r})" for key in self.__keys]
         return "SON([{}])".format(", ".join(result))
 
     def __setitem__(self, key: _Key, value: _Value) -> None:
+        """Set the given key to the given value, tracking key order."""
         if key not in self.__keys:
             self.__keys.append(key)
         dict.__setitem__(self, key, value)
 
     def __delitem__(self, key: _Key) -> None:
+        """Remove the given key, tracking key order."""
         self.__keys.remove(key)
         dict.__delitem__(self, key)
 
     def copy(self) -> SON[_Key, _Value]:
+        """Return a copy of this SON."""
         other: SON[_Key, _Value] = SON()
         other.update(self)
         return other
@@ -89,9 +95,11 @@ class SON(dict[_Key, _Value]):
     # efficient.
     # second level definitions support higher levels
     def __iter__(self) -> Iterator[_Key]:
+        """Iterate over the keys in insertion order."""
         yield from self.__keys
 
     def has_key(self, key: _Key) -> bool:
+        """Check if the given key exists in this SON."""
         warnings.warn(
             "SON.has_key() is deprecated, use the in operator instead",
             DeprecationWarning,
@@ -100,6 +108,7 @@ class SON(dict[_Key, _Value]):
         return key in self.__keys
 
     def iterkeys(self) -> Iterator[_Key]:
+        """Iterate over the keys in this SON."""
         warnings.warn(
             "SON.iterkeys() is deprecated, use the keys() method instead",
             DeprecationWarning,
@@ -109,6 +118,7 @@ class SON(dict[_Key, _Value]):
 
     # fourth level uses definitions from lower levels
     def itervalues(self) -> Iterator[_Value]:
+        """Iterate over the values in this SON."""
         warnings.warn(
             "SON.itervalues() is deprecated, use the values() method instead",
             DeprecationWarning,
@@ -118,13 +128,16 @@ class SON(dict[_Key, _Value]):
             yield v
 
     def values(self) -> list[_Value]:  # type: ignore[override]
+        """Return the values in this SON as a list in key order."""
         return [v for _, v in self.items()]
 
     def clear(self) -> None:
+        """Remove all keys and values from this SON."""
         self.__keys = []
         super().clear()
 
     def setdefault(self, key: _Key, default: _Value) -> _Value:
+        """Return the value for the given key, setting a default if missing."""
         try:
             return self[key]
         except KeyError:
@@ -132,6 +145,7 @@ class SON(dict[_Key, _Value]):
         return default
 
     def pop(self, key: _Key, *args: _Value | _T) -> _Value | _T:
+        """Remove the given key and return its value, or a default if missing."""
         if len(args) > 1:
             raise TypeError("pop expected at most 2 arguments, got " + repr(1 + len(args)))
         try:
@@ -144,6 +158,7 @@ class SON(dict[_Key, _Value]):
         return value
 
     def popitem(self) -> tuple[_Key, _Value]:
+        """Remove and return the first key-value pair in insertion order."""
         try:
             k, v = next(iter(self.items()))
         except StopIteration:
@@ -152,6 +167,7 @@ class SON(dict[_Key, _Value]):
         return (k, v)
 
     def update(self, other: Any | None = None, **kwargs: _Value) -> None:
+        """Update this SON with the given mapping or iterable of key-value pairs."""
         # Make progressively weaker assumptions about "other"
         if other is None:
             pass
@@ -170,6 +186,7 @@ class SON(dict[_Key, _Value]):
     def get(  # type: ignore[override]
         self, key: _Key, default: _Value | _T | None = None
     ) -> _Value | _T | None:
+        """Return the value for the given key, or a default if missing."""
         try:
             return self[key]
         except KeyError:
@@ -188,9 +205,11 @@ class SON(dict[_Key, _Value]):
     __hash__ = None
 
     def __ne__(self, other: object) -> bool:
+        """Compare this SON to another object for inequality."""
         return not self == other
 
     def __len__(self) -> int:
+        """Return the number of keys in this SON."""
         return len(self.__keys)
 
     def to_dict(self) -> dict[_Key, _Value]:
@@ -211,6 +230,7 @@ class SON(dict[_Key, _Value]):
         return cast("dict[_Key, _Value]", transform_value(dict(self)))
 
     def __deepcopy__(self, memo: dict[int, SON[_Key, _Value]]) -> SON[_Key, _Value]:
+        """Return a deep copy of this SON, preserving regex values."""
         out: SON[_Key, _Value] = SON()
         val_id = id(self)
         if val_id in memo:

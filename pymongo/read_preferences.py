@@ -302,6 +302,7 @@ class Primary(_ServerMode):
     __slots__ = ()
 
     def __init__(self) -> None:
+        """Initialize the Primary read preference."""
         super().__init__(_PRIMARY)
 
     def __call__(self, selection: Selection) -> Selection:
@@ -309,9 +310,11 @@ class Primary(_ServerMode):
         return selection.primary_selection
 
     def __repr__(self) -> str:
+        """Return a representation of this read preference."""
         return "Primary()"
 
     def __eq__(self, other: object) -> bool:
+        """Compare this read preference for equality with another."""
         if isinstance(other, _ServerMode):
             return other.mode == _PRIMARY
         return NotImplemented
@@ -354,6 +357,7 @@ class PrimaryPreferred(_ServerMode):
         max_staleness: int = -1,
         hedge: _Hedge | None = None,
     ) -> None:
+        """Initialize the PrimaryPreferred read preference."""
         super().__init__(_PRIMARY_PREFERRED, tag_sets, max_staleness, hedge)
 
     def __call__(self, selection: Selection) -> Selection:
@@ -396,6 +400,7 @@ class Secondary(_ServerMode):
         max_staleness: int = -1,
         hedge: _Hedge | None = None,
     ) -> None:
+        """Initialize the Secondary read preference."""
         super().__init__(_SECONDARY, tag_sets, max_staleness, hedge)
 
     def __call__(self, selection: Selection) -> Selection:
@@ -439,6 +444,7 @@ class SecondaryPreferred(_ServerMode):
         max_staleness: int = -1,
         hedge: _Hedge | None = None,
     ) -> None:
+        """Initialize the SecondaryPreferred read preference."""
         super().__init__(_SECONDARY_PREFERRED, tag_sets, max_staleness, hedge)
 
     def __call__(self, selection: Selection) -> Selection:
@@ -483,6 +489,7 @@ class Nearest(_ServerMode):
         max_staleness: int = -1,
         hedge: _Hedge | None = None,
     ) -> None:
+        """Initialize the Nearest read preference."""
         super().__init__(_NEAREST, tag_sets, max_staleness, hedge)
 
     def __call__(self, selection: Selection) -> Selection:
@@ -538,6 +545,7 @@ _ALL_READ_PREFERENCES = (Primary, PrimaryPreferred, Secondary, SecondaryPreferre
 def make_read_preference(
     mode: int, tag_sets: _TagSets | None, max_staleness: int = -1
 ) -> _ServerMode:
+    """Create a read preference from a mode, tag sets, and max staleness."""
     if mode == _PRIMARY:
         if tag_sets not in (None, [{}]):
             raise ConfigurationError("Read preference primary cannot be combined with tags")
@@ -633,9 +641,11 @@ class MovingAverage:
     average: float | None
 
     def __init__(self) -> None:
+        """Initialize the moving average with no samples."""
         self.average = None
 
     def add_sample(self, sample: float) -> None:
+        """Add a sample to the moving average."""
         if sample < 0:
             raise ValueError(f"duration cannot be negative {sample}")
         if self.average is None:
@@ -650,4 +660,5 @@ class MovingAverage:
         return self.average
 
     def reset(self) -> None:
+        """Reset the moving average."""
         self.average = None

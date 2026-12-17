@@ -91,6 +91,7 @@ class Topology(_AgnosticTopologyBase[Pool, Server]):
     _monitor_tasks: list[MonitorBase]
 
     def __init__(self, topology_settings: TopologySettings):
+        """Initialize a :class:`Topology` from the given settings."""
         super().__init__(topology_settings)
         self._lock = _create_lock()
         self._condition = _create_condition(
@@ -484,6 +485,7 @@ class Topology(_AgnosticTopologyBase[Pool, Server]):
         return self._get_replica_set_members(arbiter_server_selector)
 
     def receive_cluster_time(self, cluster_time: Mapping[str, Any] | None) -> None:
+        """Store the given cluster time from a server response."""
         with self._lock:
             self._receive_cluster_time_no_lock(cluster_time)
 
@@ -494,6 +496,7 @@ class Topology(_AgnosticTopologyBase[Pool, Server]):
             _cond_wait(self._condition, wait_time)
 
     def update_pool(self) -> None:
+        """Remove stale sockets and add new sockets if a pool is too small."""
         # Remove any stale sockets and add new sockets if pool is too small.
         servers = []
         with self._lock:
@@ -715,6 +718,7 @@ class Topology(_AgnosticTopologyBase[Pool, Server]):
                 server.close()
 
     def cleanup_monitors(self) -> None:
+        """Wait for server monitor tasks to complete and remove them."""
         tasks = []
         try:
             while self._monitor_tasks:

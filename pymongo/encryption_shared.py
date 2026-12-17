@@ -59,6 +59,7 @@ class RewrapManyDataKeyResult:
     """
 
     def __init__(self, bulk_write_result: BulkWriteResult | None = None) -> None:
+        """Initialize the result with an optional bulk write result."""
         self._bulk_write_result = bulk_write_result
 
     @property
@@ -74,6 +75,7 @@ class RewrapManyDataKeyResult:
         return self._bulk_write_result
 
     def __repr__(self) -> str:
+        """Return a string representation of this result."""
         return f"{self.__class__.__name__}({self._bulk_write_result!r})"
 
 

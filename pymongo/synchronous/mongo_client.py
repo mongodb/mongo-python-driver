@@ -172,6 +172,8 @@ _WriteOp = (
 
 
 class MongoClient(common.BaseObject, Generic[_DocumentType]):
+    """Client for a MongoDB instance, a replica set, or a set of mongoses."""
+
     HOST = "localhost"
     PORT = 27017
     # Define order to retrieve options from ClientOptions for __repr__.
@@ -1408,6 +1410,7 @@ class MongoClient(common.BaseObject, Generic[_DocumentType]):
         return self._options
 
     def eq_props(self) -> tuple[tuple[_Address, ...], str | None, str | None, str]:
+        """Get the properties used to compare clients for equality."""
         return (
             tuple(sorted(self._resolve_srv_info["seeds"])),
             self._options.replica_set_name,
@@ -1416,14 +1419,17 @@ class MongoClient(common.BaseObject, Generic[_DocumentType]):
         )
 
     def __eq__(self, other: object) -> bool:
+        """Check if two clients are equal."""
         if isinstance(other, self.__class__):
             return self.eq_props() == other.eq_props()
         return NotImplemented
 
     def __ne__(self, other: object) -> bool:
+        """Check if two clients are not equal."""
         return not self == other
 
     def __hash__(self) -> int:
+        """Return the hash value."""
         return hash(self.eq_props())
 
     def _repr_helper(self) -> str:
@@ -1468,6 +1474,7 @@ class MongoClient(common.BaseObject, Generic[_DocumentType]):
         return ", ".join(options)
 
     def __repr__(self) -> str:
+        """Return a string representation."""
         return f"{type(self).__name__}({self._repr_helper()})"
 
     def __getattr__(self, name: str) -> database.Database[_DocumentType]:
@@ -1712,6 +1719,7 @@ class MongoClient(common.BaseObject, Generic[_DocumentType]):
         )
 
     def __enter__(self) -> MongoClient[_DocumentType]:
+        """Return the client for use as an async context manager."""
         return self
 
     def __exit__(
@@ -1720,12 +1728,14 @@ class MongoClient(common.BaseObject, Generic[_DocumentType]):
         exc_val: BaseException | None,
         exc_tb: TracebackType | None,
     ) -> None:
+        """Close the client when exiting the async context manager."""
         self.close()
 
     # See PYTHON-3084.
     __iter__ = None
 
     def __next__(self) -> NoReturn:
+        """Raise :class:`TypeError` because MongoClient is not iterable."""
         raise TypeError("'MongoClient' object is not iterable")
 
     next = __next__

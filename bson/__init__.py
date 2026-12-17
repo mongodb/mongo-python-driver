@@ -240,6 +240,7 @@ _UNPACK_TIMESTAMP_FROM = struct.Struct("<II").unpack_from
 
 
 def get_data_and_view(data: Any) -> tuple[Any, memoryview]:
+    """Return the BSON data as bytes and a memoryview over it."""
     if isinstance(data, (bytes, bytearray)):
         return data, memoryview(data)
     # Copy other inputs so decoding is immutable

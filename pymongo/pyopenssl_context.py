@@ -208,6 +208,7 @@ class SSLContext:
     __slots__ = ("_callback_data", "_check_hostname", "_ctx", "_options", "_protocol")
 
     def __init__(self, protocol: int):
+        """Initialize the context with the given SSL protocol version."""
         self._protocol = protocol
         self._ctx = _SSL.Context(self._protocol)
         self._callback_data = _CallbackData()

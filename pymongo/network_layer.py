@@ -73,6 +73,7 @@ BLOCKING_IO_ERRORS = (BlockingIOError, *BLOCKING_IO_LOOKUP_ERROR, *ssl_support.B
 # These socket-based I/O methods are for KMS requests and any other network operations that do not
 # use the MongoDB wire protocol
 async def async_socket_sendall(sock: socket.socket | _sslConn, buf: bytes) -> None:
+    """Send all data on the given socket."""
     timeout = sock.gettimeout()
     loop = asyncio.get_running_loop()
     try:
@@ -302,6 +303,7 @@ def wait_for_read(conn: Connection, deadline: float | None) -> None:
 
 
 def receive_data(conn: Connection, length: int, deadline: float | None) -> memoryview:
+    """Receive the given number of bytes from a connection."""
     buf = bytearray(length)
     mv = memoryview(buf)
     bytes_read = 0
@@ -360,91 +362,123 @@ def receive_data(conn: Connection, length: int, deadline: float | None) -> memor
 
 
 class NetworkingInterfaceBase:
+    """Abstract interface wrapping a socket-like connection."""
+
     def __init__(self, conn: Any):
+        """Initialize the interface with a connection."""
         self.conn = conn
 
     @property
     def gettimeout(self) -> Any:
+        """The configured timeout for the connection."""
         raise NotImplementedError
 
     def settimeout(self, timeout: float | None) -> None:
+        """Set the connection timeout."""
         raise NotImplementedError
 
     def close(self) -> Any:
+        """Close the connection."""
         raise NotImplementedError
 
     def is_closing(self) -> bool:
+        """Check if the connection is closing."""
         raise NotImplementedError
 
     @property
     def get_conn(self) -> Any:
+        """The underlying connection object."""
         raise NotImplementedError
 
     @property
     def sock(self) -> Any:
+        """The underlying socket."""
         raise NotImplementedError
 
 
 class AsyncNetworkingInterface(NetworkingInterfaceBase):
+    """Networking interface for asyncio connections."""
+
     def __init__(self, conn: tuple[Transport, PyMongoProtocol]):
+        """Initialize the interface with a transport and protocol pair."""
         super().__init__(conn)
 
     @property
     def gettimeout(self) -> float | None:
+        """The configured timeout for the connection."""
         return self.conn[1].gettimeout
 
     def settimeout(self, timeout: float | None) -> None:
+        """Set the connection timeout."""
         self.conn[1].settimeout(timeout)
 
     async def close(self) -> None:
+        """Close the connection."""
         self.conn[1].close()
         await self.conn[1].wait_closed()
 
     def is_closing(self) -> bool:
+        """Check if the connection is closing."""
         return self.conn[0].is_closing()
 
     @property
     def get_conn(self) -> PyMongoProtocol:
+        """The underlying protocol object."""
         return self.conn[1]
 
     @property
     def sock(self) -> socket.socket:
+        """The underlying socket."""
         return self.conn[0].get_extra_info("socket")
 
 
 class NetworkingInterface(NetworkingInterfaceBase):
+    """Networking interface for synchronous socket connections."""
+
     def __init__(self, conn: socket.socket | _sslConn):
+        """Initialize the interface with a socket."""
         super().__init__(conn)
 
     def gettimeout(self) -> float | None:
+        """Get the connection timeout."""
         return self.conn.gettimeout()
 
     def settimeout(self, timeout: float | None) -> None:
+        """Set the connection timeout."""
         self.conn.settimeout(timeout)
 
     def close(self) -> None:
+        """Close the connection."""
         self.conn.close()
 
     def is_closing(self) -> bool:
+        """Check if the connection is closing."""
         return self.conn.is_closing()
 
     @property
     def get_conn(self) -> socket.socket | _sslConn:
+        """The underlying connection object."""
         return self.conn
 
     @property
     def sock(self) -> socket.socket | _sslConn:
+        """The underlying socket."""
         return self.conn
 
     def fileno(self) -> int:
+        """Get the file descriptor of the socket."""
         return self.conn.fileno()
 
     def recv_into(self, buffer: bytes | memoryview) -> int:
+        """Read data from the connection into the given buffer."""
         return self.conn.recv_into(buffer)
 
 
 class PyMongoProtocol(BufferedProtocol):
+    """Buffered protocol implementing the MongoDB wire protocol over asyncio."""
+
     def __init__(self, timeout: float | None = None):
+        """Initialize the protocol state."""
         self.transport: Transport = None  # type: ignore[assignment]
         # Each message is reader in 2-3 parts: header, compression header, and message body
         # The message buffer is allocated after the header is read.
@@ -471,6 +505,7 @@ class PyMongoProtocol(BufferedProtocol):
         self._done_messages: collections.deque[Future[Any]] = collections.deque()
 
     def settimeout(self, timeout: float | None) -> None:
+        """Set the connection timeout."""
         self._timeout = timeout
 
     @property
@@ -664,20 +699,24 @@ class PyMongoProtocol(BufferedProtocol):
             self._done_messages.append(msg)
 
     def close(self, exc: Exception | None = None) -> None:
+        """Close the connection and abort the transport."""
         self.transport.abort()
         self._resolve_pending_messages(exc)
         self._connection_lost = True
 
     def connection_lost(self, exc: Exception | None = None) -> None:
+        """Handle the connection being lost."""
         self._resolve_pending_messages(exc)
         if not self._closed.done():
             self._closed.set_result(None)
 
     async def wait_closed(self) -> None:
+        """Wait until the connection is closed."""
         await self._closed
 
 
 async def async_sendall(conn: PyMongoProtocol, buf: bytes) -> None:
+    """Send all data on the given connection."""
     try:
         await asyncio.wait_for(conn.write(buf), timeout=conn.gettimeout)
     except TimeoutError as exc:

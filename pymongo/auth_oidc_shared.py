@@ -38,6 +38,8 @@ if TYPE_CHECKING:
 
 @dataclass
 class OIDCIdPInfo:
+    """Information about the OIDC identity provider."""
+
     issuer: str
     clientId: str | None = field(default=None)
     requestScopes: list[str] | None = field(default=None)
@@ -45,6 +47,8 @@ class OIDCIdPInfo:
 
 @dataclass
 class OIDCCallbackContext:
+    """Context information passed to OIDC callbacks."""
+
     timeout_seconds: float
     username: str
     version: int
@@ -54,6 +58,8 @@ class OIDCCallbackContext:
 
 @dataclass
 class OIDCCallbackResult:
+    """The result returned by an OIDC callback."""
+
     access_token: str
     expires_in_seconds: float | None = field(default=None)
     refresh_token: str | None = field(default=None)

@@ -429,6 +429,7 @@ class PoolOptions:
         credentials: MongoCredential | None = None,
         is_sync: bool | None = True,
     ):
+        """Create connection pool options."""
         self.__max_pool_size = max_pool_size
         self.__min_pool_size = min_pool_size
         self.__max_idle_time_seconds = max_idle_time_seconds
@@ -584,6 +585,7 @@ class PoolOptions:
 
     @property
     def pause_enabled(self) -> bool:
+        """Whether the pool is paused until it first becomes ready."""
         return self.__pause_enabled
 
     @property

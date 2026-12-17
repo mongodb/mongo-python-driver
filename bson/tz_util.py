@@ -30,6 +30,7 @@ class FixedOffset(tzinfo):
     """
 
     def __init__(self, offset: float | timedelta, name: str) -> None:
+        """Initialize with the given offset and name."""
         if isinstance(offset, timedelta):
             self.__offset = offset
         else:
@@ -37,18 +38,23 @@ class FixedOffset(tzinfo):
         self.__name = name
 
     def __getinitargs__(self) -> tuple[timedelta, str]:
+        """Get the arguments to use when unpickling this instance."""
         return self.__offset, self.__name
 
     def __repr__(self) -> str:
+        """Return a string representation of this timezone."""
         return f"{self.__class__.__name__}({self.__offset!r}, {self.__name!r})"
 
     def utcoffset(self, dt: datetime | None) -> timedelta:
+        """Get the offset from UTC for this timezone."""
         return self.__offset
 
     def tzname(self, dt: datetime | None) -> str:
+        """Get the name of this timezone."""
         return self.__name
 
     def dst(self, dt: datetime | None) -> timedelta:
+        """Get the daylight saving time offset for this timezone."""
         return ZERO
 
 

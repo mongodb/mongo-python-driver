@@ -57,6 +57,7 @@ class Code(str):
         scope: Mapping[str, Any] | None = None,
         **kwargs: Any,
     ) -> Self:
+        """Create a new :class:`Code` instance."""
         if not isinstance(code, str):
             raise TypeError(f"code must be an instance of str, not {type(code)}")
 
@@ -89,9 +90,11 @@ class Code(str):
         return self.__scope
 
     def __repr__(self) -> str:
+        """Return a string representation of this :class:`Code`."""
         return f"Code({str.__repr__(self)}, {self.__scope!r})"
 
     def __eq__(self, other: object) -> bool:
+        """Compare this :class:`Code` for equality against `other`."""
         if isinstance(other, Code):
             return (self.__scope, str(self)) == (other.__scope, str(other))
         return False
@@ -99,4 +102,5 @@ class Code(str):
     __hash__: Any = None
 
     def __ne__(self, other: object) -> bool:
+        """Compare this :class:`Code` for inequality against `other`."""
         return not self == other

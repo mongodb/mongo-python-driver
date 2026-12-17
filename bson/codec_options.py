@@ -150,6 +150,7 @@ class TypeRegistry:
         type_codecs: Iterable[_Codec] | None = None,
         fallback_encoder: _Fallback | None = None,
     ) -> None:
+        """Initialize a new :class:`TypeRegistry`."""
         self.__type_codecs = list(type_codecs or [])
         self._fallback_encoder = fallback_encoder
         self._encoder_map: dict[Any, Any] = {}
@@ -196,12 +197,14 @@ class TypeRegistry:
                 raise TypeError(err_msg)
 
     def __repr__(self) -> str:
+        """Return a string representation."""
         return (
             f"{self.__class__.__name__}(type_codecs={self.__type_codecs!r}, "
             f"fallback_encoder={self._fallback_encoder!r})"
         )
 
     def __eq__(self, other: object) -> Any:
+        """Check if two instances are equal."""
         if not isinstance(other, type(self)):
             return NotImplemented
         return (
@@ -262,6 +265,8 @@ if TYPE_CHECKING:
     from bson.typings import _DocumentType
 
     class CodecOptions(tuple[_DocumentType], Generic[_DocumentType]):
+        """Encapsulate the options used for encoding and decoding BSON."""
+
         document_class: type[_DocumentType]
         tz_aware: bool
         uuid_representation: int
@@ -279,10 +284,12 @@ if TYPE_CHECKING:
             tzinfo: datetime.tzinfo | None = ...,
             type_registry: TypeRegistry | None = ...,
             datetime_conversion: int | None = ...,
-        ) -> CodecOptions[_DocumentType]: ...
+        ) -> CodecOptions[_DocumentType]:
+            """Create a new :class:`CodecOptions` instance."""
 
         # CodecOptions API
-        def with_options(self, **kwargs: Any) -> CodecOptions[Any]: ...
+        def with_options(self, **kwargs: Any) -> CodecOptions[Any]:
+            """Make a copy of this CodecOptions, overriding some options."""
 
         def _arguments_repr(self) -> str: ...
 
@@ -400,6 +407,7 @@ else:
             type_registry: TypeRegistry | None = None,
             datetime_conversion: DatetimeConversion | None = DatetimeConversion.DATETIME,
         ) -> Self:
+            """Create a new :class:`CodecOptions` instance."""
             doc_class = document_class or dict
             # Generic aliases like SON[str, Any] or dict[str, Any] aren't classes, so
             # resolve to their origin before the subclass check. issubclass() raises
@@ -474,6 +482,7 @@ else:
             )
 
         def __repr__(self) -> str:
+            """Return a string representation."""
             return f"{self.__class__.__name__}({self._arguments_repr()})"
 
         def with_options(self, **kwargs: Any) -> CodecOptions:

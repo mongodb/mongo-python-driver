@@ -81,6 +81,7 @@ class ServerDescription:
         error: Exception | None = None,
         min_round_trip_time: float = 0.0,
     ) -> None:
+        """Initialize a ServerDescription from an optional hello response."""
         self._address = address
         if not hello:
             hello = Hello({})
@@ -145,6 +146,7 @@ class ServerDescription:
 
     @property
     def tags(self) -> Mapping[str, Any]:
+        """The replica set tags."""
         return self._tags
 
     @property
@@ -159,38 +161,47 @@ class ServerDescription:
 
     @property
     def max_bson_size(self) -> int:
+        """The maximum BSON document size this server accepts."""
         return self._max_bson_size
 
     @property
     def max_message_size(self) -> int:
+        """The maximum wire message size this server accepts."""
         return self._max_message_size
 
     @property
     def max_write_batch_size(self) -> int:
+        """The maximum number of writes in a batch this server accepts."""
         return self._max_write_batch_size
 
     @property
     def min_wire_version(self) -> int:
+        """The minimum wire version this server supports."""
         return self._min_wire_version
 
     @property
     def max_wire_version(self) -> int:
+        """The maximum wire version this server supports."""
         return self._max_wire_version
 
     @property
     def set_version(self) -> int | None:
+        """The set version of the replica set, or None."""
         return self._set_version
 
     @property
     def election_id(self) -> ObjectId | None:
+        """The election id of the replica set, or None."""
         return self._election_id
 
     @property
     def cluster_time(self) -> ClusterTime | None:
+        """The cluster time of the most recent hello response, or None."""
         return self._cluster_time
 
     @property
     def election_tuple(self) -> tuple[int | None, ObjectId | None]:
+        """Get the deprecated election tuple."""
         warnings.warn(
             "'election_tuple' is deprecated, use  'set_version' and 'election_id' instead",
             DeprecationWarning,
@@ -200,18 +211,22 @@ class ServerDescription:
 
     @property
     def me(self) -> tuple[str, int] | None:
+        """The (host, port) of this server as reported by itself, or None."""
         return self._me
 
     @property
     def logical_session_timeout_minutes(self) -> int | None:
+        """The logical session timeout in minutes, or None."""
         return self._ls_timeout_minutes
 
     @property
     def last_write_date(self) -> float | None:
+        """The last write date as seconds since the epoch, or None."""
         return self._last_write_date
 
     @property
     def last_update_time(self) -> float:
+        """The time of the most recent hello response in monotonic seconds."""
         return self._last_update_time
 
     @property
@@ -235,18 +250,22 @@ class ServerDescription:
 
     @property
     def is_writable(self) -> bool:
+        """Whether this server is writable."""
         return self._is_writable
 
     @property
     def is_readable(self) -> bool:
+        """Whether this server is readable."""
         return self._is_readable
 
     @property
     def mongos(self) -> bool:
+        """Whether this server is a mongos."""
         return self._server_type == SERVER_TYPE.Mongos
 
     @property
     def is_server_type_known(self) -> bool:
+        """Whether the server type is known."""
         return self.server_type != SERVER_TYPE.Unknown
 
     @property
@@ -263,14 +282,17 @@ class ServerDescription:
 
     @property
     def topology_version(self) -> Mapping[str, Any] | None:
+        """The topology version, or None."""
         return self._topology_version
 
     def to_unknown(self, error: Exception | None = None) -> ServerDescription:
+        """Return a ServerDescription in the Unknown state."""
         unknown = ServerDescription(self.address, error=error)
         unknown._topology_version = self.topology_version
         return unknown
 
     def __eq__(self, other: object) -> bool:
+        """Check if two server descriptions are equal."""
         if isinstance(other, ServerDescription):
             return (
                 (self._address == other.address)
@@ -293,9 +315,11 @@ class ServerDescription:
     __hash__ = None  # type: ignore[assignment]
 
     def __ne__(self, other: object) -> bool:
+        """Check if two server descriptions are not equal."""
         return not self == other
 
     def __repr__(self) -> str:
+        """Return a string representation."""
         errmsg = ""
         if self.error:
             errmsg = f", error={self.error!r}"

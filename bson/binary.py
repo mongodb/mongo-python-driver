@@ -11,6 +11,8 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+"""Tools for representing BSON binary data."""
+
 from __future__ import annotations
 
 import struct
@@ -18,9 +20,6 @@ import warnings
 from enum import Enum
 from typing import TYPE_CHECKING, Any, Self, overload
 from uuid import UUID
-
-"""Tools for representing BSON binary data.
-"""
 
 BINARY_SUBTYPE = 0
 """BSON binary subtype for binary data.
@@ -71,6 +70,8 @@ if TYPE_CHECKING:
 
 
 class UuidRepresentation:
+    """An enum of UUID binary subtype representations."""
+
     UNSPECIFIED = 0
     """An unspecified UUID representation.
 
@@ -270,9 +271,11 @@ class BinaryVector:
         self.padding = padding
 
     def __repr__(self) -> str:
+        """Return a string representation."""
         return f"BinaryVector(dtype={self.dtype}, padding={self.padding}, data={self.data})"
 
     def __eq__(self, other: object) -> bool:
+        """Check if two instances are equal."""
         if not isinstance(other, BinaryVector):
             return False
         return (
@@ -282,6 +285,7 @@ class BinaryVector:
     __hash__ = None  # type: ignore[assignment]
 
     def __len__(self) -> int:
+        """Return the length of the vector data."""
         return len(self.data)
 
 
@@ -326,6 +330,7 @@ class Binary(bytes):
         data: memoryview | bytes | bytearray | _mmap | _array[Any],
         subtype: int = BINARY_SUBTYPE,
     ) -> Self:
+        """Create a new Binary instance from binary data and a subtype."""
         if not isinstance(subtype, int):
             raise TypeError(f"subtype must be an instance of int, not {type(subtype)}")
         if subtype >= 256 or subtype < 0:
@@ -666,6 +671,7 @@ class Binary(bytes):
         return self.__subtype
 
     def __getnewargs__(self) -> tuple[bytes, int]:  # type: ignore[override]
+        """Return the arguments to use when recreating this instance."""
         # Work around http://bugs.python.org/issue7382
         data = super().__getnewargs__()[0]
         if not isinstance(data, bytes):
@@ -673,6 +679,7 @@ class Binary(bytes):
         return data, self.__subtype
 
     def __eq__(self, other: object) -> bool:
+        """Check if two instances are equal."""
         if isinstance(other, Binary):
             return (self.__subtype, bytes(self)) == (other.subtype, bytes(other))
         # We don't return NotImplemented here because if we did then
@@ -681,12 +688,15 @@ class Binary(bytes):
         return False
 
     def __hash__(self) -> int:
+        """Return the hash value."""
         return super().__hash__() ^ hash(self.__subtype)
 
     def __ne__(self, other: object) -> bool:
+        """Check if two instances are not equal."""
         return not self == other
 
     def __repr__(self) -> str:
+        """Return a string representation."""
         if self.__subtype == SENSITIVE_SUBTYPE:
             return f"<Binary(REDACTED, {self.__subtype})>"
         else:

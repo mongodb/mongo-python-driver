@@ -36,6 +36,7 @@ _IS_SYNC = False
 # dnspython can return bytes or str from various parts
 # of its API depending on version. We always want str.
 def maybe_decode(text: str | bytes) -> str:
+    """Decode bytes to str, returning str inputs unchanged."""
     if isinstance(text, bytes):
         return text.decode()
     return text

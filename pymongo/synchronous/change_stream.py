@@ -106,6 +106,7 @@ class ChangeStream(_AgnosticChangeStream[_DocumentType, "MongoClient[_DocumentTy
         self._cursor.close()
 
     def __iter__(self) -> ChangeStream[_DocumentType]:
+        """Iterate over this change stream."""
         return self
 
     @_csot.apply
@@ -246,6 +247,7 @@ class ChangeStream(_AgnosticChangeStream[_DocumentType, "MongoClient[_DocumentTy
         return change
 
     def __enter__(self) -> ChangeStream[_DocumentType]:
+        """Enter the context manager and return this change stream."""
         return self
 
     def __exit__(
@@ -254,6 +256,7 @@ class ChangeStream(_AgnosticChangeStream[_DocumentType, "MongoClient[_DocumentTy
         exc_val: BaseException | None,
         exc_tb: TracebackType | None,
     ) -> None:
+        """Exit the context manager and close this change stream."""
         self.close()
 
 

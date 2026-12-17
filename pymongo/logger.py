@@ -11,6 +11,8 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+"""Tools for logging PyMongo events."""
+
 from __future__ import annotations
 
 import enum
@@ -131,13 +133,17 @@ def _log_or_warn(logger: logging.Logger, message: str) -> None:
 
 
 class LogMessage:
+    """A log message with redaction of sensitive data applied on demand."""
+
     __slots__ = ("_kwargs", "_redacted")
 
     def __init__(self, **kwargs: Any):
+        """Initialize a :class:`LogMessage` with the given attributes."""
         self._kwargs = kwargs
         self._redacted = False
 
     def __str__(self) -> str:
+        """Return a JSON representation of this :class:`LogMessage`."""
         self._redact()
         return "{}".format(
             json_util.dumps(

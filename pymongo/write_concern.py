@@ -70,6 +70,7 @@ class WriteConcern:
         j: bool | None = None,
         fsync: bool | None = None,
     ) -> None:
+        """Initialize a :class:`WriteConcern` from the given options."""
         self.__document: dict[str, Any] = {}
         self.__acknowledged = True
 
@@ -125,11 +126,13 @@ class WriteConcern:
         return self.__acknowledged
 
     def __repr__(self) -> str:
+        """Return a string representation of this :class:`WriteConcern`."""
         return "WriteConcern({})".format(
             ", ".join(f"{k}={v!r}" for k, v in self.__document.items())
         )
 
     def __eq__(self, other: object) -> bool:
+        """Compare this :class:`WriteConcern` for equality against `other`."""
         if isinstance(other, WriteConcern):
             return self.__document == other.document
         return NotImplemented
@@ -137,6 +140,7 @@ class WriteConcern:
     __hash__ = None  # type: ignore[assignment]
 
     def __ne__(self, other: object) -> bool:
+        """Compare this :class:`WriteConcern` for inequality against `other`."""
         if isinstance(other, WriteConcern):
             return self.__document != other.document
         return NotImplemented

@@ -643,6 +643,7 @@ class CommandStartedEvent(_CommandEvent):
         service_id: ObjectId | None = None,
         server_connection_id: int | None = None,
     ) -> None:
+        """Initialize the event with the command document."""
         if not command:
             raise ValueError(f"{command!r} is not a valid command")
         # Command name must be first key.
@@ -673,6 +674,7 @@ class CommandStartedEvent(_CommandEvent):
         return super().database_name
 
     def __repr__(self) -> str:
+        """Return a representation of this event."""
         return (
             f"<{self.__class__.__name__} {self.connection_id} db: {self.database_name!r}, "
             f"command: {self.command_name!r}, operation_id: {self.operation_id}, "
@@ -708,6 +710,7 @@ class CommandSucceededEvent(_CommandEvent):
         database_name: str = "",
         server_connection_id: int | None = None,
     ) -> None:
+        """Initialize the event with the command's reply."""
         super().__init__(
             command_name,
             request_id,
@@ -735,6 +738,7 @@ class CommandSucceededEvent(_CommandEvent):
         return self.__reply
 
     def __repr__(self) -> str:
+        """Return a representation of this event."""
         return (
             f"<{self.__class__.__name__} {self.connection_id} db: {self.database_name!r}, "
             f"command: {self.command_name!r}, operation_id: {self.operation_id}, "
@@ -771,6 +775,7 @@ class CommandFailedEvent(_CommandEvent):
         database_name: str = "",
         server_connection_id: int | None = None,
     ) -> None:
+        """Initialize the event with the command's failure."""
         super().__init__(
             command_name,
             request_id,
@@ -794,6 +799,7 @@ class CommandFailedEvent(_CommandEvent):
         return self.__failure
 
     def __repr__(self) -> str:
+        """Return a representation of this event."""
         return (
             f"<{self.__class__.__name__} {self.connection_id} db: {self.database_name!r}, "
             f"command: {self.command_name!r}, operation_id: {self.operation_id}, "
@@ -831,6 +837,7 @@ class PoolCreatedEvent(_PoolEvent):
     __slots__ = ("__options",)
 
     def __init__(self, address: _Address, options: dict[str, Any]) -> None:
+        """Initialize the event with the pool's options."""
         super().__init__(address)
         self.__options = options
 
@@ -840,6 +847,7 @@ class PoolCreatedEvent(_PoolEvent):
         return self.__options
 
     def __repr__(self) -> str:
+        """Return a representation of this event."""
         return f"{self.__class__.__name__}({self.address!r}, {self.__options!r})"
 
 
@@ -875,6 +883,7 @@ class PoolClearedEvent(_PoolEvent):
         service_id: ObjectId | None = None,
         interrupt_connections: bool = False,
     ) -> None:
+        """Initialize the event with the pool's address."""
         super().__init__(address)
         self.__service_id = service_id
         self.__interrupt_connections = interrupt_connections
@@ -898,6 +907,7 @@ class PoolClearedEvent(_PoolEvent):
         return self.__interrupt_connections
 
     def __repr__(self) -> str:
+        """Return a representation of this event."""
         return (
             f"{self.__class__.__name__}({self.address!r}, "
             f"{self.__service_id!r}, {self.__interrupt_connections!r})"
@@ -1056,6 +1066,7 @@ class ConnectionClosedEvent(_ConnectionIdEvent):
     __slots__ = ("__reason",)
 
     def __init__(self, address: _Address, connection_id: int, reason: str):
+        """Initialize the event with the connection's close reason."""
         super().__init__(address, connection_id)
         self.__reason = reason
 
@@ -1069,6 +1080,7 @@ class ConnectionClosedEvent(_ConnectionIdEvent):
         return self.__reason
 
     def __repr__(self) -> str:
+        """Return a representation of this event."""
         return (
             f"{self.__class__.__name__}({self.address!r}, "
             f"{self.connection_id!r}, {self.__reason!r})"
@@ -1100,6 +1112,7 @@ class ConnectionCheckOutFailedEvent(_ConnectionDurationEvent):
     __slots__ = ("__reason",)
 
     def __init__(self, address: _Address, reason: str, duration: float | None) -> None:
+        """Initialize the event with the connection check out's failure reason."""
         super().__init__(address=address, connection_id=0, duration=duration)
         self.__reason = reason
 
@@ -1113,6 +1126,7 @@ class ConnectionCheckOutFailedEvent(_ConnectionDurationEvent):
         return self.__reason
 
     def __repr__(self) -> str:
+        """Return a representation of this event."""
         return f"{self.__class__.__name__}({self.address!r}, {self.__reason!r}, {self.duration!r})"
 
 
@@ -1179,6 +1193,7 @@ class ServerDescriptionChangedEvent(_ServerEvent):
         new_description: ServerDescription,
         *args: Any,
     ) -> None:
+        """Initialize the event with the server's descriptions."""
         super().__init__(*args)
         self.__previous_description = previous_description
         self.__new_description = new_description
@@ -1194,6 +1209,7 @@ class ServerDescriptionChangedEvent(_ServerEvent):
         return self.__new_description
 
     def __repr__(self) -> str:
+        """Return a representation of this event."""
         return (
             f"<{self.__class__.__name__} {self.server_address} "
             f"changed from: {self.previous_description}, to: {self.new_description}>"
@@ -1224,6 +1240,7 @@ class TopologyEvent:
     __slots__ = ("__topology_id",)
 
     def __init__(self, topology_id: ObjectId) -> None:
+        """Initialize the event with the topology's id."""
         self.__topology_id = topology_id
 
     @property
@@ -1232,6 +1249,7 @@ class TopologyEvent:
         return self.__topology_id
 
     def __repr__(self) -> str:
+        """Return a representation of this event."""
         return f"<{self.__class__.__name__} topology_id: {self.topology_id}>"
 
 
@@ -1249,6 +1267,7 @@ class TopologyDescriptionChangedEvent(TopologyEvent):
         new_description: TopologyDescription,
         *args: Any,
     ) -> None:
+        """Initialize the event with the topology's descriptions."""
         super().__init__(*args)
         self.__previous_description = previous_description
         self.__new_description = new_description
@@ -1264,6 +1283,7 @@ class TopologyDescriptionChangedEvent(TopologyEvent):
         return self.__new_description
 
     def __repr__(self) -> str:
+        """Return a representation of this event."""
         return (
             f"<{self.__class__.__name__} topology_id: {self.topology_id} "
             f"changed from: {self.previous_description}, to: {self.new_description}>"
@@ -1338,6 +1358,7 @@ class ServerHeartbeatSucceededEvent(_ServerHeartbeatEvent):
         connection_id: _Address,
         awaited: bool = False,
     ) -> None:
+        """Initialize the event with the heartbeat's reply."""
         super().__init__(connection_id, awaited)
         self.__duration = duration
         self.__reply = reply
@@ -1365,6 +1386,7 @@ class ServerHeartbeatSucceededEvent(_ServerHeartbeatEvent):
         return super().awaited
 
     def __repr__(self) -> str:
+        """Return a representation of this event."""
         return (
             f"<{self.__class__.__name__} {self.connection_id} duration: {self.duration}, "
             f"awaited: {self.awaited}, reply: {self.reply}>"
@@ -1382,6 +1404,7 @@ class ServerHeartbeatFailedEvent(_ServerHeartbeatEvent):
     def __init__(
         self, duration: float, reply: Exception, connection_id: _Address, awaited: bool = False
     ) -> None:
+        """Initialize the event with the heartbeat's failure."""
         super().__init__(connection_id, awaited)
         self.__duration = duration
         self.__reply = reply
@@ -1409,6 +1432,7 @@ class ServerHeartbeatFailedEvent(_ServerHeartbeatEvent):
         return super().awaited
 
     def __repr__(self) -> str:
+        """Return a representation of this event."""
         return (
             f"<{self.__class__.__name__} {self.connection_id} duration: {self.duration}, "
             f"awaited: {self.awaited}, reply: {self.reply!r}>"

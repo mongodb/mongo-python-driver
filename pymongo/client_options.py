@@ -215,6 +215,7 @@ class ClientOptions:
         options: Mapping[str, Any],
         is_sync: bool = True,
     ):
+        """Create client options from the given validated option mapping."""
         self.__options = options
         self.__codec_options = _parse_codec_options(options)
         self.__direct_connection = options.get("directconnection")
@@ -283,6 +284,7 @@ class ClientOptions:
 
     @property
     def server_selector(self) -> _ServerSelector:
+        """The server selector used for server selection."""
         return self.__server_selector
 
     @property

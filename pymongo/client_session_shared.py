@@ -91,6 +91,7 @@ class SessionOptions:
         default_transaction_options: TransactionOptions | None = None,
         snapshot: bool | None = False,
     ) -> None:
+        """Create session options, validating that they are compatible."""
         if snapshot:
             if causal_consistency:
                 raise ConfigurationError("snapshot reads do not support causal_consistency=True")
@@ -167,6 +168,7 @@ class TransactionOptions:
         read_preference: _ServerMode | None = None,
         max_commit_time_ms: int | None = None,
     ) -> None:
+        """Create transaction options."""
         self._read_concern = read_concern
         self._write_concern = write_concern
         self._read_preference = read_preference

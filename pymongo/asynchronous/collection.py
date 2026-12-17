@@ -284,6 +284,7 @@ class AsyncCollection(common.BaseObject, Generic[_DocumentType]):
         return self.__getitem__(name)
 
     def __getitem__(self, name: str) -> AsyncCollection[_DocumentType]:
+        """Get a sub-collection of this collection with the given name."""
         return AsyncCollection(
             self._database,
             f"{self._name}.{name}",
@@ -295,20 +296,25 @@ class AsyncCollection(common.BaseObject, Generic[_DocumentType]):
         )
 
     def __repr__(self) -> str:
+        """Return a string representation of this collection."""
         return f"{type(self).__name__}({self._database!r}, {self._name!r})"
 
     def __eq__(self, other: object) -> bool:
+        """Compare this collection against another for equality."""
         if isinstance(other, AsyncCollection):
             return self._database == other.database and self._name == other.name
         return NotImplemented
 
     def __ne__(self, other: object) -> bool:
+        """Compare this collection against another for inequality."""
         return not self == other
 
     def __hash__(self) -> int:
+        """Get a hash value for this collection."""
         return hash((self._database, self._name))
 
     def __bool__(self) -> NoReturn:
+        """Raise :class:`NotImplementedError` because truth value testing is not supported."""
         raise NotImplementedError(
             f"{type(self).__name__} objects do not implement truth "
             "value testing or bool(). Please compare "
@@ -404,6 +410,7 @@ class AsyncCollection(common.BaseObject, Generic[_DocumentType]):
     __iter__ = None
 
     def __next__(self) -> NoReturn:
+        """Raise :class:`TypeError` because collections are not iterable."""
         raise TypeError("'AsyncCollection' object is not iterable")
 
     next = __next__

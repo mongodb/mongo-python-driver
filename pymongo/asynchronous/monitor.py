@@ -55,6 +55,8 @@ def _sanitize(error: Exception) -> None:
 
 
 class MonitorBase:
+    """Base class for monitoring a MongoDB server in the background."""
+
     def __init__(self, topology: Topology, name: str, interval: int, min_interval: float):
         """Do periodic work on a background thread (base class).
 
@@ -117,6 +119,8 @@ class MonitorBase:
 
 
 class Monitor(MonitorBase):
+    """Monitor a MongoDB server in the background."""
+
     def __init__(
         self,
         server_description: ServerDescription,
@@ -181,16 +185,19 @@ class Monitor(MonitorBase):
             await self._rtt_monitor.close()
 
     def gc_safe_close(self) -> None:
+        """GC safe close."""
         self._executor.close()
         self._rtt_monitor.gc_safe_close()
         self.cancel_check()
 
     async def join(self) -> None:
+        """Wait for the monitor to stop."""
         await asyncio.gather(
             self._executor.join(), self._rtt_monitor.join(), return_exceptions=True
         )  # type: ignore[func-returns-value]
 
     async def close(self) -> None:
+        """Close and stop monitoring."""
         self.gc_safe_close()
         await self._rtt_monitor.close()
         # Increment the generation and maybe close the socket. If the executor
@@ -327,6 +334,8 @@ class Monitor(MonitorBase):
 
 
 class SrvMonitor(MonitorBase):
+    """Poll SRV records in the background."""
+
     def __init__(self, topology: Topology, topology_settings: TopologySettings):
         """Class to poll SRV records on a background thread.
 
