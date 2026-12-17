@@ -126,16 +126,12 @@ pub(crate) struct AsyncClient {
 #[pymethods]
 impl AsyncClient {
     #[new]
-    fn new(py: Python<'_>, uri: &str) -> PyResult<Self> {
+    #[pyo3(signature = (uri, event_listener=None))]
+    fn new(py: Python<'_>, uri: &str, event_listener: Option<Bound<'_, PyAny>>) -> PyResult<Self> {
         // spike: block_on on the asyncio thread, one time at
         // construction — matches upstream's sync constructor behavior
         // (pymongo's AsyncMongoClient constructor does not await).
-        let rt = runtime()?;
-        let uri = uri.to_string();
-        let client = py.detach(move || {
-            rt.block_on(async move { mongodb::Client::with_uri_str(&uri).await })
-                .map_err(to_pyerr)
-        })?;
+        let client = crate::client_with_events(py, uri, event_listener)?;
         Ok(AsyncClient { inner: client })
     }
 

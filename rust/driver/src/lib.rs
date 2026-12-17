@@ -375,16 +375,68 @@ pub(crate) struct SyncClient {
     inner: mongodb::Client,
 }
 
+/// Build the crate client, attaching the Python command-event dispatcher
+/// when one is given (the command-monitoring bridge). No listener = the
+/// zero-listener fast path: the crate's handler is never set, so it
+/// emits nothing and the crossing costs nothing. The parse's await is
+/// where SRV/TXT resolution happens — construction stays eager.
+pub(crate) fn client_with_events(
+    py: Python<'_>,
+    uri: &str,
+    event_listener: Option<Bound<'_, PyAny>>,
+) -> PyResult<mongodb::Client> {
+    use mongodb::event::command::CommandEvent;
+    use mongodb::event::EventHandler;
+    use mongodb::options::ClientOptions;
+
+    let listener: Option<Py<PyAny>> = event_listener.map(|l| l.unbind());
+    let uri = uri.to_string();
+    let rt = runtime()?;
+    // with_options registers the topology's monitors, so it must run
+    // INSIDE the runtime context — the whole construction stays in one
+    // block_on (the parse's await is where SRV/TXT resolution happens;
+    // construction stays eager).
+    py.detach(move || {
+        rt.block_on(async move {
+            let mut options = ClientOptions::parse(uri.as_str()).await.map_err(to_pyerr)?;
+            if let Some(listener) = listener {
+                options.command_event_handler =
+                    Some(EventHandler::callback(move |ev: CommandEvent| {
+                        // One crossing per event: serialize the crate's
+                        // event (camelCase serde; a failure as its
+                        // string) to BSON and call the dispatcher once —
+                        // it decodes, builds the standard
+                        // Command{Started,Succeeded,Failed}Events, and
+                        // fans out under the swallow-and-log contract.
+                        // The crate fires this on the op's thread (a
+                        // runtime worker or the detached sync caller),
+                        // so the GIL is acquired here (pyo3 0.29's
+                        // Python::attach).
+                        let bytes = match bson::to_vec(&ev) {
+                            Ok(bytes) => bytes,
+                            Err(e) => {
+                                eprintln!("_rdriver: failed to serialize a command event: {e}");
+                                return;
+                            }
+                        };
+                        Python::attach(|py| {
+                            if let Err(e) = listener.bind(py).call1((bytes,)) {
+                                eprintln!("_rdriver: command-event dispatcher raised: {e}");
+                            }
+                        });
+                    }));
+            }
+            mongodb::Client::with_options(options).map_err(to_pyerr)
+        })
+    })
+}
+
 #[pymethods]
 impl SyncClient {
     #[new]
-    fn new(py: Python<'_>, uri: &str) -> PyResult<Self> {
-        let rt = runtime()?;
-        let uri = uri.to_string();
-        let client = py.detach(move || {
-            rt.block_on(async move { mongodb::Client::with_uri_str(&uri).await })
-                .map_err(to_pyerr)
-        })?;
+    #[pyo3(signature = (uri, event_listener=None))]
+    fn new(py: Python<'_>, uri: &str, event_listener: Option<Bound<'_, PyAny>>) -> PyResult<Self> {
+        let client = client_with_events(py, uri, event_listener)?;
         Ok(SyncClient { inner: client })
     }
 

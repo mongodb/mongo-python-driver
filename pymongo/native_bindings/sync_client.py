@@ -32,6 +32,7 @@ from bson import ObjectId
 from bson.codec_options import DEFAULT_CODEC_OPTIONS, CodecOptions
 from bson.raw_bson import RawBSONDocument
 from pymongo.native_bindings._errors import convert_error
+from pymongo.native_bindings._events import CommandEventDispatcher
 from pymongo.native_bindings._marshalling import (
     build_uri,
     encode_doc,
@@ -122,9 +123,17 @@ class NativeSyncMongoClient:
             tls, and other connection-string options).
         """
         self._codec_options = kwargs.pop("codec_options", DEFAULT_CODEC_OPTIONS)
+        event_listeners = kwargs.pop("event_listeners", None)
         uri = build_uri(host, port, kwargs)
         self._uri = uri
-        self._native = _rdriver.SyncClient(uri)
+        if event_listeners:
+            # The command-monitoring bridge: the dispatcher receives one
+            # serialized crate event per crossing and fans out to the
+            # listeners (swallow-and-log).
+            self._native = _rdriver.SyncClient(uri, CommandEventDispatcher(event_listeners))
+        else:
+            # The zero-listener fast path: the crate emits nothing.
+            self._native = _rdriver.SyncClient(uri)
         self._closed = False
 
     def close(self) -> None:
