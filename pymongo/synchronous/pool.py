@@ -513,18 +513,30 @@ class Pool(_AgnosticBasePool["Connection"]):
         # publishing the PoolClearedEvent.
         if close:
             if not _IS_SYNC:
-                asyncio.gather(
-                    *[conn.close_conn(ConnectionClosedReason.POOL_CLOSED) for conn in sockets],  # type: ignore[func-returns-value]
-                    return_exceptions=True,
-                )
+                # Shield the gather from a cancelled caller: the detached
+                # sockets would leak. Publish the event inside the shield
+                # too: the pool is already CLOSED, so no later close()
+                # would publish it.
+
+                def _close_and_publish() -> None:
+                    asyncio.gather(
+                        *[conn.close_conn(ConnectionClosedReason.POOL_CLOSED) for conn in sockets],  # type: ignore[func-returns-value]
+                        return_exceptions=True,
+                    )
+                    self._telemetry.pool_closed()
+
+                asyncio.shield(_close_and_publish())  # type: ignore[func-returns-value]
             else:
                 for conn in sockets:
                     conn.close_conn(ConnectionClosedReason.POOL_CLOSED)
-            self._telemetry.pool_closed()
+                self._telemetry.pool_closed()
         elif not _IS_SYNC:
-            asyncio.gather(
-                *[conn.close_conn(ConnectionClosedReason.STALE) for conn in sockets],  # type: ignore[func-returns-value]
-                return_exceptions=True,
+            # Shielded as above: a cancelled reset would leak the sockets.
+            asyncio.shield(
+                asyncio.gather(
+                    *[conn.close_conn(ConnectionClosedReason.STALE) for conn in sockets],  # type: ignore[func-returns-value]
+                    return_exceptions=True,
+                )
             )
         else:
             for conn in sockets:
@@ -856,7 +868,7 @@ class Pool(_AgnosticBasePool["Connection"]):
         finally:
             # Always reacquired: `applied` keeps restore-only flags
             # `notified` never tracks, so skipping needs a mask synced
-            # to the notify sites; uncontended acquires don't yield (PYTHON-6136).
+            # to the notify sites. Uncontended acquires don't yield (PYTHON-6136).
             with self.size_cond:
                 if not accounted:
                     self._restore_applied(applied)
