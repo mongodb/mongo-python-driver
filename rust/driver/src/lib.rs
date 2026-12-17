@@ -20,6 +20,7 @@ static GLOBAL: jemallocator::Jemalloc = jemallocator::Jemalloc;
 mod async_client;
 mod cursor;
 mod session;
+mod sync_fast;
 
 use cursor::SyncCursor;
 pub(crate) use async_client::{AsyncClient, AsyncCursor, AsyncSession};
@@ -1109,6 +1110,7 @@ fn _rdriver(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<SyncClient>()?;
     m.add_class::<SyncCursor>()?;
     m.add_class::<SyncSession>()?;
+    m.add_class::<sync_fast::SyncFastClient>()?;
     m.add_class::<AsyncClient>()?;
     m.add_class::<AsyncCursor>()?;
     m.add_class::<AsyncSession>()?;

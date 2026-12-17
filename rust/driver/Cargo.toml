@@ -11,7 +11,7 @@ crate-type = ["cdylib"]
 [dependencies]
 pyo3 = { version = "0.29" }
 pyo3-async-runtimes = { version = "0.29", features = ["tokio-runtime"] }
-mongodb = "=3.11.0"
+mongodb = { version = "=3.11.0", features = ["zstd-compression"] }
 # The mongodb crate depends on bson 2.x; use the same major so the
 # Document types unify (bson 3 would fork the graph).
 bson = "2"
@@ -24,6 +24,10 @@ futures = "0.3"
 # the A/B builds both ways.
 jemallocator = { version = "0.5.4", optional = true }
 jemalloc-sys = { version = "0.5.4", optional = true }
+# The direct-drive sync entry's TLS stack (rustls unifies with the
+# mongodb crate's own rustls; pemfile parses the client-cert PEM).
+rustls = { version = "0.23", default-features = false, features = ["std", "ring", "logging", "tls12"] }
+rustls-pemfile = "2"
 
 [features]
 # Extension-module is a default feature so maturin's builds keep it; test
