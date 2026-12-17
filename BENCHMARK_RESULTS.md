@@ -947,6 +947,13 @@ The `_rdriver` spike accepts these regressions relative to pymongo:
    bound agrees: the dispatcher's frames = 0 of 424 do_task samples.
    Every row's engagement line (client_class + tls) now rides the
    results JSON's info. SDAM events remain out of scope.
+   **The 314t tax (the knob-on 314t TLS run 6b2416c1 vs the trio's
+   314t arm): ~0-3% marginal** — the single-shot rows -2-3%, the
+   threaded pairs flat (FindOneByID8Threads 0.88x both vintages), the
+   single-thread cursor row read 1.07x vs 1.18x (the free-threaded
+   event path's GIL-free dispatch makes the bridge cheaper here, not
+   dearer; the row's own wobble band spans it). No priced condition on
+   either interpreter.
 4b. **Compressed wire protocol (zstd): SUPPORT wired (2026-12-17).**
    The blind spot's finding: the crate built without its compression
    features REJECTS `compressors` at the URI parse ("Unsupported
@@ -957,9 +964,23 @@ The `_rdriver` spike accepts these regressions relative to pymongo:
    installed — pymongo's zstd path imports it, and without it the
    base client silently runs UNCOMPRESSED: the tax patch's setup must
    install it). The local round trip verified (ping + CRUD over zstd
-   on the native arm). The CPU tax per row = the quick-tier zstd
-   patch (the hand-off): both arms, plaintext AND the -tls variant
-   for the TLS interaction.
+   on the native arm). **The zstd TLS quick-tier read-out (6b2416bb,
+   the full sync TLS suite under COMPRESSORS=zstd, both arms, all 180
+   tests green — the correctness proven):** the codec rows unchanged
+   (the in-process paths never compress — sanity), and the compressed
+   transport's tax is paid by BOTH arms nearly identically:
+   the tiny-op rows run ~25-30% slower (FindOneByID's base 5.5→4.0
+   MB/s — the per-message compress/negotiate overhead dominates at
+   1KB on loopback+TLS), the large-payload writes ~-50% (the
+   1.2KB-doc streams: the compression CPU ≈ the wire savings on
+   loopback), the small-doc writes flat. The PyO3 stack's RELATIVE
+   position holds or improves under compression (the write rows
+   0.72-0.95x uncompressed → 0.81-0.97x compressed — the native
+   compressor is relatively cheaper than the C driver's). On a real
+   network the wire-savings side of the ledger grows; on loopback the
+   compression is a pure CPU tax. No new accepted item: the tax is
+   config-driven (compression off by default), identical on both
+   stacks, and the transport is correct.
 5. **OIDC/AWS auth callbacks, CSFLE, sharded/LB topologies:** out of
    scope for the spike (plan), unverified on this stack.
 6. **Crate-ingest floor for `insert_many`:** the mongodb crate's
