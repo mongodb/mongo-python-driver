@@ -430,8 +430,11 @@ host language reimplements the TLS layer; and the concurrency gains
 (2.68-4.16x on the threaded rows) depend on the core's current wait
 structure, which a wrapper-owned loop would have to reproduce. Two
 measurements keep the hooked design open: the raw blocking-socket
-fast path reached **0.999x of the C driver** through the entire FFI
-stack (the protocol layer is cheap and portable), and the single-shot
+fast path reached **2.17-2.30x the C driver plaintext and 2.36x under
+TLS** through the entire FFI stack on the corrected micro
+([6b23dfb7](https://spruce.corp.mongodb.com/version/6b23dfb74b16d50007a6f3c5/tasks);
+the earlier 0.999x-parity read was an invalid run — all seven arms
+measured the base stack), and the single-shot
 gap is all wait orchestration, not boundary crossings. Nothing in
 either spike measured the hooked-I/O design itself. It is a
 PYTHON-6162 design decision, and the priced alternative is to keep
@@ -464,9 +467,9 @@ the GIL around the blocking syscall. PyMongo's C extensions never do
 is why decode runs on the calling thread and why SDAM needs one
 heartbeat thread per server. Direct drive, driver logic in the host
 language, C for the hot leaves: the same runtime model as libmongoc's
-sync API with different machinery underneath. This is what the phrase
-"0.999x of the C driver" measures against, and it is why the base arm
-runs the mp.Pool rows the native arms must skip.
+sync API with different machinery underneath. This is what the fast
+path's 2.17-2.30x micro read measures against, and it is why the base
+arm runs the mp.Pool rows the native arms must skip.
 
 **The native arms run a third model.** The Rust core runs a tokio
 multi-thread runtime. The calling thread hands the operation over
@@ -479,7 +482,7 @@ The tradeoff between the second and third models, measured:
 | | Direct drive (the C driver's model; the base arm) | Tokio multi-thread runtime (both native arms) |
 |---|---|---|
 | Sync path | The calling thread waits on the socket; no crossing, no contract | The calling thread parks on the handoff; a worker handles the socket |
-| Single-shot sync rows | The reference: 0.999x micro parity; the direct-drive prototype reached 2.07x and 4.37x in the suite regime (F20, RunCommand only, production bookkeeping omitted) | 0.87-0.94x, the accepted ~13% wait cost; all five alternative async wait structures measured within 0.9% (F7/F18), so the hop itself is the cost |
+| Single-shot sync rows | The reference: the direct-drive prototype reached 2.17-2.30x base / 2.36x TLS in the corrected micro, 2.07x and 4.37x in the suite regime (F20, RunCommand only, production bookkeeping omitted) | 0.87-0.94x, the accepted ~13% wait cost; the spawned wait structures measured within 2% of each other in the corrected micro (F7/F18), so the hop itself is the cost |
 | Threaded and concurrent rows | The base, 1.0x by construction; no direct-drive Rust measurement exists on these rows | The architecture's case: 2.68-4.16x |
 | asyncio surface | None in the core; the Python driver builds asyncio on Python sockets | Native: the pyo3-async-runtimes bridge, or the FFI callback path |
 | Fork safety | No worker threads to hold locks at fork; the base arm runs the mp.Pool rows | The RUST gap 1 class; the per-pid runtime rebuild is racy (one segfault in three runs) |
@@ -519,7 +522,8 @@ be merged before any production claim.
 
 - Both models need the same core capabilities, so the core agenda
   does not change with the binding: the synchronous socket fast path
-  (measured at 0.999x through the FFI stack; it recovers the ~13%
+  (measured at 2.17-2.30x base / 2.36x TLS in the corrected micro; it
+  recovers the ~13%
   single-shot sync gap at full length), zero-copy ingest for batched
   writes, deterministic fork behavior, GridFS, command monitoring and
   SDAM events, OIDC and AWS auth callbacks, CSFLE, and the CSOT

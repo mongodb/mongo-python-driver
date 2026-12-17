@@ -401,6 +401,49 @@ tasks:
           suite: sync
     exec_timeout_secs: 14400
     tags: [native-stack-perf]
+  - name: native-stack-perf-sync-314t-tls
+    commands:
+      - func: run server
+        vars:
+          VERSION: v8.0-perf
+          SSL: ssl
+          TOPOLOGY: replica_set
+          UV_PYTHON: 3.14t
+          UV_PYTHON_PREFERENCE: only-managed
+      - command: subprocess.exec
+        params:
+          binary: bash
+          args:
+            - .evergreen/scripts/native_stack_full_perf.sh
+          working_dir: src
+          include_expansions_in_env:
+            - UV_PYTHON
+            - UV_PYTHON_PREFERENCE
+            - SUITE
+            - FFI_REPO
+            - FFI_BRANCH
+            - NUM_ITERATIONS
+            - MIN_ITERATION_TIME
+            - MAX_ITERATION_TIME
+            - NUM_DOCS
+            - MONGODB_FFI_CURRENT_THREAD_RUNTIME
+            - MONGODB_FFI_SPIN
+            - MONGODB_FFI_SYNC_BLOCK_ON
+            - MONGODB_FFI_SYNC_SPIN_US
+            - MONGODB_FFI_SYNC_FAST
+            - MONGODB_FFI_WORKERS
+            - MONGODB_FFI_ASYNC_BRIDGE
+            - MONGODB_FFI_EVENTS
+            - BENCH_FILTER
+            - RUST_LOG
+            - AFFINITY_MICRO
+            - SSL
+        type: test
+      - func: upload native stack perf artifacts
+        vars:
+          suite: sync
+    exec_timeout_secs: 14400
+    tags: [native-stack-perf]
 
   # Native stack perf atlas srv tests
   - name: native-stack-perf-sync-atlas-srv
@@ -574,6 +617,49 @@ tasks:
         vars:
           suite: sync
     exec_timeout_secs: 14400
+    tags: [native-stack-perf]
+  - name: native-stack-perf-async-tls
+    commands:
+      - func: run server
+        vars:
+          VERSION: v8.0-perf
+          SSL: ssl
+          TOPOLOGY: replica_set
+          UV_PYTHON: 3.11.9
+          UV_PYTHON_PREFERENCE: only-managed
+      - command: subprocess.exec
+        params:
+          binary: bash
+          args:
+            - .evergreen/scripts/native_stack_full_perf.sh
+          working_dir: src
+          include_expansions_in_env:
+            - UV_PYTHON
+            - UV_PYTHON_PREFERENCE
+            - SUITE
+            - FFI_REPO
+            - FFI_BRANCH
+            - NUM_ITERATIONS
+            - MIN_ITERATION_TIME
+            - MAX_ITERATION_TIME
+            - NUM_DOCS
+            - MONGODB_FFI_CURRENT_THREAD_RUNTIME
+            - MONGODB_FFI_SPIN
+            - MONGODB_FFI_SYNC_BLOCK_ON
+            - MONGODB_FFI_SYNC_SPIN_US
+            - MONGODB_FFI_SYNC_FAST
+            - MONGODB_FFI_WORKERS
+            - MONGODB_FFI_ASYNC_BRIDGE
+            - MONGODB_FFI_EVENTS
+            - BENCH_FILTER
+            - RUST_LOG
+            - AFFINITY_MICRO
+            - SSL
+        type: test
+      - func: upload native stack perf artifacts
+        vars:
+          suite: async
+    exec_timeout_secs: 28800
     tags: [native-stack-perf]
 
   # Native stack profile 314t tests

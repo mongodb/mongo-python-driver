@@ -639,6 +639,18 @@ def create_native_stack_perf_variants():
                 "SSL": "ssl",
             },
         ),
+        create_variant(
+            ["native-stack-perf-async-tls"],
+            "Native Rust Stack Perf Async TLS",
+            host=host,
+            patch_only=True,
+            expansions={
+                "SUITE": "async",
+                "UV_PYTHON": PERF_PYTHON_VERSION,
+                "UV_PYTHON_PREFERENCE": "only-managed",
+                "SSL": "ssl",
+            },
+        ),
     ]
 
 
@@ -662,7 +674,19 @@ def create_native_stack_perf_314t_variants():
                 "UV_PYTHON": "3.14t",
                 "UV_PYTHON_PREFERENCE": "only-managed",
             },
-        )
+        ),
+        create_variant(
+            ["native-stack-perf-sync-314t-tls"],
+            "Native Rust Stack Perf Sync 314t TLS",
+            host=host,
+            patch_only=True,
+            expansions={
+                "SUITE": "sync",
+                "UV_PYTHON": "3.14t",
+                "UV_PYTHON_PREFERENCE": "only-managed",
+                "SSL": "ssl",
+            },
+        ),
     ]
 
 
@@ -1316,12 +1340,13 @@ def create_native_stack_perf_tasks():
     return [
         _native_stack_perf_task("sync", PERF_PYTHON_VERSION),
         _native_stack_perf_task("async", PERF_PYTHON_VERSION),
-        # The TLS server arm: the production-basis condition (the
+        # The TLS server arms: the production-basis condition (the
         # protocol's TLS tax measured per row). The microbench's
         # SSL=ssl arm composes the TLS URI; the pytest path detects TLS
         # by the connect-then-retry dance (test/certificates via
         # CA_PEM/CLIENT_PEM are the x509gen files setup_tests.py wrote).
         _native_stack_perf_task("sync", PERF_PYTHON_VERSION, name_suffix="-tls", tls=True),
+        _native_stack_perf_task("async", PERF_PYTHON_VERSION, name_suffix="-tls", tls=True),
     ]
 
 
@@ -1367,7 +1392,10 @@ def create_native_stack_perf_314t_tasks():
     extension; uv resolves the managed free-threaded interpreter from
     the "3.14t" request.
     """
-    return [_native_stack_perf_task("sync", "3.14t", name_suffix="-314t")]
+    return [
+        _native_stack_perf_task("sync", "3.14t", name_suffix="-314t"),
+        _native_stack_perf_task("sync", "3.14t", name_suffix="-314t-tls", tls=True),
+    ]
 
 
 def create_bson_codec_compare_tasks():

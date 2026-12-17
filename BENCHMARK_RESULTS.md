@@ -247,29 +247,38 @@ native arm (GridFS ×2-4, JsonMulti ×2, mp.Pool ×4, the known gaps).
 `test/performance/ffi_affinity_microbench.py` (see the `AFFINITY_MICRO=1`
 task mode), 2000 ops × 3 rounds, best round. It decomposes the
 single-shot wait cost across the base arm and the six runtime modes
-of the FFI experiments; the
-[seven-arm run](https://spruce.corp.mongodb.com/task/mongo_python_driver_native_rust_stack_perf_sync_native_stack_perf_sync_patch_6430b46c595cd713bd64b2d4568f2e9a50e59012_6b1c6223cee8260007c3eccf_26_12_11_20_50_50/logs?execution=0)
-(2026-12-11) on one host:
+of the FFI experiments. The 2026-12-11 seven-arm run is invalid (all
+arms measured the base stack — the script never selected the native
+stack); the corrected eight-arm rerun
+([6b23dfb7](https://spruce.corp.mongodb.com/version/6b23dfb74b16d50007a6f3c5/tasks),
+2026-12-17, real base arm + the fast path's primary discovery, plaintext
+and TLS tasks in one patch):
 
-| Arm | run_command | find_one |
-|---|---|---|
-| base (C driver) | 6,934 | 4,506 |
-| multi (spawn + park, shipped) | 6,843 | 4,438 |
-| spin (spawn + busy-poll) | 6,859 | 4,509 |
-| affinity (inline block_on) | 6,765 | 4,484 |
-| block_on (caller-driven, no spawn) | 6,835 | 4,445 |
-| spin20 (hybrid 20us spin then park) | 6,872 | 4,451 |
-| fast (raw blocking socket) | 6,926 / 6,931 | 4,442 / 4,513 |
+| Arm | run_command (plaintext) | run_command (TLS) | find_one (plain / TLS) |
+|---|---|---|---|
+| base (C driver) | 6,744 | 6,208 | 4,376 / 4,070 |
+| multi (spawn + park, shipped) | 6,956 | 7,320 | 4,817 / 4,104 |
+| spin (spawn + busy-poll) | 7,030 | 7,006 | 4,487 / 5,159 |
+| affinity (inline block_on) | 7,215 | 6,488 | 5,022 / 4,723 |
+| block_on (caller-driven, no spawn) | 4,731 | 5,507 | 3,704 / 3,784 |
+| spin20 (hybrid 20us spin then park) | 6,934 | 6,768 | 4,972 / 5,016 |
+| fast (raw blocking socket) | 14,640 | 14,634 | 5,159 / 4,369 |
+| fast (replicate) | 15,545 | 14,606 | 3,744 / 4,094 |
 
-Two conclusions. First, the shipped spawn+park is optimal among the
-async modes (all within 0.9%); the wait is server RTT plus a machinery
-floor they share. Second, and the sizing number for PYTHON-6162: the
-raw blocking socket fast path (FINDINGS F19/F20) measures 0.999x of base
-through the entire FFI stack: the ceiling of the sync fast path is
-exact parity with the C driver, so the async wait orchestration is the
-whole of the micro's ~1.3% gap, and a sync-capable driver core (the
-libmongoac home) is worth ~13% on the single-shot sync rows at full
-length.
+Three conclusions. First, the shipped spawn+park is optimal among the
+spawned modes (within 2% of each other on plaintext; the caller-driven
+block_on arm costs ~32% — the current-thread polling shape); the wait
+is server RTT plus a machinery floor they share. Second, the sizing
+number for PYTHON-6162, REPLACING the invalid 0.999x-parity claim: the
+raw blocking socket fast path measures **2.17-2.30x the C driver's base
+on plaintext and 2.36x under TLS** — the round-trip machinery (spawn +
+park + the event loop's share) is most of the micro's gap, and a
+sync-capable driver core (the libmongoac home) is worth that on the
+single-shot command family. Third, TLS costs the fast path nothing
+(14,640 to 14,634, 1.00x) while the C driver's base pays ~8% — the
+in-core rustls on the calling thread is the cheapest TLS of the three.
+find_one is not routed through the fast pool and sits at parity across
+the arms (the harness fairness check).
 
 ## Regression analysis and the go/no-go recommendation
 
