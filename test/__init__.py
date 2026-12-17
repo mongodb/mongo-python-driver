@@ -131,6 +131,20 @@ def _wire_event_listener(kwargs):
         kwargs["event_listeners"] = [_COMMAND_COUNTER]
 
 
+def _wire_compressors(kwargs):
+    """COMPRESSORS=zstd wires the compressed wire protocol into the client.
+
+    The knob pairs with the FFI line's compressors kwarg: the compressed
+    protocol's CPU tax is measured per arm against the uncompressed
+    baseline. The native stack's support rides the crate's
+    zstd-compression feature (the crate without it REJECTS the URI
+    option at parse — the finding, PYTHON-6314).
+    """
+    compressors = os.environ.get("COMPRESSORS", "").strip()
+    if compressors:
+        kwargs["compressors"] = compressors
+
+
 def _connection_string(h):
     if h.startswith(("mongodb://", "mongodb+srv://")):
         return h
@@ -220,6 +234,7 @@ class ClientContext:
     def _connect(self, host, port=None, timeout_ms=5000, **kwargs):
         kwargs.update(self.default_client_options)
         _wire_event_listener(kwargs)
+        _wire_compressors(kwargs)
         # No positional port with a URI host — the native client's
         # construction stays identical to a plain MongoClient(URI).
         extra = () if port is None else (port,)

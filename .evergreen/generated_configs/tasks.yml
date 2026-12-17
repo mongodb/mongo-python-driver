@@ -384,6 +384,7 @@ tasks:
             - RDRIVER_WORKER_THREADS
             - RDRIVER_JEMALLOC
             - MONGODB_FFI_EVENTS
+            - COMPRESSORS
             - RUST_LOG
         type: test
       - func: upload native stack perf artifacts
@@ -414,6 +415,7 @@ tasks:
             - RDRIVER_WORKER_THREADS
             - RDRIVER_JEMALLOC
             - MONGODB_FFI_EVENTS
+            - COMPRESSORS
             - RUST_LOG
             - DB_IP
             - DB_USER
@@ -456,6 +458,7 @@ tasks:
             - RDRIVER_WORKER_THREADS
             - RDRIVER_JEMALLOC
             - MONGODB_FFI_EVENTS
+            - COMPRESSORS
             - RUST_LOG
         type: test
       - func: upload native stack perf artifacts
@@ -491,6 +494,7 @@ tasks:
             - RDRIVER_WORKER_THREADS
             - RDRIVER_JEMALLOC
             - MONGODB_FFI_EVENTS
+            - COMPRESSORS
             - RUST_LOG
         type: test
       - func: upload native stack perf artifacts
@@ -528,6 +532,7 @@ tasks:
             - RDRIVER_WORKER_THREADS
             - RDRIVER_JEMALLOC
             - MONGODB_FFI_EVENTS
+            - COMPRESSORS
             - RUST_LOG
             - SSL
         type: test
@@ -564,6 +569,7 @@ tasks:
             - RDRIVER_WORKER_THREADS
             - RDRIVER_JEMALLOC
             - MONGODB_FFI_EVENTS
+            - COMPRESSORS
             - RUST_LOG
             - SSL
         type: test
@@ -600,6 +606,7 @@ tasks:
             - RDRIVER_WORKER_THREADS
             - RDRIVER_JEMALLOC
             - MONGODB_FFI_EVENTS
+            - COMPRESSORS
             - RUST_LOG
             - SSL
         type: test
@@ -634,6 +641,7 @@ tasks:
             - RDRIVER_WORKER_THREADS
             - RDRIVER_JEMALLOC
             - MONGODB_FFI_EVENTS
+            - COMPRESSORS
         type: test
       - func: upload native stack profiles
     exec_timeout_secs: 7200
@@ -664,10 +672,52 @@ tasks:
             - RDRIVER_WORKER_THREADS
             - RDRIVER_JEMALLOC
             - MONGODB_FFI_EVENTS
+            - COMPRESSORS
         type: test
       - func: upload native stack profiles
     exec_timeout_secs: 7200
     tags: [native-stack-profile]
+
+  # Native stack sync fast micro tests
+  - name: native-stack-sync-fast-micro
+    commands:
+      - func: run server
+        vars:
+          VERSION: v8.0-perf
+          TOPOLOGY: replica_set
+      - command: subprocess.exec
+        params:
+          binary: bash
+          args:
+            - .evergreen/scripts/native_stack_sync_fast_micro.sh
+          working_dir: src
+          include_expansions_in_env:
+            - UV_PYTHON
+            - UV_PYTHON_PREFERENCE
+            - SSL
+        type: test
+    exec_timeout_secs: 3600
+    tags: [native-stack]
+  - name: native-stack-sync-fast-micro-tls
+    commands:
+      - func: run server
+        vars:
+          VERSION: v8.0-perf
+          TOPOLOGY: replica_set
+          SSL: ssl
+      - command: subprocess.exec
+        params:
+          binary: bash
+          args:
+            - .evergreen/scripts/native_stack_sync_fast_micro.sh
+          working_dir: src
+          include_expansions_in_env:
+            - UV_PYTHON
+            - UV_PYTHON_PREFERENCE
+            - SSL
+        type: test
+    exec_timeout_secs: 3600
+    tags: [native-stack]
 
   # Native stack tests
   - name: native-stack-test

@@ -404,6 +404,29 @@ buildvariants:
       UV_PYTHON: 3.11.9
       UV_PYTHON_PREFERENCE: only-managed
 
+  # Native stack sync fast micro tests
+  - name: native-rust-stack-sync-fast-micro
+    patch_only: true
+    tasks:
+      - name: native-stack-sync-fast-micro
+    display_name: Native Rust Stack Sync Fast Micro
+    run_on:
+      - rhel90-dbx-perf-large
+    expansions:
+      UV_PYTHON: 3.11.9
+      UV_PYTHON_PREFERENCE: only-managed
+  - name: native-rust-stack-sync-fast-micro-tls
+    patch_only: true
+    tasks:
+      - name: native-stack-sync-fast-micro-tls
+    display_name: Native Rust Stack Sync Fast Micro TLS
+    run_on:
+      - rhel90-dbx-perf-large
+    expansions:
+      SSL: ssl
+      UV_PYTHON: 3.11.9
+      UV_PYTHON_PREFERENCE: only-managed
+
   # Native stack tests
   - name: native-rust-stack
     patch_only: true

@@ -23,8 +23,12 @@ These tests are hand-written (not mirrored under test/asynchronous/) so
 from __future__ import annotations
 
 import os
+import select
+import time
 import unittest
 import uuid
+
+import pytest
 
 try:
     import _rbson
@@ -680,3 +684,196 @@ class TestNativePyO3SyncCommandMonitoring(unittest.TestCase):
             started = events[0]
             if started.command_name.lower() == "saslstart":
                 self.assertEqual(started.command, {})
+
+
+@unittest.skipIf(not _stack_available(), "_rdriver is not built")
+@unittest.skipIf(os.name != "posix", "fork requires posix")
+class TestNativePyO3Fork(unittest.TestCase):
+    """The fork story for the one-global-runtime model (per-pid rebuild).
+
+    The runtime's worker threads do not survive fork (POSIX keeps only
+    the forking thread); the binding's runtime() rebuilds per pid and
+    leaks the replaced runtime (its dead workers cannot be dropped).
+    Task 7's original fork test was removed over a RACY crash (fork
+    while the runtime is BUSY); these tests pin the two deterministic
+    production shapes instead: fork with the runtime idle after ops
+    (post-op), and fork before any client exists (the prefork/gunicorn
+    shape). A child that hangs or aborts is a FINDING — the runtime
+    model's fork story is a PYTHON-6162 core requirement either way.
+    """
+
+    def _read_pipe_with_timeout(self, fd: int, timeout: float) -> str:
+        chunks = []
+        deadline = time.time() + timeout
+        while True:
+            remaining = deadline - time.time()
+            if remaining <= 0:
+                return "HANG (no child report within %.0fs)" % timeout
+            ready, _, _ = select.select([fd], [], [], remaining)
+            if not ready:
+                return "HANG (no child report within %.0fs)" % timeout
+            data = os.read(fd, 4096)
+            if not data:
+                break
+            chunks.append(data)
+        return b"".join(chunks).decode(errors="replace")
+
+    def _run_in_children(self, child_main, n_children: int = 1, timeout: float = 30.0):
+        """Fork n children running child_main; return {pid: (status, report)}."""
+        results = {}
+        for _ in range(n_children):
+            r, w = os.pipe()
+            pid = os.fork()
+            if pid == 0:
+                # Child: single-threaded (the runtime workers are gone).
+                # Report the outcome plus the post-op thread count.
+                os.close(r)
+                outcome = "OK"
+                try:
+                    child_main()
+                    threads = len(os.listdir("/proc/self/task"))
+                    outcome = f"OK threads={threads}"
+                except BaseException as exc:
+                    outcome = f"FAIL {type(exc).__name__}: {exc}"
+                try:
+                    os.write(w, outcome.encode())
+                except BaseException:
+                    pass
+                os._exit(0)
+            os.close(w)
+            report = self._read_pipe_with_timeout(r, timeout)
+            if report.startswith("HANG"):
+                os.kill(pid, 9)  # Do not block forever on a hung child.
+            _, status = os.waitpid(pid, 0)
+            if report == "OK" or not report.startswith(("OK", "FAIL", "HANG")):
+                report = report or "OK (empty report)"
+            if os.WIFSIGNALED(status):
+                report += f" [signalled: {os.WTERMSIG(status)}]"
+            results[pid] = (status, report)
+            os.close(r)
+        return results
+
+    def _assert_children_clean(self, results):
+        for pid, (status, report) in results.items():
+            self.assertTrue(
+                os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0,
+                f"child {pid} did not exit cleanly: {report}",
+            )
+            self.assertTrue(report.startswith("OK"), f"child {pid}: {report}")
+            self.assertNotIn("FAIL", report, f"child {pid}: {report}")
+            self.assertNotIn("signalled", report, f"child {pid}: {report}")
+
+    def test_fork_after_op_child_uses_new_client(self):
+        """Fork after ops, then operate in the child on a NEW client.
+
+        The runtime is idle at the fork; the child rebuilds per pid and
+        runs ping + CRUD + cursor.
+        """
+        client = NativeSyncMongoClient(HOST, PORT)
+        try:
+            self.assertEqual(client["admin"].command("ping")["ok"], 1.0)
+
+            def child_ops():
+                child = NativeSyncMongoClient(HOST, PORT)
+                try:
+                    assert child["admin"].command("ping")["ok"] == 1.0
+                    child["forktest"].docs.insert_one({"x": 1})
+                    assert child["forktest"].docs.count_documents({}) >= 1
+                    docs = list(child["forktest"].docs.find({}))
+                    assert docs, "cursor drain found no documents"
+                    child["forktest"].drop()
+                finally:
+                    child.close()
+
+            results = self._run_in_children(child_ops)
+        finally:
+            client.close()
+        self._assert_children_clean(results)
+
+    @pytest.mark.xfail(
+        strict=True,
+        reason=(
+            "THE FORK FINDING (PYTHON-6314, 2026-12-17): the child's ops on the"
+            " PARENT's client are undefined — the copied pool's connections are"
+            " registered with the fork-killed runtime's I/O driver. Observed:"
+            " a HANG (the checkout never resolves) or a SEGFAULT (signal 11 —"
+            " two runs, one each). Pinned so a core fix flips this to xpass"
+            " and flags the record update."
+        ),
+    )
+    def test_fork_after_op_child_uses_inherited_client(self):
+        """Operate in the child on the PARENT's client (the ideal)."""
+        client = NativeSyncMongoClient(HOST, PORT)
+        try:
+            self.assertEqual(client["admin"].command("ping")["ok"], 1.0)
+
+            def child_ops():
+                # The inherited client, on the rebuilt runtime.
+                assert client["admin"].command("ping")["ok"] == 1.0
+                client["forktest2"].docs.insert_one({"x": 1})
+                assert list(client["forktest2"].docs.find({}))
+                client["forktest2"].drop()
+
+            results = self._run_in_children(child_ops)
+            # The parent's client still works after the fork.
+            self.assertEqual(client["admin"].command("ping")["ok"], 1.0)
+        finally:
+            client.close()
+        for pid, (status, report) in results.items():
+            self.assertTrue(
+                os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0,
+                f"child {pid} did not exit cleanly: {report}",
+            )
+            self.assertTrue(report.startswith("OK"), f"child {pid}: {report}")
+            print(f"fork-inherited-client outcome (pid {pid}): {report}")
+
+    def test_prefork_shape_children(self):
+        """The gunicorn shape: fork BEFORE any client exists.
+
+        Several children each build clients and operate.
+        """
+        seen = []
+
+        def child_ops():
+            child = NativeSyncMongoClient(HOST, PORT)
+            try:
+                assert child["admin"].command("ping")["ok"] == 1.0
+                child["forktest3"].docs.insert_one({"x": 1})
+                assert list(child["forktest3"].docs.find({}))
+                child["forktest3"].drop()
+                seen.append(1)
+            finally:
+                child.close()
+
+        results = self._run_in_children(child_ops, n_children=3)
+        self._assert_children_clean(results)
+        self.assertEqual(len(results), 3)
+
+
+@unittest.skipIf(
+    not os.environ.get("MONGODB_TLS_URI"), reason="Set MONGODB_TLS_URI to run TLS tests"
+)
+@unittest.skipIf(not _stack_available(), "_rdriver is not built")
+@unittest.skipIf(os.name != "posix", "fork requires posix")
+class TestNativePyO3ForkTLS(unittest.TestCase):
+    """The fork tests over TLS (rustls streams in the copied pool)."""
+
+    def test_fork_after_op_tls_child_ops(self):
+        client = NativeSyncMongoClient(os.environ["MONGODB_TLS_URI"])
+        try:
+            self.assertEqual(client["admin"].command("ping")["ok"], 1.0)
+
+            def child_ops():
+                child = NativeSyncMongoClient(os.environ["MONGODB_TLS_URI"])
+                try:
+                    assert child["admin"].command("ping")["ok"] == 1.0
+                    child["forktest"].docs.insert_one({"x": 1})
+                    assert list(child["forktest"].docs.find({}))
+                    child["forktest"].drop()
+                finally:
+                    child.close()
+
+            results = TestNativePyO3Fork()._run_in_children(child_ops)
+        finally:
+            client.close()
+        TestNativePyO3Fork()._assert_children_clean(results)

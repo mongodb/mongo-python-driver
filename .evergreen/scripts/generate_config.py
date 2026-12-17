@@ -1194,6 +1194,9 @@ def _perf_include_expansions(atlas=False):
         # (the name pairs with the FFI line's identical knob). The
         # monitored run pairs against the same variant without it.
         "MONGODB_FFI_EVENTS",
+        # The compressed-wire-protocol knob (zstd; the crate's
+        # zstd-compression feature carries the native arm's support).
+        "COMPRESSORS",
         # RUST_LOG rides to the core's tracing for connect-path
         # diagnostics.
         "RUST_LOG",
@@ -1312,6 +1315,68 @@ def create_native_stack_perf_tls_tasks():
         _native_stack_perf_task("sync", PERF_PYTHON_VERSION, name_suffix="-tls", ssl=True),
         _native_stack_perf_task("async", PERF_PYTHON_VERSION, name_suffix="-tls", ssl=True),
         _native_stack_perf_task("sync", "3.14t", name_suffix="-314t-tls", ssl=True),
+    ]
+
+
+def _native_stack_sync_fast_micro_task(name_suffix: str = "", ssl: bool = False) -> EvgTask:
+    """Run the sync-entry sizing micro: base / native / native+fast.
+
+    run_command's per-op cost under three models (the C driver, the
+    PyO3 crate path, the direct-drive prototype). The SSL=ssl run-server
+    var points the TLS variant's target at the TLS orchestration; the
+    micro's URI then carries tls=true + the test certs (the perf hosts'
+    TLS servers reject cert-less clients). Patch-only: a measurement,
+    not a gate.
+    """
+    vars = {"VERSION": "v8.0-perf", "TOPOLOGY": "replica_set"}
+    if ssl:
+        vars["SSL"] = "ssl"
+    server_func = FunctionCall(func="run server", vars=vars)
+    micro_func = get_subprocess_exec(
+        include_expansions_in_env=["UV_PYTHON", "UV_PYTHON_PREFERENCE", "SSL"],
+        args=[".evergreen/scripts/native_stack_sync_fast_micro.sh"],
+    )
+    return EvgTask(
+        name=f"native-stack-sync-fast-micro{name_suffix}",
+        tags=["native-stack"],
+        # The cold-host Rust toolchain + cargo caches dominate; the micro
+        # itself is minutes.
+        exec_timeout_secs=3600,
+        commands=[server_func, micro_func],
+    )
+
+
+def create_native_stack_sync_fast_micro_tasks():
+    return [
+        _native_stack_sync_fast_micro_task(),
+        _native_stack_sync_fast_micro_task(name_suffix="-tls", ssl=True),
+    ]
+
+
+def create_native_stack_sync_fast_micro_variants():
+    host = HOSTS["perf"]
+    return [
+        create_variant(
+            ["native-stack-sync-fast-micro"],
+            "Native Rust Stack Sync Fast Micro",
+            host=host,
+            patch_only=True,
+            expansions={
+                "UV_PYTHON": PERF_PYTHON_VERSION,
+                "UV_PYTHON_PREFERENCE": "only-managed",
+            },
+        ),
+        create_variant(
+            ["native-stack-sync-fast-micro-tls"],
+            "Native Rust Stack Sync Fast Micro TLS",
+            host=host,
+            patch_only=True,
+            expansions={
+                "SSL": "ssl",
+                "UV_PYTHON": PERF_PYTHON_VERSION,
+                "UV_PYTHON_PREFERENCE": "only-managed",
+            },
+        ),
     ]
 
 
@@ -1699,6 +1764,8 @@ def _native_stack_profile_task(python_version: str, name_suffix: str = "") -> Ev
             # listener wired, the profiles bound the event path's share
             # (the dispatcher's frames in the leaf analysis).
             "MONGODB_FFI_EVENTS",
+            # The compressed-wire-protocol knob (zstd).
+            "COMPRESSORS",
         ],
         args=[".evergreen/scripts/native_stack_profile.sh"],
     )
