@@ -18,6 +18,12 @@ bson = "2"
 serde = "1"
 tokio = { version = "1", features = ["full"] }
 futures = "0.3"
+# Optional global allocator for this extension's Rust allocations: the
+# high-task memory caveat's allocator-level lever (glibc's per-worker
+# arena high-water vs jemalloc's decay-based purging). Feature-gated so
+# the A/B builds both ways.
+jemallocator = { version = "0.5.4", optional = true }
+jemalloc-sys = { version = "0.5.4", optional = true }
 
 [features]
 # Extension-module is a default feature so maturin's builds keep it; test
@@ -25,6 +31,12 @@ futures = "0.3"
 # unit tests (an extension module cannot link a test harness).
 default = ["extension-module"]
 extension-module = ["pyo3/extension-module"]
+# Route this extension's Rust allocations through jemalloc (the
+# allocator-level lever for the high-task memory caveat). The sys
+# feature keeps jemalloc out of the initial-exec TLS block — a Python
+# extension's static TLS surplus is tiny and dlopen would otherwise
+# fail with "cannot allocate memory in static TLS block".
+jemalloc = ["dep:jemallocator", "jemalloc-sys/disable_initial_exec_tls"]
 
 [build-dependencies]
 pyo3-build-config = { version = "0.29", features = ["resolve-config"] }

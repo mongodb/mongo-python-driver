@@ -1185,6 +1185,10 @@ def _perf_include_expansions(atlas=False):
         # The tokio worker-count experiment knob (the core's runtime
         # construction; the thread-count attribution A/Bs).
         "RDRIVER_WORKER_THREADS",
+        # The jemalloc A/B knob: RDRIVER_JEMALLOC=1 builds _rdriver with
+        # --features jemalloc (the high-task memory caveat's
+        # allocator-level lever; the profile task prices the mechanism).
+        "RDRIVER_JEMALLOC",
         # RUST_LOG rides to the core's tracing for connect-path
         # diagnostics.
         "RUST_LOG",
@@ -1682,6 +1686,10 @@ def _native_stack_profile_task(python_version: str, name_suffix: str = "") -> Ev
             # The tokio worker-count experiment knob (the thread-count
             # attribution A/Bs; read at the core's runtime construction).
             "RDRIVER_WORKER_THREADS",
+            # The jemalloc A/B knob (RDRIVER_JEMALLOC=1 builds _rdriver
+            # with --features jemalloc; the high-task memory caveat's
+            # allocator-level lever).
+            "RDRIVER_JEMALLOC",
         ],
         args=[".evergreen/scripts/native_stack_profile.sh"],
     )

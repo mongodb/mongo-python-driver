@@ -110,7 +110,14 @@ echo "=== Differential codec suite (gate) ==="
   --junitxml=xunit-results/TEST-rbson.xml -q
 
 echo "=== Building _rdriver (PyO3 bindings to the Rust driver) ==="
-.venv/bin/maturin develop --release -m rust/driver/Cargo.toml
+# RDRIVER_JEMALLOC=1 routes the extension's Rust allocations through
+# jemalloc (the high-task memory caveat's allocator-level lever); the
+# A/B is the same task with the knob unset.
+JEM_FEATURE=""
+if [ "${RDRIVER_JEMALLOC:-0}" = "1" ]; then
+  JEM_FEATURE="--features jemalloc"
+fi
+.venv/bin/maturin develop --release $JEM_FEATURE -m rust/driver/Cargo.toml
 
 # Enough iterations for good sample counts, short enough to keep the
 # whole task quick. (~1,000-2,500 samples per profile at 25 Hz.)

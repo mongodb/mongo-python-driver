@@ -382,6 +382,7 @@ tasks:
             - TEST_SELECTOR
             - MALLOC_ARENA_MAX
             - RDRIVER_WORKER_THREADS
+            - RDRIVER_JEMALLOC
             - RUST_LOG
         type: test
       - func: upload native stack perf artifacts
@@ -410,6 +411,7 @@ tasks:
             - TEST_SELECTOR
             - MALLOC_ARENA_MAX
             - RDRIVER_WORKER_THREADS
+            - RDRIVER_JEMALLOC
             - RUST_LOG
             - DB_IP
             - DB_USER
@@ -450,6 +452,7 @@ tasks:
             - TEST_SELECTOR
             - MALLOC_ARENA_MAX
             - RDRIVER_WORKER_THREADS
+            - RDRIVER_JEMALLOC
             - RUST_LOG
         type: test
       - func: upload native stack perf artifacts
@@ -483,6 +486,7 @@ tasks:
             - TEST_SELECTOR
             - MALLOC_ARENA_MAX
             - RDRIVER_WORKER_THREADS
+            - RDRIVER_JEMALLOC
             - RUST_LOG
         type: test
       - func: upload native stack perf artifacts
@@ -518,6 +522,7 @@ tasks:
             - TEST_SELECTOR
             - MALLOC_ARENA_MAX
             - RDRIVER_WORKER_THREADS
+            - RDRIVER_JEMALLOC
             - RUST_LOG
             - SSL
         type: test
@@ -552,6 +557,7 @@ tasks:
             - TEST_SELECTOR
             - MALLOC_ARENA_MAX
             - RDRIVER_WORKER_THREADS
+            - RDRIVER_JEMALLOC
             - RUST_LOG
             - SSL
         type: test
@@ -586,6 +592,7 @@ tasks:
             - TEST_SELECTOR
             - MALLOC_ARENA_MAX
             - RDRIVER_WORKER_THREADS
+            - RDRIVER_JEMALLOC
             - RUST_LOG
             - SSL
         type: test
@@ -618,6 +625,7 @@ tasks:
             - MIN_ITERATION_TIME
             - MAX_ITERATION_TIME
             - RDRIVER_WORKER_THREADS
+            - RDRIVER_JEMALLOC
         type: test
       - func: upload native stack profiles
     exec_timeout_secs: 7200
@@ -646,6 +654,7 @@ tasks:
             - MIN_ITERATION_TIME
             - MAX_ITERATION_TIME
             - RDRIVER_WORKER_THREADS
+            - RDRIVER_JEMALLOC
         type: test
       - func: upload native stack profiles
     exec_timeout_secs: 7200
