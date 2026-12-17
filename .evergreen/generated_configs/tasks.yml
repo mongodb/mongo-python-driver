@@ -394,6 +394,7 @@ tasks:
             - BENCH_FILTER
             - RUST_LOG
             - AFFINITY_MICRO
+            - COMPRESSORS
             - SSL
         type: test
       - func: upload native stack perf artifacts
@@ -437,6 +438,7 @@ tasks:
             - BENCH_FILTER
             - RUST_LOG
             - AFFINITY_MICRO
+            - COMPRESSORS
             - SSL
         type: test
       - func: upload native stack perf artifacts
@@ -475,6 +477,7 @@ tasks:
             - BENCH_FILTER
             - RUST_LOG
             - AFFINITY_MICRO
+            - COMPRESSORS
             - SSL
             - DB_IP
             - DB_USER
@@ -525,6 +528,7 @@ tasks:
             - BENCH_FILTER
             - RUST_LOG
             - AFFINITY_MICRO
+            - COMPRESSORS
             - SSL
         type: test
       - func: upload native stack perf artifacts
@@ -568,6 +572,7 @@ tasks:
             - BENCH_FILTER
             - RUST_LOG
             - AFFINITY_MICRO
+            - COMPRESSORS
             - SSL
         type: test
       - func: upload native stack perf artifacts
@@ -611,6 +616,7 @@ tasks:
             - BENCH_FILTER
             - RUST_LOG
             - AFFINITY_MICRO
+            - COMPRESSORS
             - SSL
         type: test
       - func: upload native stack perf artifacts
@@ -654,6 +660,7 @@ tasks:
             - BENCH_FILTER
             - RUST_LOG
             - AFFINITY_MICRO
+            - COMPRESSORS
             - SSL
         type: test
       - func: upload native stack perf artifacts

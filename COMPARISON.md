@@ -115,17 +115,12 @@ contract is a product requirement, not a benchmark detail.
 
 ## Benchmark comparison (the PYTHON-6314 runs)
 
-> **BASIS BROKEN — the FFI side's "TLS" run was plaintext.** The FFI's
-> 6b2177a5 was submitted with `--param SSL=ssl`, but the run server
-> function's vars override patch parameters: its task log prints
-> `SSL='nossl'` and uses `replica_sets/basic.json` — plaintext
-> servers. The native stack's TLS tables (6b22837d / 6b21e38d, the
-> baked -tls variants) are real TLS. The cross-spike tables below are
-> TLS-versus-plaintext for the FFI side and read as if the FFI carried
-> a TLS tax it has not been measured under; the FFI's TLS rows are
-> pending the re-measure on the baked `native-stack-perf-sync-tls`
-> variant. The plaintext-vs-plaintext comparisons elsewhere in this
-> document are unaffected.
+> **Basis history:** the FFI side's first TLS run (6b2177a5) was
+> plaintext — a `--param SSL=ssl` cannot override the run server
+> function's vars — and the tables below briefly compared real TLS
+> against it. The FFI's honest TLS run (6b23e6a7, the baked `SSL: ssl`
+> variants, all three arms) replaced those numbers on 2026-12-17; the
+> direction of the comparison changed on three rows (noted inline).
 
 Both stacks' comparison basis is TLS: the native stack's full-length
 TLS tables
@@ -137,8 +132,11 @@ thread, TLS replica sets throughout; the plaintext re-price
 [6b219bec](https://spruce.corp.mongodb.com/version/6b219becd19cab0008a51de2/tasks)
 is kept as the TLS-overhead reference) read against the FFI stack's
 full-length TLS run
-([6b2177a5](https://spruce.corp.mongodb.com/version/6b2177a57c9dae0007cec871/tasks),
-2026-12-15). The two spikes ran on the same build variant
+([6b23e6a7](https://spruce.corp.mongodb.com/version/6b23e6a7f898200007d94be1/tasks),
+2026-12-17 — the baked `SSL: ssl` variants; an earlier FFI attempt,
+6b2177a5, ran plaintext servers because a `--param SSL=ssl` cannot
+override the run server function's vars, and its TLS numbers were
+retracted). The two spikes ran on the same build variant
 (`rhel90-dbx-perf-large`), the same replica set spec (MongoDB
 8.0.1-perf, three nodes), and the same methodology, but not in the
 same paired passes (the TLS runs are a day apart), so treat
@@ -159,37 +157,44 @@ with compute ~6% either way.
 
 | Benchmark | FFI TLS ratio | Native TLS ratio |
 |---|---|---|
-| Async FindOneByID80Tasks | 0.87-0.90x | 3.70x |
-| Async FindOneByIDUnlimitedTasks | ~1.85x | 3.16x |
-| Async RunCommand80Tasks | 0.87-0.90x | 3.53x |
-| Sync FindOneByID8Threads | 3.04-3.10x | 3.90x |
-| Sync RunCommand8Threads | 3.04-3.10x | 3.95x |
-| Sync DeepDecoding | ~1.26x | 1.31x |
-| Sync DeepEncoding | 1.67x | 1.67x |
-| Sync FlatEncoding | 1.50x | 1.50x |
-| Async FindManyAndEmptyCursor | 1.17x | 1.22x |
-| Async FindManyAndEmptyCursor80Tasks | 0.87-0.90x | 1.26x (regression gone) |
-| Async LargeDocInsertOneUnlimitedTasks | 1.02x | 1.16x |
-| Sync FindManyAndEmptyCursor | 1.05x | 1.18x |
+| Async FindOneByID80Tasks | 2.33x | 3.70x |
+| Async FindOneByIDUnlimitedTasks | 1.98x | 3.16x |
+| Async RunCommand80Tasks | 2.60x | 3.53x |
+| Sync FindOneByID8Threads | 3.13x | 3.90x |
+| Sync RunCommand8Threads | 3.19x | 3.95x |
+| Sync DeepDecoding | 1.23x | 1.31x |
+| Sync DeepEncoding | 1.59x | 1.67x |
+| Sync FlatEncoding | 1.45x | 1.50x |
+| Async FindManyAndEmptyCursor | 1.16x | 1.22x |
+| Async FindManyAndEmptyCursor80Tasks | 0.94x | 1.26x (regression gone) |
+| Sync FindManyAndEmptyCursor | 1.14x | 1.18x |
+
+(A former row, Async LargeDocInsertOneUnlimitedTasks, left the table: the
+FFI's honest TLS ratio is 1.18x against the native stack's 1.16x — the
+FFI is ahead, the reverse of the invalid run's read.)
 
 **Rows it regressed:**
 
 | Benchmark | FFI TLS ratio | Native TLS ratio |
 |---|---|---|
-| Sync LargeDocBulkInsert | ~1.1x | 0.77x (crate-ingest floor) |
-| Sync SmallDocBulkInsert | ~1.04x | 0.85x |
-| Sync LargeDocClientBulkInsert | ~1.22x | 0.94x (sub-parity) |
-| Async LargeDocBulkInsert | ~1.11x | 0.90x |
-| Sync FindManyAndEmptyCursor8Threads | 1.30x | 1.10x (TLS compounds the drain) |
+| Sync LargeDocBulkInsert | 0.99x | 0.77x (crate-ingest floor) |
+| Sync SmallDocBulkInsert | 0.96x | 0.85x |
+| Sync LargeDocClientBulkInsert | 1.13x | 0.94x (sub-parity) |
+| Async LargeDocBulkInsert | 1.17x | 0.90x |
+| Sync FindManyAndEmptyCursor8Threads | 1.01x | 1.10x |
 
-TLS narrows the single-shot family on the native stack less than on
-the FFI stack (sync RunCommand 0.88x native against 0.85x FFI;
-SmallDocInsertOne 0.91x against 0.89x), and it reverses one row:
-the sync 8-thread amortized cursor, where the FFI's batch-level
-drain (1.30x) holds up under TLS better than the native stack's
-per-document drain (1.10x from 1.51x plaintext — RUST gap 7 and
-TLS's per-batch crypto compound there too). The ingest floor is
-unchanged by TLS (0.77-0.90x).
+TLS narrows the single-shot family on the FFI stack to near-parity while
+the native stack's stays behind (sync RunCommand 0.96x FFI against 0.88x
+native; SmallDocInsertOne 0.96x against 0.91x) — the FFI's relative
+position improves under TLS because the base arm's Python-ssl per-op
+crypto is taxed more than the core's rustls, and both stacks share that
+core. The one reversal row resolved the other way: the sync 8-thread
+amortized cursor, where neither stack holds its plaintext win under TLS —
+the FFI's batch-level drain falls 1.36x to 1.01x (quotient 0.74) and the
+native stack's per-document drain 1.51x to 1.10x (quotient 0.73) — the
+same compound (per-batch wait orchestration × TLS's per-batch crypto) on
+both, with the native stack ahead on its plaintext lead. The ingest floor
+is unchanged by TLS (0.77-0.94x, the native stack's alone).
 **Free-threaded 3.14t:** the native stack's encodes lead further
 (Deep 1.76x, Flat 1.47x, Full 1.32x, against the FFI stack's 1.38x /
 1.30x / 1.18x), and the re-priced run re-measures the arm's whole
@@ -255,23 +260,26 @@ comparison's primary basis; the plaintext full-length tables remain the
 go/no-go record and the tier-matched pairing.
 
 - **The FFI stack over TLS (full length, all three arms):** [version
-  6b2177a5](https://spruce.corp.mongodb.com/version/6b2177a57c9dae0007cec871/tasks),
-  2026-12-15. Sync 3.11 costs 0-6% (RunCommand 0.87x to 0.85x,
-  SmallDocInsertOne 0.93x to 0.89x, the amortized cursor rows 1.12x to
-  1.05x and 1.36x to 1.30x, the threaded wins 3.19-3.26x to
-  3.04-3.10x; the codec control 0.98-1.01). Async 3.11 costs nothing
-  (every quotient at or above 0.98: RunCommand 0.99x to 1.06x,
-  FindManyAndEmptyCursor 1.03x to 1.17x, SmallDocInsertOneUnlimitedTasks
-  2.51x to 3.23x; the 8/80-task rows unchanged — the GIL-held-callback
-  mechanism is orthogonal to TLS). 314t costs 2-5% broadly, FullDecoding
-  reverses to a win (0.93x to 1.02x), and the 8-thread cursor drops
-  0.76x to **0.63x** — the per-batch wait orchestration and TLS's
-  per-batch crypto compound on free-threaded threads. The runtime
-  worker-count lever is measured and closed (workers=4: 0.51x,
-  workers=16: 0.58x — the shipped one-worker-per-core default is the
-  optimum), so the row is architecture-bound; its fix is the same
-  direct-drive sync-capable core, whose payoff on this row TLS widened
-  from ~24% to ~37%.
+  6b23e6a7](https://spruce.corp.mongodb.com/version/6b23e6a7f898200007d94be1/tasks),
+  2026-12-17, the baked `SSL: ssl` variants (an earlier attempt ran
+  plaintext servers — retracted). Sync 3.11 improves relative to base
+  under TLS except the 8-thread cursor (RunCommand 0.87x to 0.96x,
+  SmallDocInsertOne 0.93x to 0.96x, FindOneByID 1.00x to 1.02x,
+  FindManyAndEmptyCursor 1.12x to 1.14x, RunCommand8Threads 3.26x to
+  3.19x, FindOneByID8Threads 3.19x to 3.13x; and FindManyAndEmptyCursor8Threads
+  1.36x to 1.01x — quotient 0.74, the win wiped to parity; the codec
+  control 0.95-1.03). Async 3.11 improves broadly (every quotient at or
+  above 0.93, most rows up: RunCommand 0.94x to 1.08x,
+  SmallDocInsertOneUnlimitedTasks 2.51x to 2.86x,
+  LargeDocInsertOneUnlimitedTasks 0.89x to 1.18x, the 80-task cursor row
+  0.86x to 0.94x). 314t is a wash except the 8-thread cursor, which
+  drops 0.76x to **0.65x** (quotient 0.86) — the per-batch wait
+  orchestration and TLS's per-batch crypto compound on free-threaded
+  threads; the runtime worker-count lever was measured and closed on
+  plaintext servers (workers=4: 0.51x, workers=16: 0.58x — the shipped
+  one-worker-per-core default is the optimum), so the row is
+  architecture-bound; its fix is the same direct-drive sync-capable
+  core, whose payoff on this row TLS holds at ~26-37%.
 - **The native stack over TLS (full length, all three arms):** sync
   [6b22837d](https://spruce.corp.mongodb.com/version/6b22837dd39252000784dae1/tasks)
   (1h29m), async and 314t
@@ -295,11 +303,38 @@ go/no-go record and the tier-matched pairing.
 The TLS basis is complete: both stacks carry full-length TLS tables on
 all three arms, tier-matched. The honest cross-stack statement: both
 integrations ride the same core TLS (rustls in the core, no Python TLS
-objects), the FFI stack's full-length TLS cost (0-6% sync, nothing
-async, the 314t cursor outlier) and the native stack's full-length TLS
+objects), the FFI stack's full-length TLS read (sync improves relative
+to base except the 8-thread cursor's wiped win, async improves broadly,
+the 314t cursor outlier) and the native stack's full-length TLS
 ratios (at plaintext parity, with the sync 8-thread amortized cursor
 narrowing 1.51x to 1.10x) are consistent with each other, and TLS
-changes no stack or integration-model decision.
+changes no stack or integration-model decision. The 314t arm is the one
+cross-spike divergence under TLS: the native stack's cursor rows re-measure
+as wins (1.16x each, FindOneByID8Threads 1.17x — the raw_batch_cursor and
+stripe fixes), while the FFI stack's carry the TLS compound (0.78x, and
+0.65x at 8 threads) — the cursor-path fixes are the native stack's
+credit and the FFI stack's open item.
+
+**Why TLS moves the two stacks' single-shot rows differently.** The TLS
+quotient (the TLS ratio over the plaintext ratio) decomposes as (the
+native arm's own TLS change) over (the base arm's TLS change). Both
+spikes do TLS identically — rustls in the core, no Python TLS objects —
+so the numerator is ~1.00 for both: the corrected micro measured the
+FFI's shipped arm at +5% and the fast path at exactly 1.00 (14,640 to
+14,634) on the same host and day. The denominator is the base arm's
+Python-ssl tax: the ssl module's Python-level record handling, the
+extra read round trips that TLS record framing adds against BSON
+message boundaries, and the GIL held through the ssl bookkeeping —
+measured at -7.9% on the micro's same-host pairing (6,744 to 6,208
+run_command ops/s), 5-10% on op-latency rows in the quick tier's own
+bands, and up to ~14% on the full-length SmallDocInsertOne base column
+(rounded MB/s). The FFI's 1.10 RunCommand quotient is that
+denominator's reciprocal (1/0.921 = 1.086, within drift of 1.103); the
+native stack's ~1.0 quotient is the same identity with a smaller
+base-term draw from its run. The tax is Python-ssl versus in-core, not
+the wait structure: the fast path (the calling thread driving rustls
+directly) and the shipped spawn+park (a worker driving it) both read
+~1.00, and the fast path's plaintext-lead is unchanged under TLS.
 
 **Resource footprint (threads, sockets, memory — the FFI stack's
 replication of the native stack's experiment, 2026-12-16, and the
@@ -386,9 +421,10 @@ production read of the single-shot family is parity on both stacks.
 3.11 with attributed regressions, and the native stack reads go on
 all three arms on the full-length TLS basis. The TLS-conditioned
 regressions are owned on both stacks and ride the same direct-drive
-fix path: the FFI stack's 314t 8-thread cursor (0.63x) and the
-native stack's sync 8-thread amortized cursor (1.10x from 1.51x,
-the per-document drain and TLS compounding) — both attributed, both
+fix path: the FFI stack's 314t 8-thread cursor (0.65x) and its sync
+8-thread cursor's wiped win (1.01x from 1.36x), the native stack's
+sync 8-thread amortized cursor (1.10x from 1.51x,
+the per-document drain and TLS compounding) — all attributed, all
 narrowing to the sync-capable-core agenda.
 
 ## The pluggable I/O model (wrapper supplies sockets, TLS, and DNS)
@@ -596,3 +632,123 @@ closed the last binding-layer lever). For
 PYTHON-6162, the native PyO3 model is the recommendation, with the
 crate-ingest floor and the high-concurrency memory churn as its two
 priced core changes.
+
+## Startup cost (the Lambda cold-start shape, both stacks measured)
+
+The cold-start question: what one cold process pays from the
+interpreter start to the first successful operation — the Lambda
+container's init-latency unit. Both stacks ran the same
+phase-decomposed script (fresh subprocesses, 7 reps, medians, 2-core
+aarch64 sandbox — directional; the interpreter and the dlopen are the
+platform-sensitive terms). This branch's numbers are the rows above;
+the native stack's are from its branch's committed run
+([0adbb4c](https://github.com/blink1073/mongo-python-driver/commit/0adbb4c2),
+BENCHMARK_RESULTS.md's Startup cost section):
+
+| phase (plaintext / TLS) | base | FFI stack | native PyO3 stack |
+|---|---|---|---|
+| import pymongo | 82 / 86 ms | 88 / 88 ms | 82 / 83 ms |
+| the stack selector | — | **93 / 92 ms** | **20 / 20 ms** |
+| client construct | 2.5 / 4.2 ms | 8.4 / 8.3 ms | 0.3 / 0.8 ms |
+| first op | 2.4 / 5.3 ms | 10.6 / 11.6 ms | 2.1 / **38.7 ms** |
+| warm op | 0.2 ms | 0.2 ms | 0.2 ms |
+| cold total | ~90 / ~104 ms | ~201 / ~200 ms | ~118 / ~157 ms |
+
+Four findings. First, the binding mechanism's startup costs are the
+selectors': the FFI's cffi ABI-mode cdef parse (~32ms in `_ffi` plus a
+27ms module body) against the PyO3 stack's compiled extension (~20ms,
+no parse) — the compiled-binding shape is 4.6x cheaper at import, the
+first cold-start advantage the PyO3 model holds. Second, the TLS first
+op diverges by PROVIDER, not by model: the native stack's mongodb crate
+3.11 defaults to aws-lc-rs, whose one-time first-use init (the C
+self-tests and the algorithm tables) reads ~30ms (38.7ms against the
+base's 9.9ms), while the FFI's ring provider initializes lazily
+(11.6ms) — the fix is the ring feature or a provider warm at import (a
+PYTHON-6162 candidate on the native stack). Third, the tokio runtime
+spins up at the first client construction on both stacks, sized to
+num_cpus (no worker overspawn; the RDRIVER_WORKER_THREADS knob is the
+platform-mismatch safety), and costs 0.2-8ms. Fourth, the warm path is
+identical on all three stacks (0.2ms) — Lambda's per-request latency
+after container reuse is unaffected by the binding choice. A bonus
+finding with its own shape: the base client's subprocess teardown costs
+~500ms (the monitor threads' shutdown) against the native stacks'
+drop-and-go (~150ms) — material for CLI tools and CGI shapes, invisible
+to a reused Lambda container.
+
+## Command monitoring (the event surface, both models)
+
+Command monitoring was measured on the FFI stack and built on both;
+the cross-spike comparison of the dispatch models has not been written
+until now.
+
+**The FFI stack's dispatch model** (`pymongo/native_bindings/_events.py`
+over the FFI's `MongoCommandEventHandler`): three module-level cffi
+callbacks (started/succeeded/failed) registered per client; they fire on
+the tokio workers with the GIL acquired by cffi, read the FFI's event
+structs field by field (the pointers are valid only during the
+callback), decode the command and reply from the raw BSON they already
+carry, build the standard Command{Started,Succeeded,Failed}Events, and
+fan out under the swallow-and-log contract. The zero-listener case is a
+fast path: the handler is never set and nothing is built.
+
+**The native stack's dispatch model** (the wrapper's `client_with_events`):
+ONE crossing per event — the crate's `EventHandler::callback` fires on
+the op's thread, serializes the crate's event struct to BSON with serde
+in Rust, then acquires the GIL (`Python::attach`) and makes one Python
+call with the bytes; the Python-side dispatcher decodes them, builds the
+same standard events, and fans out under the same contract. The
+zero-listener case is also a fast path.
+
+**The trade:** the native stack's boundary is leaner (one Python call
+per event, a byte buffer over the boundary) but pays a DOUBLE
+conversion (the struct serialized to BSON in Rust, then decoded back to
+a dict in Python); the FFI stack's boundary is chatty (the cffi struct
+reads per field) but its data path is shorter (the core's events carry
+raw BSON — one decode, no re-serialization). Both acquire the GIL on
+the op's thread (the worker), so the same waker-A/B consideration
+applies to both: the worker-side event work pipelines with the waits.
+The tax measurement on the FFI stack came back under the full-length
+noise band (the quotients inside the codec control's drift); the native
+stack's tax is now measured too — the sync TLS run's quotients sat in
+the same band, and the 314t knob-on run (6b2416c1, per the native stack's
+BENCHMARK_RESULTS.md) reads **~0-3% marginal**: the single-shot rows -2-3%, the threaded pairs
+flat, and the single-thread cursor row IMPROVED (1.07x vs 1.18x — the
+free-threaded event path's GIL-free dispatch makes the bridge cheaper
+there, not dearer; the row's wobble band spans it). The tax is a
+non-condition on both stacks and both interpreters. Neither stack
+implements the SDAM and pool events
+(ServerHeartbeatListener, ServerListener, TopologyListener,
+ConnectionPoolListener) — the FFI's event structs are command-shaped;
+that surface is a PYTHON-6162 core item already on the long-term
+agenda, as is the OTel export that would sit on either dispatcher.
+
+## Compressed wire protocol (zstd — the blind spot, closed on the native stack's run)
+
+Neither spike had measured compression; the native stack's branch ran
+the A/B (6b2416bb per its BENCHMARK_RESULTS.md: the full sync TLS suite
+under COMPRESSORS=zstd, both arms, 180 tests green — the transport
+correct). The read-out: the codec rows unchanged (the in-process paths
+never compress — sanity), and the compressed transport's tax is paid by
+BOTH arms nearly identically — the tiny-op rows ~25-30% slower
+(FindOneByID's base 5.5 to 4.0 MB/s: the per-message compress/negotiate
+overhead dominates at 1KB on loopback+TLS), the large-payload writes
+about -50% (the compression CPU about equals the wire savings on
+loopback), the small-doc writes flat. The native stack's RELATIVE
+position holds or improves under compression (its ingest-floor write
+rows 0.72-0.95x uncompressed, 0.81-0.97x compressed — the crate's
+compressor is relatively cheaper than the C driver's on the rows where
+the floor lives). No new accepted item on either side: compression is
+config-driven (off by default) and the tax is symmetric. The FFI
+stack's own zstd path is now verified too (the crate built with its
+zstd-compression feature — without it the crate rejects `compressors`
+at the option build, the same rejection the native stack hit): ping,
+inserts, a multi-batch cursor, and find_one all run compressed, the
+wire-protocol tax sniffs at -21% on the tiny-op ping loop (6,553 vs
+8,309 pings/s — inside the native stack's ~25-30% tiny-op band), and a
+compressors client under the fast-path gate falls through to the core's
+compressed path (the fast path's OP_MSG frames are uncompressed, so a
+compressors client never gets a pool). One residual: loopback
+understates compression's benefit — on a real network the wire-savings
+side of the ledger grows, so these numbers bound the tax, not the
+feature's value; the real-network read would be the Atlas +srv task
+with COMPRESSORS=zstd and the large/cursor rows' filter.

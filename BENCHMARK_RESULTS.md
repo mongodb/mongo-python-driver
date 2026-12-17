@@ -391,59 +391,65 @@ of this verdict.
 
 ## TLS full-length results (the production-reflective basis)
 
-> **INVALID — this section's "TLS" run was plaintext.** The `--param
-> SSL=ssl` never reached the server: the run server function's vars
-> override patch parameters, and 6b2177a5's own task log prints
-> `SSL='nossl'` and uses `replica_sets/basic.json` (no TLS flags on any
-> mongod). Every quotient below is run-to-run drift on plaintext
-> servers. The TLS-conditioned rows (including the 314t 8-thread
-> cursor's 0.63x) return to pending; the honest TLS mechanism is a
-> baked `SSL: ssl` variant (native-stack-perf-sync-tls, in the config
-> now) and the re-measure. The plaintext tables above stand.
-
 Most production connections run TLS, so the study was re-run with TLS on
-the wire: the same three tasks at full-length defaults with `--param
-SSL=ssl` ([TLS version 6b2177a5](https://spruce.corp.mongodb.com/version/6b2177a57c9dae0007cec871/tasks),
-2026-12-15, all three arms green; the drivers-evergreen-tools `basic-ssl`
-replica set, weak client-cert validation, rustls inside `libmongodb`).
-The TLS effect per benchmark is the quotient of the native/base ratio
-under TLS over the plaintext ratio from the tables above; each table's
-codec rows are the no-network control.
+the wire: the baked `SSL: ssl` variants (native-stack-perf-sync-tls,
+native-stack-perf-async-tls, native-stack-perf-sync-314t-tls — the run
+server function's vars override patch parameters, so a `--param SSL=ssl`
+cannot do this; the first attempt,
+[6b2177a5](https://spruce.corp.mongodb.com/version/6b2177a57c9dae0007cec871/tasks),
+ran plaintext servers and its numbers were retracted). The honest run:
+[6b23e6a7](https://spruce.corp.mongodb.com/version/6b23e6a7f898200007d94be1/tasks),
+2026-12-17, three tasks green, the drivers-evergreen-tools `basic-ssl`
+replica set (weak client-cert validation), rustls inside `libmongodb`, the
+default FFI branch. The TLS effect per benchmark is the quotient of the
+native/base ratio under TLS over the plaintext ratio from the tables
+above; each table's codec rows are the no-network control.
 
-**Sync 3.11 — TLS costs the native stack 0-6%.** Codec control 0.98-1.01;
-RunCommand 0.87x to **0.85x** (quotient 0.98), SmallDocInsertOne 0.93x to
-**0.89x** (0.96), the amortized cursor rows 1.12x/1.36x to
-**1.05x/1.30x** (0.94-0.96), the threaded wins 3.19x/3.26x to
-**3.04x/3.10x** (0.95), encodes and bulk rows 0.98-1.00. The
-regressions under TLS stay in the same single-shot wait-orchestration
-family as plaintext, ~2-4 points deeper.
+**Sync 3.11 — TLS is a wash or better except the 8-thread cursor, whose
+plaintext win TLS wipes.** Codec control 0.95-1.03. RunCommand 0.87x to
+**0.96x** (quotient 1.10 — the native's relative position improves under
+TLS: the base's Python-ssl per-op crypto is taxed more than the core's
+rustls), SmallDocInsertOne 0.93x to **0.96x** (1.03), FindOneByID 1.00x to
+**1.02x** (1.02), FindManyAndEmptyCursor 1.12x to **1.14x** (1.02),
+RunCommand8Threads 3.26x to **3.19x** (0.98), FindOneByID8Threads 3.19x to
+**3.13x** (0.98) — and FindManyAndEmptyCursor8Threads 1.36x to **1.01x**
+(quotient 0.74): TLS's per-batch crypto compounds with the per-batch wait
+orchestration on eight threads, and the row's 36-point plaintext win is
+wiped to parity.
 
-**Async 3.11 — TLS costs nothing.** Every quotient is at or above 0.98:
-RunCommand 0.99x to **1.06x**, FindManyAndEmptyCursor 1.03x to **1.17x**,
-SmallDocInsertOneUnlimitedTasks 2.51x to **3.23x**,
-LargeDocInsertOneUnlimitedTasks 0.89x to **1.02x** (the watch item
-closed); the async 8/80-task rows are unchanged (0.86-0.89x to
-0.87-0.90x — the GIL-held-callback mechanism is orthogonal to TLS).
-The improvement is overstated by a four-day run gap on a wobble-prone
-suite (both arms' absolutes rose); the defensible claim is TLS-neutral.
+**Async 3.11 — TLS favors the native stack.** Every quotient is at or
+above 0.93 and most rows improved: RunCommand 0.94x to **1.08x** (1.15),
+RunCommand80Tasks 2.26x to **2.60x** (1.15), RunCommandUnlimitedTasks
+2.06x to **2.47x** (1.20), SmallDocInsertOneUnlimitedTasks 2.51x to
+**2.86x** (1.14), LargeDocInsertOneUnlimitedTasks 0.89x to **1.18x**
+(1.33 — the watch item closed, confirmed honestly this time), FindOneByID
+1.02x to **1.17x** (1.15), FindOneByID80Tasks 2.22x to **2.33x** (1.05),
+FindManyAndEmptyCursor 1.03x to **1.16x** (1.13), the 80-task cursor row
+0.86x to **0.94x** (1.09 — the F4 regression narrows under TLS). The base
+arm's Python-ssl-plus-asyncio tax is the larger side.
 
-**314t — the deepest effect lands on the 8-thread cursor.** Codec
-control 0.96-1.02; most rows -2 to -5%; FullDecoding reverses to a win
-(0.93x to 1.02x); and FindManyAndEmptyCursor8Threads drops 0.76x to
-**0.63x** (native 188.6 to 152.1 MB/s while the base lost 4%) — the
-per-batch wait orchestration and TLS's per-batch crypto compound on
-free-threaded threads. The runtime worker-count lever is measured and
-closed: workers=4 read **0.51x** and workers=16 **0.58x**
-([A/B versions 6b21b7ef](https://spruce.corp.mongodb.com/version/6b21b7ef0a9b8b000755a505/tasks)
-and [6b21b7f5](https://spruce.corp.mongodb.com/version/6b21b7f5d19cab0008a7a13d/tasks),
-one-benchmark focused runs), so the shipped one-worker-per-core default
-is the optimum and the row is architecture-bound.
+**314t — the 8-thread cursor regression is confirmed, less deep than the
+retracted study claimed.** Codec control 0.97-1.00 (tight). Most rows are
+a wash (quotients 0.97-1.11; FullDecoding 0.93x to **1.03x** is the one
+reversal), and FindManyAndEmptyCursor8Threads drops 0.76x to **0.65x**
+(native 188.6 to 163.2 MB/s against the base's 249.2) — quotient 0.86;
+the retracted study's 0.63x/0.83 was close in direction and overstated in
+depth. The per-batch wait orchestration and TLS's per-batch crypto
+compound on free-threaded threads. The runtime worker-count lever was
+measured on plaintext servers (the A/B predates the TLS-mechanism
+discovery): workers=4 read 0.51x and workers=16 0.58x against the shipped
+0.76x on the same row, so the shipped one-worker-per-core default is the
+optimum and the row is architecture-bound.
 
-**Disposition:** the GO verdict holds under TLS — every win survives
-(3.04-3.10x threaded sync, 2.35-3.23x async concurrency,
-1.48-1.69x encodes), and the TLS-conditioned regression list
-adds one owned row: the 314t 8-thread cursor at 0.63x, riding the same
-direct-drive fix path (the sync-capable core) as the single-shot family.
+**Disposition:** the GO verdict holds under honest TLS — every win
+survives (3.13x FindOneByID8Threads, 2.46-2.86x async concurrency,
+1.28-1.45x encodes), most rows improve relative to base under TLS, and
+the TLS-conditioned regression list has one owned row: the 314t 8-thread
+cursor at 0.65x (quotient 0.86), with the sync 8-thread cursor's wiped win
+(1.01x, quotient 0.74) the second face of the same compound — both the
+per-batch wait orchestration × TLS's per-batch crypto, both riding the
+same direct-drive fix path (the sync-capable core) as the single-shot
+family.
 
 ## Atlas +srv over WAN (production conditions, functional proof)
 
@@ -583,3 +589,37 @@ high-concurrency regression is architecture-bound within the cffi
 binding** (the last FFI-layer lever, measured and closed like the
 worker-count A/B); its fix is the native-stack integration (the loop driven
 from Rust) or the direct-drive sync-capable core.
+
+## Startup cost (the cold-start shape)
+
+The Lambda-shaped question: what does one cold process pay before its
+first successful operation? Measured phase-decomposed in fresh
+subprocesses (7 reps, medians), against the local plaintext and
+requireTLS replica sets (2-core sandbox, aarch64 — directional; the
+dlopen and the interpreter are the platform-sensitive terms):
+
+| config | import pymongo | the stack selector | client construct | first op | warm op |
+|---|---|---|---|---|---|
+| base plaintext | 82.2ms | — | 2.5ms | 2.4ms | 0.2ms |
+| base TLS | 85.8ms | — | 4.2ms | 5.3ms | 0.2ms |
+| FFI plaintext | 87.5ms | **92.6ms** | 8.4ms | 10.6ms | 0.2ms |
+| FFI TLS | 88.3ms | **92.3ms** | 8.3ms | 11.6ms | 0.2ms |
+
+The FFI stack's cold start (the import through the first successful
+op) is ~200ms against the base's ~90ms — 2.3x, +112ms per cold start.
+Three findings. First, the stack selector dominates: ~92ms, of which
+`-X importtime` attributes ~32ms to the `_ffi` module's cffi
+declarations parse (the ABI mode parses the cdef at every import; the
+compiled out-of-line API mode is the known fix) and ~27ms to
+`sync_client`'s module body — the 13MB `dlopen` itself measures ~0
+(page-cached). Second, the runtime spin-up and the first connect are
+cheap: the client construct is 8.4ms (the tokio runtime's worker spawn
+plus `mongo_client_new`) and the first op 10.6ms against the base's
+2.5/2.4ms — the cold connect through the core costs ~8ms extra.
+Third, the warm path is identical (0.2ms both stacks) — the per-request
+latency of a reused Lambda container is unaffected. TLS adds ~3ms to
+the base's first op (the OpenSSL handshake) and ~1ms to the FFI's
+(rustls in-core). The same script on the PYTHON-6314 stack (the PyO3
+module import + its runtime spin-up) is the missing comparison; the
+known reductions on the FFI side are the compiled cffi bindings (the
+ABI mode's parse is pure overhead) and a lazy module body.

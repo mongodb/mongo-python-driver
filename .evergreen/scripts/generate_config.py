@@ -1271,6 +1271,10 @@ def _perf_include_expansions(atlas=False):
         "BENCH_FILTER",
         "RUST_LOG",
         "AFFINITY_MICRO",
+        # The compressed-wire-protocol A/B (the quick-tier zstd run):
+        # helpers_shared reads it for the client kwargs; unset means no
+        # compression (the perf baseline's shape).
+        "COMPRESSORS",
         # The -tls task's server: the microbench composes its URI's
         # tls=true + the host's CA_PEM (written to test-env.sh by
         # setup_tests.py) from it; the pytest path's TLS-detection dance

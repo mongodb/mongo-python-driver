@@ -66,7 +66,12 @@ from pymongo import (
     InsertOne,
     ReplaceOne,
 )
-from test.asynchronous import AsyncPyMongoTestCase, async_client_context, unittest
+from test.asynchronous import (
+    AsyncPyMongoTestCase,
+    _CountingCommandListener,
+    async_client_context,
+    unittest,
+)
 
 pytestmark = pytest.mark.perf
 
@@ -280,6 +285,11 @@ class PerformanceTest:
         await async_client_context.init()
         self.setup_time = time.monotonic()
         self.resources_start = _resource_sample()
+        self.events_start = (
+            _CountingCommandListener.started,
+            _CountingCommandListener.succeeded,
+            _CountingCommandListener.failed,
+        )
         _reset_rss_peak()
         if os.environ.get("TRACEMALLOC") == "1":
             tracemalloc.start()
@@ -302,10 +312,14 @@ class PerformanceTest:
             if resources_end
             else ""
         )
+        events_started = _CountingCommandListener.started - self.events_start[0]
+        events_succeeded = _CountingCommandListener.succeeded - self.events_start[1]
+        events_failed = _CountingCommandListener.failed - self.events_start[2]
+        events_note = f", events=+{events_started}/+{events_succeeded} failed=+{events_failed}"
         print(
             f"Completed {self.__class__.__name__} {megabytes_per_sec:.3f} MB/s, "
             f"MEDIAN={self.percentile(50):.3f}s, total time={duration:.3f}s, "
-            f"iterations={len(self.results)}{thread_note}"
+            f"iterations={len(self.results)}{thread_note}{events_note}"
         )
         record_metrics = [
             {
