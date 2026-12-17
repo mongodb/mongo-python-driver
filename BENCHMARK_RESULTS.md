@@ -31,11 +31,28 @@ attributions stand as mechanism knowledge: the decode-path rows'
 [6b217941c8b5790007f91995](https://spruce.corp.mongodb.com/version/6b217941c8b5790007f91995/tasks))
 and now lifted past parity by the capacity fix; closing the drain
 itself needs the crate-level batch-drain API (a driver-core change).
+**2026-12-17: the crate-level API turned out to already exist** — the
+3.10.1→3.11.0 bump (adopted 2026-12-11) shipped `mongodb::raw_batch_cursor`
+publicly (`RawBatchCursor` / `SessionRawBatchCursor` streaming `RawBatch`
+with zero-copy `doc_slices()`), and the binding now consumes it (the
+drain streams raw replies with a buffered partial batch instead of
+per-document `advance()`); the same-tier profile A/B (the trim-A/B run
+6b22c10d as the old-drain baseline, the gap-7 profile run
+[6b233b57dfc86b00076bc080](https://spruce.corp.mongodb.com/version/6b233b57dfc86b00076bc080/tasks)
+as the new): CPU flat-to-better on the drain rows (the 314t 8-thread
+row 68.3→89.2 MB/s at the profile tier, the signature's futex/memmove
+churn down, sysmalloc 0) — but the 80-task perf-host memory peak did
+NOT move (311: 3758→4258 MB, inside the recorded 3758-4510 wobble
+band; 314t: 4603→4656 flat): the per-document materialization was a
+MINOR term of the peak (the reply's bytes occupy the same per-worker
+arena high-water either way), so the high-task memory caveat stays
+OPEN with its mechanism statement corrected (see the resource
+footprint section).
 One open caveat: the async arm's high-task-count memory footprint
-(10-12x base peak on the 80-task row — two components: allocator
-retention, fixed by the harness's per-iteration trim; and the
-within-iteration crate-side materialization of large getMore replies,
-whose fix IS the RUST gap 7 batch-drain API — see the resource
+(10-12x base peak on the 80-task row — the per-op buffer churn's
+high-water in per-thread allocator caches, allocator-independent:
+glibc, `MALLOC_ARENA_MAX=2`, and jemalloc all hold it; the raw-reply
+drain did not move it either — final mechanism in the resource
 footprint section) is the async arm's remaining production caveat.
 
 ## What the combined stack is
@@ -410,11 +427,15 @@ Findings:
   scheduler presence, not CPU. The FFI stack's same-design run shows
   the STRUCTURALLY identical thread/socket shape (9/18 sync rows, the
   same socket pairs) with one exception: the 80-task arm holds 36
-  threads where the FFI holds 19 (18 workers + the loop thread) —
-  the leading hypothesis is tokio's blocking pool growing ~18 threads
-  under the 80-task fan-out (lazily reaped, alive at the end-of-test
-  sample); the harness's thread-name histogram (thread_names) and the
-  `--param RDRIVER_WORKER_THREADS=8` A/B confirm it.
+  threads where the FFI holds 19 (18 workers + the loop thread).
+  CONFIRMED by the workers=8 A/B
+  ([6b2330387cdc670007254f04](https://spruce.corp.mongodb.com/version/6b2330387cdc670007254f04/tasks),
+  `--param RDRIVER_WORKER_THREADS=8`): the 80-task native arm drops
+  36 -> 20 threads (3.11) / 52 -> 23 (3.14t), and the thread-name
+  histogram reads `pythonx2,tokio-rt-workerx18` (3.11) / `x21`
+  (3.14t) — 8 core workers plus a 10-13-thread blocking pool (tokio
+  names both groups the same), exactly the runtime structure the
+  default config was scaling with num_cpus.
 - **Sockets:** modest and structured. Single-connection rows: 7 vs 10
   (the native pool holds a few more). At 80 tasks the picture flips:
   38 vs 28 — the native pool serves the task fan-out from fewer
@@ -444,8 +465,40 @@ Findings:
   where the base shares one raw message buffer per batch. This is
   RUST gap 7's memory face (the same per-document materialization
   that costs the drain CPU); the fix is the crate-level batch-drain
-  API (hand the raw reply bytes over; a driver-core change), not an
-  allocator change.
+  API (hand the raw reply bytes over), not an allocator change —
+  2026-12-17 CORRECTION: the API shipped in the crate 3.11.0 and the
+  binding consumes it (gap 7's entry), but the same-tier profile A/B
+  MEASURED the peak unchanged (311 3758→4258 MB in the wobble band,
+  314t 4603→4656) — the per-document materialization was a minor
+  term; and the allocator lever is refuted too (jemalloc holds the
+  same peak — gap 7's entry): the peak's dominant component is the
+  per-op buffer CHURN VOLUME (~2.2 GB/iteration at 80 tasks through
+  per-thread allocator caches; the base reuses one buffer per
+  connection), and the caveat stays OPEN with that
+  mechanism (the A/B pins it
+  further: the memory is
+  thread-INSENSITIVE — 4x fewer tokio workers moved the 80-task peak
+  only 4346 -> 3685 MB on 3.11 (3.14t held ~4319), still ~9x base, so
+  the excess is per-task/per-op allocation, not per-thread allocator
+  state. And at the A/B's thread counts the FFI contrast is now
+  equal-threads: the FFI's 80-task row holds ~1.7GB at 19 threads
+  where PyO3 holds ~3.7GB at 20 — the difference is the PyO3
+  boundary's per-op object materialization, not the shared runtime.
+  One wrinkle, ROOT-CAUSED (isolated probe, no driver): on 3.14t the
+  end-of-test RSS stays at 1867 MB despite the per-iteration trim
+  (3.11: 342 MB). The free-threaded build replaces pymalloc with
+  mimalloc — object memory lives in mimalloc's own mmap'd segments
+  (invisible to `mallinfo2`, which reports arena=0), freed pages are
+  retained by default (not purged on any timer within 3s), and
+  `malloc_trim` cannot reach them. An isolated probe allocating ~1GB
+  of dicts and freeing it holds 679 MB on 3.14t through free+trim+3s,
+  and drops to 20 MB immediately with `MIMALLOC_PURGE_DELAY=0` (3.11:
+  18 MB either way). So the 3.14t end sample is allocator retention,
+  not a leak — the driver's glibc side is released (2.3 MB in use on
+  that row). If honest end-of-test samples ever matter for the 314t
+  tasks, `MIMALLOC_PURGE_DELAY=0` in the task env would collapse the
+  number without moving the per-test peak; it is deliberately NOT set
+  so the benchmarks model mimalloc's default behavior.
 
 ## Atlas +srv experiment (WAN, 2026-12-16)
 
@@ -555,7 +608,9 @@ Findings:
   cause: `_decode_all` on the benchmark's own tweet batches measures
   0.95x (rust/c) locally on 3.14t. Closing the gap needs a crate-level
   batch-drain API (hand out the raw getMore reply without per-document
-  Rust awaits) — a driver-core change, recorded as RUST gap 7. The
+  Rust awaits) — recorded as RUST gap 7 (2026-12-17: shipped in the
+  crate 3.11.0 as `raw_batch_cursor` and consumed by the binding —
+  gap 7's entry). The
   post-stripe Evergreen run
   ([6b216e5c7c9dae0007ce62ef](https://spruce.corp.mongodb.com/version/6b216e5c7c9dae0007ce62ef/tasks),
   2026-12-15, fixed sampling: 25 Hz non-blocking `--threads`, zero
@@ -660,6 +715,23 @@ win, and the arm has no regressions of its own.
    machinery per se; closing it would require a synchronous socket
    fast path outside tokio in the Rust core (a driver-core
    architecture change, out of scope for the bindings).
+   **2026-12-17, the wait decomposition MEASURED (the three-way
+   waitbench, loopback ping, one pooled connection, block_on per op —
+   /tmp/opencode/waitbench):** the C-driver model's advantage does not
+   exist — std blocking socket inline 141.0 us/op vs tokio
+   block_on-per-op 145.0-149.7 (workers 1/2/8 flat) — the park+wake
+   hop is 4-8 us, NOT the lever; a synchronous-socket fast path would
+   recover ~nothing. The crate's op machinery (server selection +
+   pool checkout + command assembly) adds ~18 us over the tokio floor
+   (crate ping 165.4 vs the 146.8 tokio-floor), and the crate's ping
+   BEATS the base's (165.4 vs 190.6 — the base's own single-shot
+   machinery costs more). Local insert_one parity: 420.9 vs 428.9 us
+   (0.98x) — the perf-host 0.91x is the ~20-35 us client-side tax
+   held constant while the host's faster RTT/journal wait shrinks the
+   denominator. Ceiling for ANY core change on this family: ~5-9%;
+   the recoverable slice is the crate's ~18 us op-machinery tax (a
+   pool/selection fast path), not the socket model. The accepted
+   list's framing stands with this measured decomposition.
 3. **Free-threaded arm (3.14t): RESOLVED — no regressions of its own.**
    Every below-parity row on the arm carries the accepted 3.11 causes
    (wait orchestration, crate-ingest floor): LargeDocBulkInsert 0.87x,
@@ -677,8 +749,10 @@ win, and the arm has no regressions of its own.
      RUST gap 6; the 8-thread row park-bound on both arms with the
      native delta in drain allocator + locking, the single-thread row
      decode+drain-bound) — that mechanism stands, and closing it (the
-     crate-level batch-drain API, RUST gap 7, a driver-core change)
-     is the lever to push the rows higher, not a parity condition.
+     crate-level batch-drain API, RUST gap 7 — 2026-12-17: shipped in
+     the crate 3.11.0 and now consumed by the binding, see gap 7's
+     entry) is the lever to push the rows higher, not a parity
+     condition.
    - **Decode rows:** FlatDecoding/FullDecoding at parity (1.01x /
      1.00x) — the stripe capacity, see the profile attributions.
    - **Stripe-lock convoy:** priced and closed — after the
@@ -732,11 +806,14 @@ at 2048 slots the rows re-measure as wins, and the drain remains the
 named lever (RUST gap 7) rather than a parity condition. Conditions
 carried into PYTHON-6162: the accepted-regression list above (the
 crate-ingest floor, RUST gap 6 — a driver-core change to lift; the
-single-shot wait family; the async high-task memory finding, whose
-within-iteration component's fix is the gap-7 batch-drain API), the
-cursor batch-drain API (RUST gap 7 —
-lifts the cursor rows further and bounds the high-task memory; not a
-parity condition), the T3
+single-shot wait family; the async high-task memory finding —
+OPEN, final mechanism 2026-12-17: the peak is per-op buffer churn
+volume through per-thread allocator caches (allocator-independent —
+glibc, arena-cap, and jemalloc all hold it; the raw-reply drain does
+not move it); the fix is core-side buffer reuse), the
+cursor batch-drain API (RUST gap 7 — shipped in the crate 3.11.0 and
+consumed by the binding; the perf-trio rerun prices the MB/s rows on
+the final code), the T3
 bulkWrite and T5 cursor-attribution tickets, and the
 fork-safety/GridFS/TLS RUST tickets.
 
@@ -805,33 +882,71 @@ The `_rdriver` spike accepts these regressions relative to pymongo:
    prototype already removed the binding-side copy; the verification
    rerun prices the floor at 0.81-0.94x). Title: "Accept pre-encoded
    command bodies for batched writes (zero-copy ingest in the core)".
-7. **Crate batch-drain API for cursors:** the binding's `next_batch`
-   drains the crate's cursor one document at a time
-   (`advance().await` + copy per doc) to assemble the contiguous BSON
-   buffer `_rbson` decodes — the read-side twin of gap 6. Accepted in
-   the record as the spike's caveat, with TWO priced faces:
-   - **CPU:** the drain's per-document assembly costs the cursor rows
-     their non-headline ratios (the 2048-slot cache lifted the rows to
-     wins — 1.16x/1.16x under TLS; the drain remains the lever to push
-     them higher).
-   - **Memory:** the crate materializes each cursor's whole getMore
-     reply as per-document `RawDocumentBuf` allocations, so high-task
-     async concurrency (80 tasks x the ~12MB reply the server sends in
-     one batch) peaks ~4.5GB — 10-12x the base's footprint (which
-     shares one raw message buffer per batch). The binding's own
-     in-use is clean (11 MB at test end); the retention component was
-     the allocator (fixed: the harnesses trim between iterations). The
-     peak's fix is this gap's API, not an allocator change. **The
-     cross-stack data point prices the memory payoff:** the FFI
-     stack's same-design resource run (the PYTHON-6301 session's
-     [6b22e6229773b0000757f5e9](https://spruce.corp.mongodb.com/version/6b22e6229773b0000757f5e9/tasks)
-     async run, the matching plaintext subset) measured the same row
-     at **1694 MB** over the same ~350-370 MB base — the FFI's
-     GIL-held batch decode runs in Python against the batch buffer,
-     while the PyO3 core's per-task reply copies hold ~2.5x more at
-     that concurrency. The batch-drain API's payoff is memory AND CPU.
-   Title: "Surface a raw getMore batch
-   (contiguous buffer) on Cursor / Cursor stream".
+7. **Crate batch-drain API for cursors:** RESOLVED IN THE SPIKE
+   (2026-12-17). The binding's `next_batch` used to drain the crate's
+   cursor one document at a time (`advance().await` + copy per doc) to
+   assemble the contiguous BSON buffer `_rbson` decodes — the
+   read-side twin of gap 6. The crate-level API this gap asked for
+   SHIPPED in the mongodb crate 3.11.0 (the bump adopted 2026-12-11
+   brought it in after the gap was framed on 3.10.1):
+   `mongodb::raw_batch_cursor` exposes `RawBatchCursor` /
+   `SessionRawBatchCursor` streaming `RawBatch` (the raw getMore reply
+   as one `RawDocumentBuf`) with zero-copy `doc_slices()`. The binding
+   now streams raw replies and buffers a partially-consumed reply
+   (reply + doc offset) across `next_batch` calls, preserving the
+   512-doc per-call cap without per-document materialization inside
+   the crate. Two priced faces, local A/B (12-iter medians, noisy
+   2-core host — the Evergreen rerun is the authoritative pricing):
+   - **CPU:** flat-to-better — local (12-iter medians, noisy 2-core
+     host): sync cursor rows 0.98-1.00x (195.3→192.0 single-thread,
+     143.4→143.5 8-thread), async 0.93-0.97x (196.5→183.5 single-task,
+     137.7→132.9 8-task). Same-tier profile-run A/B on the perf host
+     (old = the trim-A/B run 6b22c10d, new = the gap-7 profile run
+     [6b233b57dfc86b00076bc080](https://spruce.corp.mongodb.com/version/6b233b57dfc86b00076bc080/tasks)):
+     the 314t 8-thread row 68.3→89.2 MB/s (+31%), the 311 8-thread
+     row 83.8→76.8 (run wobble), the async 80-task row 72.7→68.6 (311)
+     and 97.6→102.5 (314t) — flat within noise, better on 314t. The
+     profile signature improved as designed: futex lock+unlock ~12%
+     (was 8-12% wait-leaf PLUS that), `sysmalloc`/`mprotect` 0 (the
+     drain's allocator churn gone), `memmove` 3.6-4.6% (the doc-byte
+     copies into the output buffer, the one remaining copy), decode
+     (`get_value_with_raw_array` 21-35% inclusive) + Python GC/dict
+     work now dominant.
+   - **Memory:** small-scale better, the headline row NOT moved. Local
+     (3GB host): mem80's 80-task repro arena 197→101 MB (halved),
+     threads 45→35; perf-suite peaks −7..−11%. The perf host's
+     80-task async peak: 311 3758→4258 MB (inside the recorded
+     3758/4346/4510 run-wobble band), 314t 4603→4656 — UNCHANGED. The
+     ledger-era attribution ("the crate materializes the whole reply
+     per-document; the raw reply collapses the peak") was WRONG on
+     magnitude: the per-doc `RawDocumentBuf`s and the raw reply occupy
+     the same bytes through the same per-worker glibc arenas — the
+     allocation-count reduction is worth the local halving and the
+     CPU signature, not the peak. The 80-task peak's dominant
+     component remains the per-op live set (reply + output buffer +
+     decode intermediates per concurrent cursor) multiplied through
+     the per-worker arena high-water — the FFI contrast (1.7 GB at
+     equal thread counts) stands as the unexplained residual. OPEN,
+     carried to PYTHON-6162 with the corrected mechanism.
+   - **The allocator lever is REFUTED (2026-12-17, jemalloc A/B
+     6b2342d9be41160007b48344):** a feature-gated `jemallocator`
+     build of `_rdriver` (the `RDRIVER_JEMALLOC=1` profile A/B)
+     holds the same peak — 311 4258→4489 MB, 314t 4656→4825 (both
+     inside the wobble bands), with HIGHER end-RSS (503 vs 310 MB,
+     jemalloc's own cache retention) and a CPU signal that dies
+     against this tier's ±25% single-pass wobble (the 80-task BASE
+     row wobbled 63.5→80.5 across the same runs). Three allocator
+     configurations have now held the peak (glibc,
+     `MALLOC_ARENA_MAX=2`, jemalloc): the peak is CHURN VOLUME —
+     ~2.8 MB fresh message buffers x ~10 getMores x 80 concurrent
+     cursors ≈ 2.2 GB per iteration through per-thread allocator
+     caches — not retention policy. The base reuses one buffer per
+     connection; the fix is core-side buffer reuse (PYTHON-6162).
+     The `jemalloc` feature stays in `rust/driver` (default-off,
+     inert) as the documented knob; the record's builds stay glibc.
+   Title: was "Surface a raw getMore batch (contiguous buffer) on
+   Cursor / Cursor stream" — SHIPPED (crate 3.11.0), consumed by the
+   binding; the memory face's residual is the PYTHON-6162 item.
 
 ## Evergreen runbook
 
