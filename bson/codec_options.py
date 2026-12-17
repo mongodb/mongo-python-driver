@@ -286,10 +286,12 @@ if TYPE_CHECKING:
             datetime_conversion: int | None = ...,
         ) -> CodecOptions[_DocumentType]:
             """Create a new :class:`CodecOptions` instance."""
+            ...
 
         # CodecOptions API
         def with_options(self, **kwargs: Any) -> CodecOptions[Any]:
             """Make a copy of this CodecOptions, overriding some options."""
+            ...
 
         def _arguments_repr(self) -> str: ...
 
