@@ -65,5 +65,15 @@ export DB_IP="$MONGODB_URI"
 export COMPRESSORS="${COMPRESSORS:-zstd}"
 export BENCH_FILTER="${BENCH_FILTER:-TestLargeDoc or TestFindManyAndEmptyCursor}"
 
-echo "Benchmark knobs: COMPRESSORS=$COMPRESSORS BENCH_FILTER=$BENCH_FILTER"
+# The quick tier by default, and not only for speed: the cluster is an
+# M10 with a fixed 10GB disk (the setup script hardcodes diskSizeGB) and
+# the WAN run is RTT-dominated anyway — the 60s floors fit 3-11 of 100
+# iterations, so 10 iterations is the same effective sample at a tenth
+# of the write volume. The first full-length attempt filled the disk
+# mid-run and Atlas blocked the writes (DiskUseThresholdExceeded).
+export NUM_ITERATIONS="${NUM_ITERATIONS:-10}"
+export MIN_ITERATION_TIME="${MIN_ITERATION_TIME:-3}"
+export MAX_ITERATION_TIME="${MAX_ITERATION_TIME:-6}"
+
+echo "Benchmark knobs: COMPRESSORS=$COMPRESSORS BENCH_FILTER=$BENCH_FILTER NUM_ITERATIONS=$NUM_ITERATIONS"
 bash .evergreen/scripts/native_stack_full_perf.sh
