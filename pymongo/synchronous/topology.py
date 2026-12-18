@@ -46,7 +46,7 @@ from pymongo.errors import (
 )
 from pymongo.hello import Hello
 from pymongo.lock import _cond_wait, _create_condition, _create_lock
-from pymongo.logger import _SERVER_SELECTION_LOGGER, _is_debug_enabled
+from pymongo.logger import _SDAM_LOGGER, _SERVER_SELECTION_LOGGER, _is_debug_enabled
 from pymongo.server_description import ServerDescription
 from pymongo.server_selectors import (
     Selection,
@@ -96,6 +96,7 @@ class Topology(_AgnosticTopologyBase[Pool, Server]):
         """Initialize a :class:`Topology` from the given settings."""
         super().__init__(topology_settings)
         self._lock = _create_lock()
+        self._cleanup_lock = _create_lock()
         self._condition = _create_condition(
             self._lock, self._settings.condition_class if _IS_SYNC else None
         )
@@ -154,7 +155,19 @@ class Topology(_AgnosticTopologyBase[Pool, Server]):
             with self._lock:
                 # Close servers and clear the pools.
                 for server in self._servers.values():
-                    server.close()
+                    if _IS_SYNC:
+                        # Executor threads do not survive fork, so close()
+                        # joins instantly and closes the raw sockets.
+                        server.close()
+                    else:
+                        # The monitor tasks belong to the parent's event loop
+                        # and never stop in the child: each join would burn
+                        # its timeout for nothing. Signal only.
+                        server.signal_close()
+                        # Unlike close(), signal_close() never resets the
+                        # monitor pools: the parent's sockets stay open in
+                        # the child.
+                        server._monitor.reset_pools()
                 # Reset the session pool to avoid duplicate sessions in
                 # the child process.
                 self._session_pool.reset()
@@ -191,7 +204,8 @@ class Topology(_AgnosticTopologyBase[Pool, Server]):
         else:
             server_timeout = server_selection_timeout
 
-        # Cleanup any completed monitor tasks safely
+        # Sync cleans up on the heartbeat thread (on_change); a user thread
+        # here would inherit seconds of monitor joins per operation.
         if not _IS_SYNC and self._monitor_tasks:
             self.cleanup_monitors()
 
@@ -405,9 +419,10 @@ class Topology(_AgnosticTopologyBase[Pool, Server]):
             td_old.topology_type == TOPOLOGY_TYPE.Unknown
             and self._description.topology_type not in SRV_POLLING_TOPOLOGIES
         ):
-            self._srv_monitor.close()
-            if not _IS_SYNC:
-                self._monitor_tasks.append(self._srv_monitor)
+            # Signal only: close() joins, and on_srv_update() needs this lock.
+            # cleanup_monitors() joins after the lock is released.
+            self._srv_monitor.signal_close()
+            self._monitor_tasks.append(self._srv_monitor)
 
         # Wake anything waiting in select_servers().
         self._condition.notify_all()
@@ -431,6 +446,9 @@ class Topology(_AgnosticTopologyBase[Pool, Server]):
             # that didn't include this server.
             if self._opened and self._description.has_server(server_description.address):
                 self._process_change(server_description, reset_pool, interrupt_connections)
+        # Drain the monitors removed in this change. The join must not hold
+        # the lock (PYTHON-6168).
+        self.cleanup_monitors()
         # Clear the pool from a failed heartbeat, done outside the lock to avoid blocking on
         # connection close.
         if reset_pool:
@@ -454,6 +472,9 @@ class Topology(_AgnosticTopologyBase[Pool, Server]):
         with self._lock:
             if self._opened:
                 self._process_srv_update(seedlist)
+        # Drain the monitors removed in this change. The join must not hold
+        # the lock (PYTHON-6168).
+        self.cleanup_monitors()
 
     def get_primary(self) -> _Address | None:
         """Return primary's address or None."""
@@ -524,9 +545,10 @@ class Topology(_AgnosticTopologyBase[Pool, Server]):
         with self._lock:
             old_td = self._description
             for server in self._servers.values():
-                server.close()
-                if not _IS_SYNC:
-                    self._monitor_tasks.append(server._monitor)
+                # Signal the executors. Joining them here would block on
+                # on_change(), which needs this lock.
+                self._monitor_tasks.append(server._monitor)
+                server.signal_close()
 
             # Mark all servers Unknown.
             self._description = self._description.reset()
@@ -536,12 +558,15 @@ class Topology(_AgnosticTopologyBase[Pool, Server]):
 
             # Stop SRV polling thread.
             if self._srv_monitor:
-                self._srv_monitor.close()
-                if not _IS_SYNC:
-                    self._monitor_tasks.append(self._srv_monitor)
+                self._srv_monitor.signal_close()
+                self._monitor_tasks.append(self._srv_monitor)
 
             self._opened = False
             self._closed = True
+
+        # Wait for any in-flight cleanup, then close every signaled monitor.
+        with self._cleanup_lock:
+            self._drain_monitors()
 
         # Publish only after releasing the lock.
         if self._sdam._publish_tp:
@@ -711,20 +736,52 @@ class Topology(_AgnosticTopologyBase[Pool, Server]):
 
         for address, server in list(self._servers.items()):
             if not self._description.has_server(address):
-                # Update our state before closing: close() can cancel the
-                # calling task, so the stale server must be recorded as
-                # removed before close() runs, not after (PYTHON-6226).
-                if not _IS_SYNC:
-                    self._monitor_tasks.append(server._monitor)
+                # Record before signaling: signal_close() may be cancelled
+                # before returning (PYTHON-6226). Joins happen in cleanup_monitors().
+                self._monitor_tasks.append(server._monitor)
                 self._servers.pop(address)
-                server.close()
+                server.signal_close()
 
     def cleanup_monitors(self) -> None:
-        """Wait for server monitor tasks to complete and remove them."""
-        tasks = []
-        try:
-            while self._monitor_tasks:
-                tasks.append(self._monitor_tasks.pop())
-        except IndexError:
-            pass
-        asyncio.gather(*[t.join() for t in tasks], return_exceptions=True)  # type: ignore[func-returns-value]
+        """Close monitors signaled earlier while the topology lock was held.
+
+        Concurrent callers return immediately because a running cleanup drains
+        the queue before releasing the lock. Always call this with the topology
+        lock released. A monitor being joined may itself be blocked acquiring
+        the lock.
+        """
+        if _IS_SYNC:
+            # locked() plus acquire is not atomic across threads: a monitor
+            # can pass the check, then block while close's cleanup joins it.
+            if not self._cleanup_lock.acquire(blocking=False):  # type: ignore[call-arg]
+                return
+            try:
+                self._drain_monitors()
+            finally:
+                self._cleanup_lock.release()
+        else:
+            # locked() plus acquire is atomic within a single event loop.
+            if self._cleanup_lock.locked():
+                return
+            with self._cleanup_lock:
+                self._drain_monitors()
+
+    def _drain_monitors(self) -> None:
+        failed: list[MonitorBase] = []
+        while self._monitor_tasks:
+            monitor = self._monitor_tasks.pop()
+            try:
+                monitor.close()
+            except asyncio.CancelledError:
+                # Preserve this monitor and any earlier failures for a
+                # later cleanup.
+                self._monitor_tasks.extend(failed)
+                self._monitor_tasks.append(monitor)
+                raise
+            except Exception:
+                # One monitor failing to stop must not block the rest. Keep
+                # it queued so a later cleanup retries, and say so.
+                _SDAM_LOGGER.exception("Failed to close monitor %r", monitor)
+                failed.append(monitor)
+        # Re-append after the loop: inside it, this would retry forever.
+        self._monitor_tasks.extend(failed)
