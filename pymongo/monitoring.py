@@ -620,16 +620,7 @@ class _CommandEvent:
 
 
 class CommandStartedEvent(_CommandEvent):
-    """Event published when a command starts.
-
-    :param command: The command document.
-    :param database_name: The name of the database this command was run against.
-    :param request_id: The request id for this operation.
-    :param connection_id: The address (host, port) of the server this command
-        was sent to.
-    :param operation_id: An optional identifier for a series of related events.
-    :param service_id: The service_id this command was sent to, or ``None``.
-    """
+    """Event published when a command starts."""
 
     __slots__ = ("__cmd",)
 
@@ -643,7 +634,16 @@ class CommandStartedEvent(_CommandEvent):
         service_id: ObjectId | None = None,
         server_connection_id: int | None = None,
     ) -> None:
-        """Initialize the event with the command document."""
+        """Event published when a command starts.
+
+        :param command: The command document.
+        :param database_name: The name of the database this command was run against.
+        :param request_id: The request id for this operation.
+        :param connection_id: The address (host, port) of the server this command
+            was sent to.
+        :param operation_id: An optional identifier for a series of related events.
+        :param service_id: The service_id this command was sent to, or ``None``.
+        """
         if not command:
             raise ValueError(f"{command!r} is not a valid command")
         # Command name must be first key.
@@ -683,18 +683,7 @@ class CommandStartedEvent(_CommandEvent):
 
 
 class CommandSucceededEvent(_CommandEvent):
-    """Event published when a command succeeds.
-
-    :param duration: The command duration as a datetime.timedelta.
-    :param reply: The server reply document.
-    :param command_name: The command name.
-    :param request_id: The request id for this operation.
-    :param connection_id: The address (host, port) of the server this command
-        was sent to.
-    :param operation_id: An optional identifier for a series of related events.
-    :param service_id: The service_id this command was sent to, or ``None``.
-    :param database_name: The database this command was sent to, or ``""``.
-    """
+    """Event published when a command succeeds."""
 
     __slots__ = ("__duration_micros", "__reply")
 
@@ -710,7 +699,18 @@ class CommandSucceededEvent(_CommandEvent):
         database_name: str = "",
         server_connection_id: int | None = None,
     ) -> None:
-        """Initialize the event with the command's reply."""
+        """Event published when a command succeeds.
+
+        :param duration: The command duration as a datetime.timedelta.
+        :param reply: The server reply document.
+        :param command_name: The command name.
+        :param request_id: The request id for this operation.
+        :param connection_id: The address (host, port) of the server this command
+            was sent to.
+        :param operation_id: An optional identifier for a series of related events.
+        :param service_id: The service_id this command was sent to, or ``None``.
+        :param database_name: The database this command was sent to, or ``""``.
+        """
         super().__init__(
             command_name,
             request_id,
@@ -748,18 +748,7 @@ class CommandSucceededEvent(_CommandEvent):
 
 
 class CommandFailedEvent(_CommandEvent):
-    """Event published when a command fails.
-
-    :param duration: The command duration as a datetime.timedelta.
-    :param failure: The server reply document.
-    :param command_name: The command name.
-    :param request_id: The request id for this operation.
-    :param connection_id: The address (host, port) of the server this command
-        was sent to.
-    :param operation_id: An optional identifier for a series of related events.
-    :param service_id: The service_id this command was sent to, or ``None``.
-    :param database_name: The database this command was sent to, or ``""``.
-    """
+    """Event published when a command fails."""
 
     __slots__ = ("__duration_micros", "__failure")
 
@@ -775,7 +764,18 @@ class CommandFailedEvent(_CommandEvent):
         database_name: str = "",
         server_connection_id: int | None = None,
     ) -> None:
-        """Initialize the event with the command's failure."""
+        """Event published when a command fails.
+
+        :param duration: The command duration as a datetime.timedelta.
+        :param failure: The server reply document.
+        :param command_name: The command name.
+        :param request_id: The request id for this operation.
+        :param connection_id: The address (host, port) of the server this command
+            was sent to.
+        :param operation_id: An optional identifier for a series of related events.
+        :param service_id: The service_id this command was sent to, or ``None``.
+        :param database_name: The database this command was sent to, or ``""``.
+        """
         super().__init__(
             command_name,
             request_id,
@@ -826,18 +826,18 @@ class _PoolEvent:
 
 
 class PoolCreatedEvent(_PoolEvent):
-    """Published when a Connection Pool is created.
-
-    :param address: The address (host, port) pair of the server this Pool is
-       attempting to connect to.
-
-    .. versionadded:: 3.9
-    """
+    """Published when a Connection Pool is created."""
 
     __slots__ = ("__options",)
 
     def __init__(self, address: _Address, options: dict[str, Any]) -> None:
-        """Initialize the event with the pool's options."""
+        """Create an event published when a Connection Pool is created.
+
+        :param address: The address (host, port) pair of the server this Pool is
+           attempting to connect to.
+
+        .. versionadded:: 3.9
+        """
         super().__init__(address)
         self.__options = options
 
@@ -864,16 +864,7 @@ class PoolReadyEvent(_PoolEvent):
 
 
 class PoolClearedEvent(_PoolEvent):
-    """Published when a Connection Pool is cleared.
-
-    :param address: The address (host, port) pair of the server this Pool is
-       attempting to connect to.
-    :param service_id: The service_id this command was sent to, or ``None``.
-    :param interrupt_connections: True if all active connections were interrupted by the Pool during
-       clearing.
-
-    .. versionadded:: 3.9
-    """
+    """Published when a Connection Pool is cleared."""
 
     __slots__ = ("__interrupt_connections", "__service_id")
 
@@ -883,7 +874,16 @@ class PoolClearedEvent(_PoolEvent):
         service_id: ObjectId | None = None,
         interrupt_connections: bool = False,
     ) -> None:
-        """Initialize the event with the pool's address."""
+        """Create an event published when a Connection Pool is cleared.
+
+        :param address: The address (host, port) pair of the server this Pool is
+           attempting to connect to.
+        :param service_id: The service_id this command was sent to, or ``None``.
+        :param interrupt_connections: True if all active connections were interrupted by the Pool
+           during clearing.
+
+        .. versionadded:: 3.9
+        """
         super().__init__(address)
         self.__service_id = service_id
         self.__interrupt_connections = interrupt_connections
@@ -1053,20 +1053,20 @@ class ConnectionReadyEvent(_ConnectionDurationEvent):
 
 
 class ConnectionClosedEvent(_ConnectionIdEvent):
-    """Published when a Connection is closed.
-
-    :param address: The address (host, port) pair of the server this
-       Connection is attempting to connect to.
-    :param connection_id: The integer ID of the Connection in this Pool.
-    :param reason: A reason explaining why this connection was closed.
-
-    .. versionadded:: 3.9
-    """
+    """Published when a Connection is closed."""
 
     __slots__ = ("__reason",)
 
     def __init__(self, address: _Address, connection_id: int, reason: str):
-        """Initialize the event with the connection's close reason."""
+        """Create an event published when a Connection is closed.
+
+        :param address: The address (host, port) pair of the server this
+           Connection is attempting to connect to.
+        :param connection_id: The integer ID of the Connection in this Pool.
+        :param reason: A reason explaining why this connection was closed.
+
+        .. versionadded:: 3.9
+        """
         super().__init__(address, connection_id)
         self.__reason = reason
 
@@ -1100,19 +1100,19 @@ class ConnectionCheckOutStartedEvent(_ConnectionEvent):
 
 
 class ConnectionCheckOutFailedEvent(_ConnectionDurationEvent):
-    """Published when the driver's attempt to check out a connection fails.
-
-    :param address: The address (host, port) pair of the server this
-       Connection is attempting to connect to.
-    :param reason: A reason explaining why connection check out failed.
-
-    .. versionadded:: 3.9
-    """
+    """Published when the driver's attempt to check out a connection fails."""
 
     __slots__ = ("__reason",)
 
     def __init__(self, address: _Address, reason: str, duration: float | None) -> None:
-        """Initialize the event with the connection check out's failure reason."""
+        """Create an event published when the driver's attempt to check out a connection fails.
+
+        :param address: The address (host, port) pair of the server this
+           Connection is attempting to connect to.
+        :param reason: A reason explaining why connection check out failed.
+
+        .. versionadded:: 3.9
+        """
         super().__init__(address=address, connection_id=0, duration=duration)
         self.__reason = reason
 
@@ -1180,10 +1180,7 @@ class _ServerEvent:
 
 
 class ServerDescriptionChangedEvent(_ServerEvent):
-    """Published when server description changes.
-
-    .. versionadded:: 3.3
-    """
+    """Published when server description changes."""
 
     __slots__ = ("__new_description", "__previous_description")
 
@@ -1193,7 +1190,10 @@ class ServerDescriptionChangedEvent(_ServerEvent):
         new_description: ServerDescription,
         *args: Any,
     ) -> None:
-        """Initialize the event with the server's descriptions."""
+        """Create an event published when server description changes.
+
+        .. versionadded:: 3.3
+        """
         super().__init__(*args)
         self.__previous_description = previous_description
         self.__new_description = new_description
@@ -1239,8 +1239,7 @@ class TopologyEvent:
 
     __slots__ = ("__topology_id",)
 
-    def __init__(self, topology_id: ObjectId) -> None:
-        """Initialize the event with the topology's id."""
+    def __init__(self, topology_id: ObjectId) -> None:  # noqa: D107
         self.__topology_id = topology_id
 
     @property
@@ -1254,10 +1253,7 @@ class TopologyEvent:
 
 
 class TopologyDescriptionChangedEvent(TopologyEvent):
-    """Published when the topology description changes.
-
-    .. versionadded:: 3.3
-    """
+    """Published when the topology description changes."""
 
     __slots__ = ("__new_description", "__previous_description")
 
@@ -1267,7 +1263,10 @@ class TopologyDescriptionChangedEvent(TopologyEvent):
         new_description: TopologyDescription,
         *args: Any,
     ) -> None:
-        """Initialize the event with the topology's descriptions."""
+        """Create an event published when the topology description changes.
+
+        .. versionadded:: 3.3
+        """
         super().__init__(*args)
         self.__previous_description = previous_description
         self.__new_description = new_description
@@ -1344,10 +1343,7 @@ class ServerHeartbeatStartedEvent(_ServerHeartbeatEvent):
 
 
 class ServerHeartbeatSucceededEvent(_ServerHeartbeatEvent):
-    """Fired when the server heartbeat succeeds.
-
-    .. versionadded:: 3.3
-    """
+    """Fired when the server heartbeat succeeds."""
 
     __slots__ = ("__duration", "__reply")
 
@@ -1358,7 +1354,10 @@ class ServerHeartbeatSucceededEvent(_ServerHeartbeatEvent):
         connection_id: _Address,
         awaited: bool = False,
     ) -> None:
-        """Initialize the event with the heartbeat's reply."""
+        """Create an event fired when the server heartbeat succeeds.
+
+        .. versionadded:: 3.3
+        """
         super().__init__(connection_id, awaited)
         self.__duration = duration
         self.__reply = reply
@@ -1394,17 +1393,19 @@ class ServerHeartbeatSucceededEvent(_ServerHeartbeatEvent):
 
 
 class ServerHeartbeatFailedEvent(_ServerHeartbeatEvent):
-    """Fired when the server heartbeat fails, either with an "ok: 0" or a socket exception.
-
-    .. versionadded:: 3.3
-    """
+    """Fired when the server heartbeat fails, either with an "ok: 0" or a socket exception."""
 
     __slots__ = ("__duration", "__reply")
 
     def __init__(
         self, duration: float, reply: Exception, connection_id: _Address, awaited: bool = False
     ) -> None:
-        """Initialize the event with the heartbeat's failure."""
+        """Create an event fired when the server heartbeat fails.
+
+        The failure is either an "ok: 0" reply or a socket exception.
+
+        .. versionadded:: 3.3
+        """
         super().__init__(connection_id, awaited)
         self.__duration = duration
         self.__reply = reply

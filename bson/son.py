@@ -43,12 +43,7 @@ _T = TypeVar("_T")
 
 
 class SON(dict[_Key, _Value]):
-    """SON data.
-
-    A subclass of dict that maintains ordering of keys and provides a
-    few extra niceties for dealing with SON. SON provides an API
-    similar to collections.OrderedDict.
-    """
+    """SON data."""
 
     __keys: list[Any]
 
@@ -57,7 +52,12 @@ class SON(dict[_Key, _Value]):
         data: Mapping[_Key, _Value] | Iterable[tuple[_Key, _Value]] | None = None,
         **kwargs: Any,
     ) -> None:
-        """Initialize a SON with the given data and keyword arguments."""
+        """SON data.
+
+        A subclass of dict that maintains ordering of keys and provides a
+        few extra niceties for dealing with SON. SON provides an API
+        similar to collections.OrderedDict.
+        """
         self.__keys = []
         dict.__init__(self)
         self.update(data)
@@ -137,7 +137,11 @@ class SON(dict[_Key, _Value]):
         super().clear()
 
     def setdefault(self, key: _Key, default: _Value) -> _Value:
-        """Return the value for the given key, setting a default if missing."""
+        """Return the value for the given key, setting a default if missing.
+
+        Insert ``key`` with a value of ``default`` if ``key`` is not in this
+        SON. Return the value for ``key`` if it is present, else ``default``.
+        """
         try:
             return self[key]
         except KeyError:
@@ -145,7 +149,13 @@ class SON(dict[_Key, _Value]):
         return default
 
     def pop(self, key: _Key, *args: _Value | _T) -> _Value | _T:
-        """Remove the given key and return its value, or a default if missing."""
+        """Remove the given key and return its value, or a default if missing.
+
+        If the key is not found, return the default if given; otherwise,
+        raise :class:`KeyError`.
+
+        :raises TypeError: if more than one default is given.
+        """
         if len(args) > 1:
             raise TypeError("pop expected at most 2 arguments, got " + repr(1 + len(args)))
         try:
@@ -158,7 +168,10 @@ class SON(dict[_Key, _Value]):
         return value
 
     def popitem(self) -> tuple[_Key, _Value]:
-        """Remove and return the first key-value pair in insertion order."""
+        """Remove and return the first key-value pair in insertion order.
+
+        :raises KeyError: if this SON is empty.
+        """
         try:
             k, v = next(iter(self.items()))
         except StopIteration:
@@ -167,7 +180,13 @@ class SON(dict[_Key, _Value]):
         return (k, v)
 
     def update(self, other: Any | None = None, **kwargs: _Value) -> None:
-        """Update this SON with the given mapping or iterable of key-value pairs."""
+        """Update this SON with the given mapping or iterable of key-value pairs.
+
+        If ``other`` has a ``keys()`` method, set ``self[k] = other[k]`` for
+        each key in ``other.keys()``. Otherwise, ``other`` is treated as an
+        iterable of ``(key, value)`` pairs. In either case, this is followed by
+        setting ``self[k] = kwargs[k]`` for each keyword argument.
+        """
         # Make progressively weaker assumptions about "other"
         if other is None:
             pass

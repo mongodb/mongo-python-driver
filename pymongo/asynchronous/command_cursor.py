@@ -148,11 +148,11 @@ class AsyncCommandCursor(
         return len(self._data)
 
     def __aiter__(self) -> AsyncIterator[_DocumentType]:
-        """Return this cursor as an async iterator."""
+        """Return this cursor as an iterator."""
         return self
 
     async def __aenter__(self) -> AsyncCommandCursor[_DocumentType]:
-        """Return this cursor as an async context manager."""
+        """Enter the context manager and return this cursor."""
         return self
 
     async def next(self) -> _DocumentType:

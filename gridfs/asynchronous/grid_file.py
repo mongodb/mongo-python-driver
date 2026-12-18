@@ -1261,7 +1261,13 @@ class AsyncGridIn:
         raise AttributeError(f"GridIn object has no attribute '{name}'")
 
     def __setattr__(self, name: str, value: Any) -> None:
-        """Set an attribute, storing it in the file document."""
+        """Set an attribute on this file.
+
+        Instance attributes and class descriptors are set normally. Any other
+        name is stored as a custom attribute in the file document. To update a
+        custom attribute after the file is closed, use :meth:`set` instead of
+        assignment.
+        """
         # For properties of this instance like _buffer, or descriptors set on
         # the class like filename, use regular __setattr__
         if name in self.__dict__ or name in self.__class__.__dict__:
@@ -1877,11 +1883,7 @@ class AsyncGridOut(GRIDOUT_BASE_CLASS):  # type: ignore
 
 
 class _AsyncGridOutChunkIterator:
-    """Iterates over a file's chunks using a single cursor.
-
-    Raises CorruptGridFile when encountering any truncated, missing, or extra
-    chunk in a file.
-    """
+    """Iterates over a file's chunks using a single cursor."""
 
     def __init__(
         self,
@@ -1890,7 +1892,11 @@ class _AsyncGridOutChunkIterator:
         session: AsyncClientSession | None,
         next_chunk: Any,
     ) -> None:
-        """Initialize the chunk iterator."""
+        """Iterate over a file's chunks using a single cursor.
+
+        Raises CorruptGridFile when encountering any truncated, missing, or extra
+        chunk in a file.
+        """
         self._id = grid_out._id
         self._chunk_size = int(grid_out.chunk_size)
         self._length = int(grid_out.length)
@@ -1987,7 +1993,7 @@ class AsyncGridOutIterator:
     def __init__(
         self, grid_out: AsyncGridOut, chunks: AsyncCollection[Any], session: AsyncClientSession
     ):
-        """Initialize the iterator over the given file's chunks."""
+        """Create an iterator over the raw data of an :class:`AsyncGridOut` file."""
         self._chunk_iter = _AsyncGridOutChunkIterator(grid_out, chunks, session, 0)
 
     def __aiter__(self) -> AsyncGridOutIterator:
@@ -2052,7 +2058,25 @@ class AsyncGridOutCursor(AsyncCursor):  # type: ignore[type-arg]
         return AsyncGridOut(self._root_collection, file_document=next_file, session=self.session)
 
     async def to_list(self, length: int | None = None) -> list[AsyncGridOut]:
-        """Convert the cursor to a list."""
+        """Convert this cursor's contents to a list.
+
+        To use::
+
+          >>> await cursor.to_list()
+
+        Or, to read n items from the cursor::
+
+          >>> await cursor.to_list(n)
+
+        If the cursor is empty or has no more results, an empty list will be
+        returned when ``length`` is ``None``.
+
+        :param length: the number of files to return, or ``None`` to return
+            all remaining files.
+        :raises ValueError: if ``length`` is less than 1.
+
+        .. versionadded:: 4.9
+        """
         if length is None:
             return [x async for x in self]  # noqa: C416,RUF100
         if length < 1:

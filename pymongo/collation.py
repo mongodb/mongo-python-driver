@@ -89,62 +89,7 @@ class CollationCaseFirst:
 
 
 class Collation:
-    """Collation.
-
-    :param locale: (string) The locale of the collation. This should be a string
-        that identifies an `ICU locale ID` exactly. For example, ``en_US`` is
-        valid, but ``en_us`` and ``en-US`` are not. Consult the MongoDB
-        documentation for a list of supported locales.
-    :param caseLevel: (optional) If ``True``, turn on case sensitivity if
-        `strength` is 1 or 2 (case sensitivity is implied if `strength` is
-        greater than 2). Defaults to ``False``.
-    :param caseFirst: (optional) Specify that either uppercase or lowercase
-        characters take precedence. Must be one of the following values:
-
-          * :data:`~CollationCaseFirst.UPPER`
-          * :data:`~CollationCaseFirst.LOWER`
-          * :data:`~CollationCaseFirst.OFF` (the default)
-
-    :param strength: Specify the comparison strength. This is also
-        known as the ICU comparison level. This must be one of the following
-        values:
-
-          * :data:`~CollationStrength.PRIMARY`
-          * :data:`~CollationStrength.SECONDARY`
-          * :data:`~CollationStrength.TERTIARY` (the default)
-          * :data:`~CollationStrength.QUATERNARY`
-          * :data:`~CollationStrength.IDENTICAL`
-
-        Each successive level builds upon the previous. For example, a
-        `strength` of :data:`~CollationStrength.SECONDARY` differentiates
-        characters based both on the unadorned base character and its accents.
-
-    :param numericOrdering: If ``True``, order numbers numerically
-        instead of in collation order (defaults to ``False``).
-    :param alternate: Specify whether spaces and punctuation are
-        considered base characters. This must be one of the following values:
-
-          * :data:`~CollationAlternate.NON_IGNORABLE` (the default)
-          * :data:`~CollationAlternate.SHIFTED`
-
-    :param maxVariable: When `alternate` is
-        :data:`~CollationAlternate.SHIFTED`, this option specifies what
-        characters may be ignored. This must be one of the following values:
-
-          * :data:`~CollationMaxVariable.PUNCT` (the default)
-          * :data:`~CollationMaxVariable.SPACE`
-
-    :param normalization: If ``True``, normalizes text into Unicode
-        NFD. Defaults to ``False``.
-    :param backwards: If ``True``, accents on characters are
-        considered from the back of the word to the front, as it is done in some
-        French dictionary ordering traditions. Defaults to ``False``.
-    :param kwargs: Keyword arguments supplying any additional options
-        to be sent with this Collation object.
-
-    .. versionadded: 3.4
-
-    """
+    """Collation."""
 
     __slots__ = ("__document",)
 
@@ -161,7 +106,62 @@ class Collation:
         backwards: bool | None = None,
         **kwargs: Any,
     ) -> None:
-        """Initialize a :class:`Collation` from the given options."""
+        """Collation.
+
+        :param locale: (string) The locale of the collation. This should be a string
+            that identifies an `ICU locale ID` exactly. For example, ``en_US`` is
+            valid, but ``en_us`` and ``en-US`` are not. Consult the MongoDB
+            documentation for a list of supported locales.
+        :param caseLevel: (optional) If ``True``, turn on case sensitivity if
+            `strength` is 1 or 2 (case sensitivity is implied if `strength` is
+            greater than 2). Defaults to ``False``.
+        :param caseFirst: (optional) Specify that either uppercase or lowercase
+            characters take precedence. Must be one of the following values:
+
+              * :data:`~CollationCaseFirst.UPPER`
+              * :data:`~CollationCaseFirst.LOWER`
+              * :data:`~CollationCaseFirst.OFF` (the default)
+
+        :param strength: Specify the comparison strength. This is also
+            known as the ICU comparison level. This must be one of the following
+            values:
+
+              * :data:`~CollationStrength.PRIMARY`
+              * :data:`~CollationStrength.SECONDARY`
+              * :data:`~CollationStrength.TERTIARY` (the default)
+              * :data:`~CollationStrength.QUATERNARY`
+              * :data:`~CollationStrength.IDENTICAL`
+
+            Each successive level builds upon the previous. For example, a
+            `strength` of :data:`~CollationStrength.SECONDARY` differentiates
+            characters based both on the unadorned base character and its accents.
+
+        :param numericOrdering: If ``True``, order numbers numerically
+            instead of in collation order (defaults to ``False``).
+        :param alternate: Specify whether spaces and punctuation are
+            considered base characters. This must be one of the following values:
+
+              * :data:`~CollationAlternate.NON_IGNORABLE` (the default)
+              * :data:`~CollationAlternate.SHIFTED`
+
+        :param maxVariable: When `alternate` is
+            :data:`~CollationAlternate.SHIFTED`, this option specifies what
+            characters may be ignored. This must be one of the following values:
+
+              * :data:`~CollationMaxVariable.PUNCT` (the default)
+              * :data:`~CollationMaxVariable.SPACE`
+
+        :param normalization: If ``True``, normalizes text into Unicode
+            NFD. Defaults to ``False``.
+        :param backwards: If ``True``, accents on characters are
+            considered from the back of the word to the front, as it is done in some
+            French dictionary ordering traditions. Defaults to ``False``.
+        :param kwargs: Keyword arguments supplying any additional options
+            to be sent with this Collation object.
+
+        .. versionadded: 3.4
+
+        """
         locale = common.validate_string("locale", locale)
         self.__document: dict[str, Any] = {"locale": locale}
         if caseLevel is not None:

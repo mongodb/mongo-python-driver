@@ -411,11 +411,11 @@ class AsyncCursor(_AgnosticCursor[_DocumentType], _AsyncCursorBase[_DocumentType
         return await self.next()
 
     def __aiter__(self) -> AsyncCursor[_DocumentType]:
-        """Return this cursor as an async iterator."""
+        """Return this cursor as an iterator."""
         return self
 
     async def __aenter__(self) -> AsyncCursor[_DocumentType]:
-        """Return this cursor as an async context manager."""
+        """Enter the context manager and return this cursor."""
         return self
 
 

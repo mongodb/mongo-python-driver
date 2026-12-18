@@ -70,15 +70,15 @@ class HelloCompat:
 
 
 class Hello(Generic[_DocumentType]):
-    """Parse a hello response from the server.
-
-    .. versionadded:: 3.12
-    """
+    """Parse a hello response from the server."""
 
     __slots__ = ("_awaitable", "_doc", "_is_readable", "_is_writable", "_server_type")
 
     def __init__(self, doc: _DocumentType, awaitable: bool = False) -> None:
-        """Parse a hello response from the server."""
+        """Parse a hello response from the server.
+
+        .. versionadded:: 3.12
+        """
         self._server_type = _get_server_type(doc)
         self._doc: _DocumentType = doc
         self._is_writable = self._server_type in (

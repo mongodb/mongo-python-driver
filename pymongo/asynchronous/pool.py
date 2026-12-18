@@ -94,14 +94,7 @@ _IS_SYNC = False
 
 
 class AsyncConnection(_AgnosticBaseConnection["Pool"]):
-    """Store a connection with some metadata.
-
-    :param conn: a raw connection object
-    :param pool: a Pool instance
-    :param address: the server's (host, port)
-    :param id: the id of this socket in its pool
-    :param is_sdam: SDAM connections do not call hello on creation
-    """
+    """Store a connection with some metadata."""
 
     conn: AsyncNetworkingInterface
 
@@ -113,7 +106,14 @@ class AsyncConnection(_AgnosticBaseConnection["Pool"]):
         id: int,
         is_sdam: bool,
     ):
-        """Initialize a new connection."""
+        """Store a connection with some metadata.
+
+        :param conn: a raw connection object
+        :param pool: a Pool instance
+        :param address: the server's (host, port)
+        :param id: the id of this socket in its pool
+        :param is_sdam: SDAM connections do not call hello on creation
+        """
         super().__init__(conn, pool, address, id, is_sdam)
 
     async def unpin(self) -> None:
@@ -560,7 +560,13 @@ class Pool(_AgnosticBasePool["AsyncConnection"]):
     async def reset(
         self, service_id: ObjectId | None = None, interrupt_connections: bool = False
     ) -> None:
-        """Reset the pool, closing all idle connections."""
+        """Reset the pool, closing its idle connections and marking in-use ones as stale.
+
+        :param service_id: If given, only connections for this service are
+            affected; connections for other services stay pooled.
+        :param interrupt_connections: If True, also cancel operations running
+            on in-use connections.
+        """
         await self._reset(
             close=False, service_id=service_id, interrupt_connections=interrupt_connections
         )

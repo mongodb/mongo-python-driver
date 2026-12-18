@@ -290,19 +290,19 @@ class _ServerMode:
 
 
 class Primary(_ServerMode):
-    """Primary read preference.
-
-    * When directly connected to one mongod queries are allowed if the server
-      is standalone or a replica set primary.
-    * When connected to a mongos queries are sent to the primary of a shard.
-    * When connected to a replica set queries are sent to the primary of
-      the replica set.
-    """
+    """Primary read preference."""
 
     __slots__ = ()
 
     def __init__(self) -> None:
-        """Initialize the Primary read preference."""
+        """Primary read preference.
+
+        * When directly connected to one mongod queries are allowed if the server
+          is standalone or a replica set primary.
+        * When connected to a mongos queries are sent to the primary of a shard.
+        * When connected to a replica set queries are sent to the primary of
+          the replica set.
+        """
         super().__init__(_PRIMARY)
 
     def __call__(self, selection: Selection) -> Selection:
@@ -323,31 +323,7 @@ class Primary(_ServerMode):
 
 
 class PrimaryPreferred(_ServerMode):
-    """PrimaryPreferred read preference.
-
-    * When directly connected to one mongod queries are allowed to standalone
-      servers, to a replica set primary, or to replica set secondaries.
-    * When connected to a mongos queries are sent to the primary of a shard if
-      available, otherwise a shard secondary.
-    * When connected to a replica set queries are sent to the primary if
-      available, otherwise a secondary.
-
-    .. note:: When a :class:`~pymongo.mongo_client.MongoClient` is first
-      created reads will be routed to an available secondary until the
-      primary of the replica set is discovered.
-
-    :param tag_sets: The :attr:`~tag_sets` to use if the primary is not
-        available.
-    :param max_staleness: (integer, in seconds) The maximum estimated
-        length of time a replica set secondary can fall behind the primary in
-        replication before it will no longer be selected for operations.
-        Default -1, meaning no maximum. If it is set, it must be at least
-        90 seconds.
-    :param hedge: **DEPRECATED** - The :attr:`~hedge` for this read preference.
-
-    .. versionchanged:: 3.11
-       Added ``hedge`` parameter.
-    """
+    """PrimaryPreferred read preference."""
 
     __slots__ = ()
 
@@ -357,7 +333,31 @@ class PrimaryPreferred(_ServerMode):
         max_staleness: int = -1,
         hedge: _Hedge | None = None,
     ) -> None:
-        """Initialize the PrimaryPreferred read preference."""
+        """PrimaryPreferred read preference.
+
+        * When directly connected to one mongod queries are allowed to standalone
+          servers, to a replica set primary, or to replica set secondaries.
+        * When connected to a mongos queries are sent to the primary of a shard if
+          available, otherwise a shard secondary.
+        * When connected to a replica set queries are sent to the primary if
+          available, otherwise a secondary.
+
+        .. note:: When a :class:`~pymongo.mongo_client.MongoClient` is first
+          created reads will be routed to an available secondary until the
+          primary of the replica set is discovered.
+
+        :param tag_sets: The :attr:`~tag_sets` to use if the primary is not
+            available.
+        :param max_staleness: (integer, in seconds) The maximum estimated
+            length of time a replica set secondary can fall behind the primary in
+            replication before it will no longer be selected for operations.
+            Default -1, meaning no maximum. If it is set, it must be at least
+            90 seconds.
+        :param hedge: **DEPRECATED** - The :attr:`~hedge` for this read preference.
+
+        .. versionchanged:: 3.11
+           Added ``hedge`` parameter.
+        """
         super().__init__(_PRIMARY_PREFERRED, tag_sets, max_staleness, hedge)
 
     def __call__(self, selection: Selection) -> Selection:
@@ -371,26 +371,7 @@ class PrimaryPreferred(_ServerMode):
 
 
 class Secondary(_ServerMode):
-    """Secondary read preference.
-
-    * When directly connected to one mongod queries are allowed to standalone
-      servers, to a replica set primary, or to replica set secondaries.
-    * When connected to a mongos queries are distributed among shard
-      secondaries. An error is raised if no secondaries are available.
-    * When connected to a replica set queries are distributed among
-      secondaries. An error is raised if no secondaries are available.
-
-    :param tag_sets: The :attr:`~tag_sets` for this read preference.
-    :param max_staleness: (integer, in seconds) The maximum estimated
-        length of time a replica set secondary can fall behind the primary in
-        replication before it will no longer be selected for operations.
-        Default -1, meaning no maximum. If it is set, it must be at least
-        90 seconds.
-    :param hedge: **DEPRECATED** - The :attr:`~hedge` for this read preference.
-
-    .. versionchanged:: 3.11
-       Added ``hedge`` parameter.
-    """
+    """Secondary read preference."""
 
     __slots__ = ()
 
@@ -400,7 +381,26 @@ class Secondary(_ServerMode):
         max_staleness: int = -1,
         hedge: _Hedge | None = None,
     ) -> None:
-        """Initialize the Secondary read preference."""
+        """Secondary read preference.
+
+        * When directly connected to one mongod queries are allowed to standalone
+          servers, to a replica set primary, or to replica set secondaries.
+        * When connected to a mongos queries are distributed among shard
+          secondaries. An error is raised if no secondaries are available.
+        * When connected to a replica set queries are distributed among
+          secondaries. An error is raised if no secondaries are available.
+
+        :param tag_sets: The :attr:`~tag_sets` for this read preference.
+        :param max_staleness: (integer, in seconds) The maximum estimated
+            length of time a replica set secondary can fall behind the primary in
+            replication before it will no longer be selected for operations.
+            Default -1, meaning no maximum. If it is set, it must be at least
+            90 seconds.
+        :param hedge: **DEPRECATED** - The :attr:`~hedge` for this read preference.
+
+        .. versionchanged:: 3.11
+           Added ``hedge`` parameter.
+        """
         super().__init__(_SECONDARY, tag_sets, max_staleness, hedge)
 
     def __call__(self, selection: Selection) -> Selection:
@@ -411,30 +411,7 @@ class Secondary(_ServerMode):
 
 
 class SecondaryPreferred(_ServerMode):
-    """SecondaryPreferred read preference.
-
-    * When directly connected to one mongod queries are allowed to standalone
-      servers, to a replica set primary, or to replica set secondaries.
-    * When connected to a mongos queries are distributed among shard
-      secondaries, or the shard primary if no secondary is available.
-    * When connected to a replica set queries are distributed among
-      secondaries, or the primary if no secondary is available.
-
-    .. note:: When a :class:`~pymongo.mongo_client.MongoClient` is first
-      created reads will be routed to the primary of the replica set until
-      an available secondary is discovered.
-
-    :param tag_sets: The :attr:`~tag_sets` for this read preference.
-    :param max_staleness: (integer, in seconds) The maximum estimated
-        length of time a replica set secondary can fall behind the primary in
-        replication before it will no longer be selected for operations.
-        Default -1, meaning no maximum. If it is set, it must be at least
-        90 seconds.
-    :param hedge: **DEPRECATED** - The :attr:`~hedge` for this read preference.
-
-    .. versionchanged:: 3.11
-       Added ``hedge`` parameter.
-    """
+    """SecondaryPreferred read preference."""
 
     __slots__ = ()
 
@@ -444,7 +421,30 @@ class SecondaryPreferred(_ServerMode):
         max_staleness: int = -1,
         hedge: _Hedge | None = None,
     ) -> None:
-        """Initialize the SecondaryPreferred read preference."""
+        """SecondaryPreferred read preference.
+
+        * When directly connected to one mongod queries are allowed to standalone
+          servers, to a replica set primary, or to replica set secondaries.
+        * When connected to a mongos queries are distributed among shard
+          secondaries, or the shard primary if no secondary is available.
+        * When connected to a replica set queries are distributed among
+          secondaries, or the primary if no secondary is available.
+
+        .. note:: When a :class:`~pymongo.mongo_client.MongoClient` is first
+          created reads will be routed to the primary of the replica set until
+          an available secondary is discovered.
+
+        :param tag_sets: The :attr:`~tag_sets` for this read preference.
+        :param max_staleness: (integer, in seconds) The maximum estimated
+            length of time a replica set secondary can fall behind the primary in
+            replication before it will no longer be selected for operations.
+            Default -1, meaning no maximum. If it is set, it must be at least
+            90 seconds.
+        :param hedge: **DEPRECATED** - The :attr:`~hedge` for this read preference.
+
+        .. versionchanged:: 3.11
+           Added ``hedge`` parameter.
+        """
         super().__init__(_SECONDARY_PREFERRED, tag_sets, max_staleness, hedge)
 
     def __call__(self, selection: Selection) -> Selection:
@@ -460,26 +460,7 @@ class SecondaryPreferred(_ServerMode):
 
 
 class Nearest(_ServerMode):
-    """Nearest read preference.
-
-    * When directly connected to one mongod queries are allowed to standalone
-      servers, to a replica set primary, or to replica set secondaries.
-    * When connected to a mongos queries are distributed among all members of
-      a shard.
-    * When connected to a replica set queries are distributed among all
-      members.
-
-    :param tag_sets: The :attr:`~tag_sets` for this read preference.
-    :param max_staleness: (integer, in seconds) The maximum estimated
-        length of time a replica set secondary can fall behind the primary in
-        replication before it will no longer be selected for operations.
-        Default -1, meaning no maximum. If it is set, it must be at least
-        90 seconds.
-    :param hedge: **DEPRECATED** - The :attr:`~hedge` for this read preference.
-
-    .. versionchanged:: 3.11
-       Added ``hedge`` parameter.
-    """
+    """Nearest read preference."""
 
     __slots__ = ()
 
@@ -489,7 +470,26 @@ class Nearest(_ServerMode):
         max_staleness: int = -1,
         hedge: _Hedge | None = None,
     ) -> None:
-        """Initialize the Nearest read preference."""
+        """Nearest read preference.
+
+        * When directly connected to one mongod queries are allowed to standalone
+          servers, to a replica set primary, or to replica set secondaries.
+        * When connected to a mongos queries are distributed among all members of
+          a shard.
+        * When connected to a replica set queries are distributed among all
+          members.
+
+        :param tag_sets: The :attr:`~tag_sets` for this read preference.
+        :param max_staleness: (integer, in seconds) The maximum estimated
+            length of time a replica set secondary can fall behind the primary in
+            replication before it will no longer be selected for operations.
+            Default -1, meaning no maximum. If it is set, it must be at least
+            90 seconds.
+        :param hedge: **DEPRECATED** - The :attr:`~hedge` for this read preference.
+
+        .. versionchanged:: 3.11
+           Added ``hedge`` parameter.
+        """
         super().__init__(_NEAREST, tag_sets, max_staleness, hedge)
 
     def __call__(self, selection: Selection) -> Selection:
@@ -646,7 +646,7 @@ class MovingAverage:
     average: float | None
 
     def __init__(self) -> None:
-        """Initialize the moving average with no samples."""
+        """Tracks an exponentially-weighted moving average."""
         self.average = None
 
     def add_sample(self, sample: float) -> None:

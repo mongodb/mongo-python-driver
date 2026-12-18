@@ -161,107 +161,107 @@ def _decimal_to_128(value: _VALUE_OPTIONS) -> tuple[int, int]:
 
 
 class Decimal128:
-    """BSON Decimal128 type.
-
-    ::
-
-      >>> Decimal128(Decimal("0.0005"))
-      Decimal128('0.0005')
-      >>> Decimal128("0.0005")
-      Decimal128('0.0005')
-      >>> Decimal128((3474527112516337664, 5))
-      Decimal128('0.0005')
-
-    :param value: An instance of :class:`decimal.Decimal`, string, or tuple of
-        (high bits, low bits) from Binary Integer Decimal (BID) format.
-
-    .. note:: :class:`~Decimal128` uses an instance of :class:`decimal.Context`
-      configured for IEEE-754 Decimal128 when validating parameters.
-      Signals like :class:`decimal.InvalidOperation`, :class:`decimal.Inexact`,
-      and :class:`decimal.Overflow` are trapped and raised as exceptions::
-
-        >>> Decimal128(".13.1")
-        Traceback (most recent call last):
-          File "<stdin>", line 1, in <module>
-          ...
-        decimal.InvalidOperation: [<class 'decimal.ConversionSyntax'>]
-        >>>
-        >>> Decimal128("1E-6177")
-        Traceback (most recent call last):
-          File "<stdin>", line 1, in <module>
-          ...
-        decimal.Inexact: [<class 'decimal.Inexact'>]
-        >>>
-        >>> Decimal128("1E6145")
-        Traceback (most recent call last):
-          File "<stdin>", line 1, in <module>
-          ...
-        decimal.Overflow: [<class 'decimal.Overflow'>, <class 'decimal.Rounded'>]
-
-      To ensure the result of a calculation can always be stored as BSON
-      Decimal128 use the context returned by
-      :func:`create_decimal128_context`::
-
-        >>> import decimal
-        >>> decimal128_ctx = create_decimal128_context()
-        >>> with decimal.localcontext(decimal128_ctx) as ctx:
-        ...     Decimal128(ctx.create_decimal(".13.3"))
-        ...
-        Decimal128('NaN')
-        >>>
-        >>> with decimal.localcontext(decimal128_ctx) as ctx:
-        ...     Decimal128(ctx.create_decimal("1E-6177"))
-        ...
-        Decimal128('0E-6176')
-        >>>
-        >>> with decimal.localcontext(DECIMAL128_CTX) as ctx:
-        ...     Decimal128(ctx.create_decimal("1E6145"))
-        ...
-        Decimal128('Infinity')
-
-      To match the behavior of MongoDB's Decimal128 implementation
-      str(Decimal(value)) may not match str(Decimal128(value)) for NaN values::
-
-        >>> Decimal128(Decimal('NaN'))
-        Decimal128('NaN')
-        >>> Decimal128(Decimal('-NaN'))
-        Decimal128('NaN')
-        >>> Decimal128(Decimal('sNaN'))
-        Decimal128('NaN')
-        >>> Decimal128(Decimal('-sNaN'))
-        Decimal128('NaN')
-
-      However, :meth:`~Decimal128.to_decimal` will return the exact value::
-
-        >>> Decimal128(Decimal('NaN')).to_decimal()
-        Decimal('NaN')
-        >>> Decimal128(Decimal('-NaN')).to_decimal()
-        Decimal('-NaN')
-        >>> Decimal128(Decimal('sNaN')).to_decimal()
-        Decimal('sNaN')
-        >>> Decimal128(Decimal('-sNaN')).to_decimal()
-        Decimal('-sNaN')
-
-      Two instances of :class:`Decimal128` compare equal if their Binary
-      Integer Decimal encodings are equal::
-
-        >>> Decimal128('NaN') == Decimal128('NaN')
-        True
-        >>> Decimal128('NaN').bid == Decimal128('NaN').bid
-        True
-
-      This differs from :class:`decimal.Decimal` comparisons for NaN::
-
-        >>> Decimal('NaN') == Decimal('NaN')
-        False
-    """
+    """BSON Decimal128 type."""
 
     __slots__ = ("__high", "__low")
 
     _type_marker = 19
 
     def __init__(self, value: _VALUE_OPTIONS) -> None:
-        """Initialize a :class:`Decimal128` from the given value."""
+        """BSON Decimal128 type.
+
+        ::
+
+          >>> Decimal128(Decimal("0.0005"))
+          Decimal128('0.0005')
+          >>> Decimal128("0.0005")
+          Decimal128('0.0005')
+          >>> Decimal128((3474527112516337664, 5))
+          Decimal128('0.0005')
+
+        :param value: An instance of :class:`decimal.Decimal`, string, or tuple of
+            (high bits, low bits) from Binary Integer Decimal (BID) format.
+
+        .. note:: :class:`~Decimal128` uses an instance of :class:`decimal.Context`
+          configured for IEEE-754 Decimal128 when validating parameters.
+          Signals like :class:`decimal.InvalidOperation`, :class:`decimal.Inexact`,
+          and :class:`decimal.Overflow` are trapped and raised as exceptions::
+
+            >>> Decimal128(".13.1")
+            Traceback (most recent call last):
+              File "<stdin>", line 1, in <module>
+              ...
+            decimal.InvalidOperation: [<class 'decimal.ConversionSyntax'>]
+            >>>
+            >>> Decimal128("1E-6177")
+            Traceback (most recent call last):
+              File "<stdin>", line 1, in <module>
+              ...
+            decimal.Inexact: [<class 'decimal.Inexact'>]
+            >>>
+            >>> Decimal128("1E6145")
+            Traceback (most recent call last):
+              File "<stdin>", line 1, in <module>
+              ...
+            decimal.Overflow: [<class 'decimal.Overflow'>, <class 'decimal.Rounded'>]
+
+          To ensure the result of a calculation can always be stored as BSON
+          Decimal128 use the context returned by
+          :func:`create_decimal128_context`::
+
+            >>> import decimal
+            >>> decimal128_ctx = create_decimal128_context()
+            >>> with decimal.localcontext(decimal128_ctx) as ctx:
+            ...     Decimal128(ctx.create_decimal(".13.3"))
+            ...
+            Decimal128('NaN')
+            >>>
+            >>> with decimal.localcontext(decimal128_ctx) as ctx:
+            ...     Decimal128(ctx.create_decimal("1E-6177"))
+            ...
+            Decimal128('0E-6176')
+            >>>
+            >>> with decimal.localcontext(DECIMAL128_CTX) as ctx:
+            ...     Decimal128(ctx.create_decimal("1E6145"))
+            ...
+            Decimal128('Infinity')
+
+          To match the behavior of MongoDB's Decimal128 implementation
+          str(Decimal(value)) may not match str(Decimal128(value)) for NaN values::
+
+            >>> Decimal128(Decimal('NaN'))
+            Decimal128('NaN')
+            >>> Decimal128(Decimal('-NaN'))
+            Decimal128('NaN')
+            >>> Decimal128(Decimal('sNaN'))
+            Decimal128('NaN')
+            >>> Decimal128(Decimal('-sNaN'))
+            Decimal128('NaN')
+
+          However, :meth:`~Decimal128.to_decimal` will return the exact value::
+
+            >>> Decimal128(Decimal('NaN')).to_decimal()
+            Decimal('NaN')
+            >>> Decimal128(Decimal('-NaN')).to_decimal()
+            Decimal('-NaN')
+            >>> Decimal128(Decimal('sNaN')).to_decimal()
+            Decimal('sNaN')
+            >>> Decimal128(Decimal('-sNaN')).to_decimal()
+            Decimal('-sNaN')
+
+          Two instances of :class:`Decimal128` compare equal if their Binary
+          Integer Decimal encodings are equal::
+
+            >>> Decimal128('NaN') == Decimal128('NaN')
+            True
+            >>> Decimal128('NaN').bid == Decimal128('NaN').bid
+            True
+
+          This differs from :class:`decimal.Decimal` comparisons for NaN::
+
+            >>> Decimal('NaN') == Decimal('NaN')
+            False
+        """
         if isinstance(value, (str, decimal.Decimal)):
             self.__high, self.__low = _decimal_to_128(value)
         elif isinstance(value, (list, tuple)):

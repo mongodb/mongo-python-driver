@@ -1242,7 +1242,13 @@ class GridIn:
         raise AttributeError(f"GridIn object has no attribute '{name}'")
 
     def __setattr__(self, name: str, value: Any) -> None:
-        """Set an attribute, storing it in the file document."""
+        """Set an attribute on this file.
+
+        Instance attributes and class descriptors are set normally. Any other
+        name is stored as a custom attribute in the file document. To update a
+        custom attribute after the file is closed, use :meth:`set` instead of
+        assignment.
+        """
         # For properties of this instance like _buffer, or descriptors set on
         # the class like filename, use regular __setattr__
         if name in self.__dict__ or name in self.__class__.__dict__:
@@ -1853,15 +1859,11 @@ class GridOut(GRIDOUT_BASE_CLASS):  # type: ignore
     # __IOBase_closed which calls _ensure_file and potentially performs I/O.
     # We cannot do I/O in __del__ since it can lead to a deadlock.
     def __del__(self) -> None:
-        """Clean up the file without performing any I/O."""
+        """Do nothing during finalization to avoid file I/O."""
 
 
 class GridOutChunkIterator:
-    """Iterates over a file's chunks using a single cursor.
-
-    Raises CorruptGridFile when encountering any truncated, missing, or extra
-    chunk in a file.
-    """
+    """Iterates over a file's chunks using a single cursor."""
 
     def __init__(
         self,
@@ -1870,7 +1872,11 @@ class GridOutChunkIterator:
         session: ClientSession | None,
         next_chunk: Any,
     ) -> None:
-        """Initialize the chunk iterator."""
+        """Iterate over a file's chunks using a single cursor.
+
+        Raises CorruptGridFile when encountering any truncated, missing, or extra
+        chunk in a file.
+        """
         self._id = grid_out._id
         self._chunk_size = int(grid_out.chunk_size)
         self._length = int(grid_out.length)
@@ -1965,7 +1971,7 @@ class GridOutIterator:
     """An iterator over the raw data of an :class:`GridOut` file."""
 
     def __init__(self, grid_out: GridOut, chunks: Collection[Any], session: ClientSession):
-        """Initialize the iterator over the given file's chunks."""
+        """Create an iterator over the raw data of an :class:`GridOut` file."""
         self._chunk_iter = GridOutChunkIterator(grid_out, chunks, session, 0)
 
     def __iter__(self) -> GridOutIterator:
@@ -2030,7 +2036,25 @@ class GridOutCursor(Cursor):  # type: ignore[type-arg]
         return GridOut(self._root_collection, file_document=next_file, session=self.session)
 
     def to_list(self, length: int | None = None) -> list[GridOut]:
-        """Convert the cursor to a list."""
+        """Convert this cursor's contents to a list.
+
+        To use::
+
+          >>> cursor.to_list()
+
+        Or, to read n items from the cursor::
+
+          >>> cursor.to_list(n)
+
+        If the cursor is empty or has no more results, an empty list will be
+        returned when ``length`` is ``None``.
+
+        :param length: the number of files to return, or ``None`` to return
+            all remaining files.
+        :raises ValueError: if ``length`` is less than 1.
+
+        .. versionadded:: 4.9
+        """
         if length is None:
             return [x for x in self]  # noqa: C416,RUF100
         if length < 1:

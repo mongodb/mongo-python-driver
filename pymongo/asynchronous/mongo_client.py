@@ -1722,7 +1722,7 @@ class AsyncMongoClient(common.BaseObject, Generic[_DocumentType]):
         )
 
     async def __aenter__(self) -> AsyncMongoClient[_DocumentType]:
-        """Return the client for use as an async context manager."""
+        """Enter the context manager and return this client."""
         return self
 
     async def __aexit__(
@@ -1731,7 +1731,7 @@ class AsyncMongoClient(common.BaseObject, Generic[_DocumentType]):
         exc_val: BaseException | None,
         exc_tb: TracebackType | None,
     ) -> None:
-        """Close the client when exiting the async context manager."""
+        """Exit the context manager and close this client."""
         await self.close()
 
     # See PYTHON-3084.

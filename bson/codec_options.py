@@ -117,40 +117,40 @@ _Fallback = Callable[[Any], Any]
 
 
 class TypeRegistry:
-    """Encapsulates type codecs used in encoding and / or decoding BSON.
-
-    The type registry also holds the fallback encoder. Type registries
-    cannot be modified after instantiation.
-
-    ``TypeRegistry`` can be initialized with an iterable of type codecs, and
-    a callable for the fallback encoder::
-
-      >>> from bson.codec_options import TypeRegistry
-      >>> type_registry = TypeRegistry([Codec1, Codec2, Codec3, ...],
-      ...                              fallback_encoder)
-
-    See `add codec to the type registry
-    <https://www.mongodb.com/docs/languages/python/pymongo-driver/current/data-formats/custom-types/type-codecs/#add-codec-to-the-type-registry>`_
-    documentation for an example.
-
-    :param type_codecs: iterable of type codec instances. If
-        ``type_codecs`` contains multiple codecs that transform a single
-        python or BSON type, the transformation specified by the type codec
-        occurring last prevails. A TypeError will be raised if one or more
-        type codecs modify the encoding behavior of a built-in :mod:`bson`
-        type.
-    :param fallback_encoder: callable that accepts a single,
-        unencodable python value and transforms it into a type that
-        :mod:`bson` can encode. See `define a fallback encoder <https://www.mongodb.com/docs/languages/python/pymongo-driver/current/data-formats/custom-types/type-codecs/#define-a-fallback-encoder>`_
-        documentation for an example.
-    """
+    """Encapsulates type codecs used in encoding and / or decoding BSON."""
 
     def __init__(
         self,
         type_codecs: Iterable[_Codec] | None = None,
         fallback_encoder: _Fallback | None = None,
     ) -> None:
-        """Initialize a new :class:`TypeRegistry`."""
+        """Create a registry of type codecs used in encoding and / or decoding BSON.
+
+        The type registry also holds the fallback encoder. Type registries
+        cannot be modified after instantiation.
+
+        ``TypeRegistry`` can be initialized with an iterable of type codecs, and
+        a callable for the fallback encoder::
+
+          >>> from bson.codec_options import TypeRegistry
+          >>> type_registry = TypeRegistry([Codec1, Codec2, Codec3, ...],
+          ...                              fallback_encoder)
+
+        See `add codec to the type registry
+        <https://www.mongodb.com/docs/languages/python/pymongo-driver/current/data-formats/custom-types/type-codecs/#add-codec-to-the-type-registry>`_
+        documentation for an example.
+
+        :param type_codecs: iterable of type codec instances. If
+            ``type_codecs`` contains multiple codecs that transform a single
+            python or BSON type, the transformation specified by the type codec
+            occurring last prevails. A TypeError will be raised if one or more
+            type codecs modify the encoding behavior of a built-in :mod:`bson`
+            type.
+        :param fallback_encoder: callable that accepts a single,
+            unencodable python value and transforms it into a type that
+            :mod:`bson` can encode. See `define a fallback encoder <https://www.mongodb.com/docs/languages/python/pymongo-driver/current/data-formats/custom-types/type-codecs/#define-a-fallback-encoder>`_
+            documentation for an example.
+        """
         self.__type_codecs = list(type_codecs or [])
         self._fallback_encoder = fallback_encoder
         self._encoder_map: dict[Any, Any] = {}
@@ -409,7 +409,7 @@ else:
             type_registry: TypeRegistry | None = None,
             datetime_conversion: DatetimeConversion | None = DatetimeConversion.DATETIME,
         ) -> Self:
-            """Create a new :class:`CodecOptions` instance."""
+            """Create options used in encoding and / or decoding BSON."""
             doc_class = document_class or dict
             # Generic aliases like SON[str, Any] or dict[str, Any] aren't classes, so
             # resolve to their origin before the subclass check. issubclass() raises

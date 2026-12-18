@@ -93,7 +93,7 @@ class Topology(_AgnosticTopologyBase[Pool, Server]):
     _monitor_tasks: list[MonitorBase]
 
     def __init__(self, topology_settings: TopologySettings):
-        """Initialize a :class:`Topology` from the given settings."""
+        """Monitor a topology of one or more servers."""
         super().__init__(topology_settings)
         self._lock = _async_create_lock()
         self._cleanup_lock = _async_create_lock()

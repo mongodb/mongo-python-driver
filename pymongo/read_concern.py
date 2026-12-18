@@ -23,20 +23,20 @@ from typing import Any
 
 
 class ReadConcern:
-    """ReadConcern.
-
-    :param level: (string) The read concern level specifies the level of
-          isolation for read operations.  For example, a read operation using a
-          read concern level of ``majority`` will only return data that has been
-          written to a majority of nodes. If the level is left unspecified, the
-          server default will be used.
-
-    .. versionadded:: 3.2
-
-    """
+    """ReadConcern."""
 
     def __init__(self, level: str | None = None) -> None:
-        """Initialize the read concern with an optional level."""
+        """ReadConcern.
+
+        :param level: (string) The read concern level specifies the level of
+              isolation for read operations.  For example, a read operation using a
+              read concern level of ``majority`` will only return data that has been
+              written to a majority of nodes. If the level is left unspecified, the
+              server default will be used.
+
+        .. versionadded:: 3.2
+
+        """
         if level is None or isinstance(level, str):
             self.__level = level
         else:

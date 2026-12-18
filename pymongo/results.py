@@ -69,15 +69,15 @@ class _WriteResult:
 
 
 class InsertOneResult(_WriteResult):
-    """The return type for :meth:`~pymongo.collection.Collection.insert_one`.
-
-    Also used as part of :meth:`~pymongo.mongo_client.MongoClient.bulk_write`.
-    """
+    """The return type for :meth:`~pymongo.collection.Collection.insert_one`."""
 
     __slots__ = ("__inserted_id",)
 
     def __init__(self, inserted_id: Any, acknowledged: bool) -> None:
-        """Create an InsertOneResult instance."""
+        """Create the return value of :meth:`~pymongo.collection.Collection.insert_one`.
+
+        Also used as part of :meth:`~pymongo.mongo_client.MongoClient.bulk_write`.
+        """
         self.__inserted_id = inserted_id
         super().__init__(acknowledged)
 
@@ -99,7 +99,7 @@ class InsertManyResult(_WriteResult):
     __slots__ = ("__inserted_ids",)
 
     def __init__(self, inserted_ids: list[Any], acknowledged: bool) -> None:
-        """Create an InsertManyResult instance."""
+        """Create the return value of :meth:`~pymongo.collection.Collection.insert_many`."""
         self.__inserted_ids = inserted_ids
         super().__init__(acknowledged)
 
@@ -122,12 +122,7 @@ class InsertManyResult(_WriteResult):
 
 
 class UpdateResult(_WriteResult):
-    """The return type for :meth:`~pymongo.collection.Collection.update_one`.
-
-    Also the return type for :meth:`~pymongo.collection.Collection.update_many`
-    and :meth:`~pymongo.collection.Collection.replace_one`, and used as part of
-    :meth:`~pymongo.mongo_client.MongoClient.bulk_write`.
-    """
+    """The return type for :meth:`~pymongo.collection.Collection.update_one`."""
 
     __slots__ = (
         "__in_client_bulk",
@@ -140,7 +135,12 @@ class UpdateResult(_WriteResult):
         acknowledged: bool,
         in_client_bulk: bool = False,
     ):
-        """Create an UpdateResult instance."""
+        """Create the return value of :meth:`~pymongo.collection.Collection.update_one`.
+
+        Also the return type for :meth:`~pymongo.collection.Collection.update_many`
+        and :meth:`~pymongo.collection.Collection.replace_one`, and used as part of
+        :meth:`~pymongo.mongo_client.MongoClient.bulk_write`.
+        """
         self.__raw_result = raw_result
         self.__in_client_bulk = in_client_bulk
         super().__init__(acknowledged)
@@ -190,16 +190,16 @@ class UpdateResult(_WriteResult):
 
 
 class DeleteResult(_WriteResult):
-    """The return type for :meth:`~pymongo.collection.Collection.delete_one`.
-
-    Also the return type for :meth:`~pymongo.collection.Collection.delete_many`,
-    and used as part of :meth:`~pymongo.mongo_client.MongoClient.bulk_write`.
-    """
+    """The return type for :meth:`~pymongo.collection.Collection.delete_one`."""
 
     __slots__ = ("__raw_result",)
 
     def __init__(self, raw_result: Mapping[str, Any], acknowledged: bool) -> None:
-        """Create a DeleteResult instance."""
+        """Create the return value of :meth:`~pymongo.collection.Collection.delete_one`.
+
+        Also the return type for :meth:`~pymongo.collection.Collection.delete_many`,
+        and used as part of :meth:`~pymongo.mongo_client.MongoClient.bulk_write`.
+        """
         self.__raw_result = raw_result
         super().__init__(acknowledged)
 

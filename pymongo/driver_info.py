@@ -24,23 +24,23 @@ from typing import Self
 
 
 class DriverInfo(namedtuple("DriverInfo", ["name", "version", "platform"])):
-    """Info about a driver wrapping PyMongo.
-
-    The MongoDB server logs PyMongo's name, version, and platform whenever
-    PyMongo establishes a connection. A driver implemented on top of PyMongo
-    can add its own info to this log message. Initialize with three strings
-    like 'MyDriver', '1.2.3', 'some platform info'. Any of these strings may
-    be None. A None or empty name or version appends an empty metadata
-    segment, keeping the ``driver.name`` and ``driver.version`` segment
-    counts aligned. A None or empty platform omits the platform.
-
-    The ``|`` character is the reserved delimiter used to join appended
-    metadata, so it must not appear in any of the fields. A
-    :class:`ValueError` is raised if it does.
-    """
+    """Info about a driver wrapping PyMongo."""
 
     def __new__(cls, name: str, version: str | None = None, platform: str | None = None) -> Self:
-        """Create a new DriverInfo instance, validating its fields."""
+        """Info about a driver wrapping PyMongo.
+
+        The MongoDB server logs PyMongo's name, version, and platform whenever
+        PyMongo establishes a connection. A driver implemented on top of PyMongo
+        can add its own info to this log message. Initialize with three strings
+        like 'MyDriver', '1.2.3', 'some platform info'. Any of these strings may
+        be None. A None or empty name or version appends an empty metadata
+        segment, keeping the ``driver.name`` and ``driver.version`` segment
+        counts aligned. A None or empty platform omits the platform.
+
+        The ``|`` character is the reserved delimiter used to join appended
+        metadata, so it must not appear in any of the fields. A
+        :class:`ValueError` is raised if it does.
+        """
         self = super().__new__(cls, name, version, platform)
         for key, value in self._asdict().items():
             if value is not None and not isinstance(value, str):

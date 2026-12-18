@@ -329,7 +329,7 @@ class JSONOptions(_BASE_CLASS):
         *args: Any,
         **kwargs: Any,
     ) -> Self:
-        """Validate the JSON options and create a new instance."""
+        """Encapsulate JSON options for :func:`dumps` and :func:`loads`."""
         kwargs["tz_aware"] = kwargs.get("tz_aware", False)
         if kwargs["tz_aware"]:
             kwargs["tzinfo"] = kwargs.get("tzinfo", utc)

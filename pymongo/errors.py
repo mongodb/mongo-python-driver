@@ -88,8 +88,9 @@ _HTTP_OK = 200
 class PyMongoError(Exception):
     """Base class for all PyMongo exceptions."""
 
-    def __init__(self, message: str = "", error_labels: Iterable[str] | None = None) -> None:
-        """Initialize the error with a message and optional error labels."""
+    def __init__(  # noqa: D107
+        self, message: str = "", error_labels: Iterable[str] | None = None
+    ) -> None:
         super().__init__(message)
         self._message = message
         self._error_labels = set(error_labels or [])
@@ -136,7 +137,10 @@ class WaitQueueTimeoutError(ConnectionFailure):
 
     @property
     def timeout(self) -> bool:
-        """Return True since this error was caused by a timeout."""
+        """Return True since this error was caused by a timeout.
+
+        .. versionadded:: 4.2
+        """
         return True
 
 
@@ -157,10 +161,9 @@ class AutoReconnect(ConnectionFailure):
     errors: Mapping[str, Any] | Sequence[Any]
     details: Mapping[str, Any] | Sequence[Any]
 
-    def __init__(
+    def __init__(  # noqa: D107
         self, message: str = "", errors: Mapping[str, Any] | Sequence[Any] | None = None
     ) -> None:
-        """Initialize the error with a message and optional error details."""
         error_labels = None
         if errors is not None:
             if isinstance(errors, dict):
@@ -180,7 +183,10 @@ class NetworkTimeout(AutoReconnect):
 
     @property
     def timeout(self) -> bool:
-        """Return True since this error was caused by a timeout."""
+        """Return True since this error was caused by a timeout.
+
+        .. versionadded:: 4.2
+        """
         return True
 
 
@@ -191,25 +197,25 @@ def _format_detailed_error(message: str, details: Mapping[str, Any] | list[Any] 
 
 
 class NotPrimaryError(AutoReconnect):
-    """The server responded "not primary" or "node is recovering".
-
-    These errors result from a query, write, or command. The operation failed
-    because the client thought it was using the primary but the primary has
-    stepped down, or the client thought it was using a healthy secondary but
-    the secondary is stale and trying to recover.
-
-    The client launches a refresh operation on a background thread, to update
-    its view of the server as soon as possible after throwing this exception.
-
-    Subclass of :exc:`~pymongo.errors.AutoReconnect`.
-
-    .. versionadded:: 3.12
-    """
+    """The server responded "not primary" or "node is recovering"."""
 
     def __init__(
         self, message: str = "", errors: Mapping[str, Any] | list[Any] | None = None
     ) -> None:
-        """Initialize the error with a message and optional error details."""
+        """Create an error for a server response of "not primary" or "node is recovering".
+
+        These errors result from a query, write, or command. The operation failed
+        because the client thought it was using the primary but the primary has
+        stepped down, or the client thought it was using a healthy secondary but
+        the secondary is stale and trying to recover.
+
+        The client launches a refresh operation on a background thread, to update
+        its view of the server as soon as possible after throwing this exception.
+
+        Subclass of :exc:`~pymongo.errors.AutoReconnect`.
+
+        .. versionadded:: 3.12
+        """
         super().__init__(_format_detailed_error(message, errors), errors=errors)
 
 
@@ -227,7 +233,10 @@ class ServerSelectionTimeoutError(AutoReconnect):
 
     @property
     def timeout(self) -> bool:
-        """Return True since this error was caused by a timeout."""
+        """Return True since this error was caused by a timeout.
+
+        .. versionadded:: 4.2
+        """
         return True
 
 
@@ -242,14 +251,13 @@ class OperationFailure(PyMongoError):
        The :attr:`details` attribute.
     """
 
-    def __init__(
+    def __init__(  # noqa: D107
         self,
         error: str,
         code: int | None = None,
         details: Mapping[str, Any] | None = None,
         max_wire_version: int | None = None,
     ) -> None:
-        """Initialize the error with a message and optional error details."""
         error_labels = None
         base_backoff_ms = None
         if details is not None:
@@ -284,7 +292,10 @@ class OperationFailure(PyMongoError):
 
     @property
     def timeout(self) -> bool:
-        """Return True if the server returned the MaxTimeMSExpired error code."""
+        """Return True if the server returned the MaxTimeMSExpired error code.
+
+        .. versionadded:: 4.2
+        """
         return self.__code == _MAX_TIME_MS_EXPIRED_CODE
 
     @property
@@ -312,7 +323,10 @@ class ExecutionTimeout(OperationFailure):
 
     @property
     def timeout(self) -> bool:
-        """Return True since this error was caused by a timeout."""
+        """Return True since this error was caused by a timeout.
+
+        .. versionadded:: 4.2
+        """
         return True
 
 
@@ -341,7 +355,10 @@ class WTimeoutError(WriteConcernError):
 
     @property
     def timeout(self) -> bool:
-        """Return True since this error was caused by a timeout."""
+        """Return True since this error was caused by a timeout.
+
+        .. versionadded:: 4.2
+        """
         return True
 
 
@@ -357,15 +374,15 @@ def _wtimeout_error(error: Any) -> bool:
 
 
 class BulkWriteError(OperationFailure):
-    """Exception class for bulk write errors.
-
-    .. versionadded:: 2.7
-    """
+    """Exception class for bulk write errors."""
 
     details: _DocumentOut
 
     def __init__(self, results: _DocumentOut) -> None:
-        """Initialize the error with the raw bulk write result document."""
+        """Exception class for bulk write errors.
+
+        .. versionadded:: 2.7
+        """
         super().__init__("batch op errors occurred", 65, results)
 
     def __reduce__(self) -> tuple[Any, Any]:
@@ -374,7 +391,10 @@ class BulkWriteError(OperationFailure):
 
     @property
     def timeout(self) -> bool:
-        """Return True if this error was caused by a timeout."""
+        """Return True if this error was caused by a timeout.
+
+        .. versionadded:: 4.2
+        """
         # Check the last writeConcernError and last writeError to determine if this
         # BulkWriteError was caused by a timeout.
         wces = self.details.get("writeConcernErrors", [])
@@ -392,7 +412,7 @@ class ClientBulkWriteException(OperationFailure):
     verbose: bool
 
     def __init__(self, results: _DocumentOut, verbose: bool) -> None:
-        """Initialize the error with results and a verbose flag."""
+        """Exception class for client-level bulk write errors."""
         super().__init__("batch op errors occurred", 65, results)
         self.verbose = verbose
 
@@ -466,16 +486,16 @@ class DocumentTooLarge(InvalidDocument):
 
 
 class EncryptionError(PyMongoError):
-    """Raised when encryption or decryption fails.
-
-    This error always wraps another exception which can be retrieved via the
-    :attr:`cause` property.
-
-    .. versionadded:: 3.9
-    """
+    """Raised when encryption or decryption fails."""
 
     def __init__(self, cause: Exception) -> None:
-        """Initialize the error with the exception that caused it."""
+        """Create an error raised when encryption or decryption fails.
+
+        This error always wraps another exception which can be retrieved via the
+        :attr:`cause` property.
+
+        .. versionadded:: 3.9
+        """
         super().__init__(str(cause))
         self.__cause = cause
 
@@ -486,20 +506,23 @@ class EncryptionError(PyMongoError):
 
     @property
     def timeout(self) -> bool:
-        """Return True if the wrapped error was caused by a timeout."""
+        """Return True if the wrapped error was caused by a timeout.
+
+        .. versionadded:: 4.2
+        """
         if isinstance(self.__cause, PyMongoError):
             return self.__cause.timeout
         return False
 
 
 class EncryptedCollectionError(EncryptionError):
-    """Raised when creating a collection with encrypted_fields fails.
-
-    .. versionadded:: 4.4
-    """
+    """Raised when creating a collection with encrypted_fields fails."""
 
     def __init__(self, cause: Exception, encrypted_fields: Mapping[str, Any]) -> None:
-        """Initialize the error with its cause and the encrypted fields."""
+        """Create an error raised when creating a collection with encrypted_fields fails.
+
+        .. versionadded:: 4.4
+        """
         super().__init__(cause)
         self.__encrypted_fields = encrypted_fields
 

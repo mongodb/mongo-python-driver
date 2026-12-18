@@ -22,15 +22,15 @@ ZERO: timedelta = timedelta(0)
 
 
 class FixedOffset(tzinfo):
-    """Fixed offset timezone, in minutes east from UTC.
-
-    Implementation based from the Python `standard library documentation
-    <http://docs.python.org/library/datetime.html#tzinfo-objects>`_.
-    Defining __getinitargs__ enables pickling / copying.
-    """
+    """Fixed offset timezone, in minutes east from UTC."""
 
     def __init__(self, offset: float | timedelta, name: str) -> None:
-        """Initialize with the given offset and name."""
+        """Create a fixed offset timezone, in minutes east from UTC.
+
+        Implementation based from the Python `standard library documentation
+        <http://docs.python.org/library/datetime.html#tzinfo-objects>`_.
+        Defining __getinitargs__ enables pickling / copying.
+        """
         if isinstance(offset, timedelta):
             self.__offset = offset
         else:

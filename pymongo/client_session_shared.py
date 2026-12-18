@@ -69,23 +69,7 @@ _BoundSessionContextT = TypeVar("_BoundSessionContextT")
 
 
 class SessionOptions:
-    """Options for a new client session.
-
-    For :class:`~pymongo.asynchronous.client_session.AsyncClientSession`
-    or :class:`~pymongo.client_session.ClientSession`.
-
-    :param causal_consistency: If True, read operations are causally
-        ordered within the session. Defaults to True when the ``snapshot``
-        option is ``False``.
-    :param default_transaction_options: The default
-        TransactionOptions to use for transactions started on this session.
-    :param snapshot: If True, then all reads performed using this
-        session will read from the same snapshot. This option is incompatible
-        with ``causal_consistency=True``. Defaults to ``False``.
-
-    .. versionchanged:: 3.12
-       Added the ``snapshot`` parameter.
-    """
+    """Options for a new client session."""
 
     def __init__(
         self,
@@ -93,7 +77,23 @@ class SessionOptions:
         default_transaction_options: TransactionOptions | None = None,
         snapshot: bool | None = False,
     ) -> None:
-        """Create session options, validating that they are compatible."""
+        """Options for a new client session.
+
+        For :class:`~pymongo.asynchronous.client_session.AsyncClientSession`
+        or :class:`~pymongo.client_session.ClientSession`.
+
+        :param causal_consistency: If True, read operations are causally
+            ordered within the session. Defaults to True when the ``snapshot``
+            option is ``False``.
+        :param default_transaction_options: The default
+            TransactionOptions to use for transactions started on this session.
+        :param snapshot: If True, then all reads performed using this
+            session will read from the same snapshot. This option is incompatible
+            with ``causal_consistency=True``. Defaults to ``False``.
+
+        .. versionchanged:: 3.12
+           Added the ``snapshot`` parameter.
+        """
         if snapshot:
             if causal_consistency:
                 raise ConfigurationError("snapshot reads do not support causal_consistency=True")
@@ -134,34 +134,7 @@ class SessionOptions:
 
 
 class TransactionOptions:
-    """Options for a new transaction.
-
-    For :meth:`~pymongo.asynchronous.client_session.AsyncClientSession.start_transaction`
-    or :meth:`~pymongo.client_session.ClientSession.start_transaction`.
-
-    :param read_concern: The
-        :class:`~pymongo.read_concern.ReadConcern` to use for this transaction.
-        If ``None`` (the default) the :attr:`read_preference` of
-        the client is used.
-    :param write_concern: The
-        :class:`~pymongo.write_concern.WriteConcern` to use for this
-        transaction. If ``None`` (the default) the :attr:`read_preference` of
-        the client is used.
-    :param read_preference: The read preference to use. If
-        ``None`` (the default) the :attr:`read_preference` of this
-        client is used. See :mod:`~pymongo.read_preferences`
-        for options. Transactions which read must use
-        :attr:`~pymongo.read_preferences.ReadPreference.PRIMARY`.
-    :param max_commit_time_ms: The maximum amount of time to allow a
-        single commitTransaction command to run. This option is an alias for
-        maxTimeMS option on the commitTransaction command. If ``None`` (the
-        default) maxTimeMS is not used.
-
-    .. versionchanged:: 3.9
-       Added the ``max_commit_time_ms`` option.
-
-    .. versionadded:: 3.7
-    """
+    """Options for a new transaction."""
 
     def __init__(
         self,
@@ -170,7 +143,34 @@ class TransactionOptions:
         read_preference: _ServerMode | None = None,
         max_commit_time_ms: int | None = None,
     ) -> None:
-        """Create transaction options."""
+        """Options for a new transaction.
+
+        For :meth:`~pymongo.asynchronous.client_session.AsyncClientSession.start_transaction`
+        or :meth:`~pymongo.client_session.ClientSession.start_transaction`.
+
+        :param read_concern: The
+            :class:`~pymongo.read_concern.ReadConcern` to use for this transaction.
+            If ``None`` (the default) the :attr:`read_preference` of
+            the client is used.
+        :param write_concern: The
+            :class:`~pymongo.write_concern.WriteConcern` to use for this
+            transaction. If ``None`` (the default) the :attr:`read_preference` of
+            the client is used.
+        :param read_preference: The read preference to use. If
+            ``None`` (the default) the :attr:`read_preference` of this
+            client is used. See :mod:`~pymongo.read_preferences`
+            for options. Transactions which read must use
+            :attr:`~pymongo.read_preferences.ReadPreference.PRIMARY`.
+        :param max_commit_time_ms: The maximum amount of time to allow a
+            single commitTransaction command to run. This option is an alias for
+            maxTimeMS option on the commitTransaction command. If ``None`` (the
+            default) maxTimeMS is not used.
+
+        .. versionchanged:: 3.9
+           Added the ``max_commit_time_ms`` option.
+
+        .. versionadded:: 3.7
+        """
         self._read_concern = read_concern
         self._write_concern = write_concern
         self._read_preference = read_preference

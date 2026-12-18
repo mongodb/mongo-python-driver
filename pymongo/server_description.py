@@ -38,14 +38,7 @@ if TYPE_CHECKING:
 
 
 class ServerDescription:
-    """Immutable representation of one server.
-
-    :param address: A (host, port) pair
-    :param hello: Optional Hello instance
-    :param round_trip_time: Optional float
-    :param error: Optional, the last error attempting to connect to the server
-    :param round_trip_time: Optional float, the min latency from the most recent samples
-    """
+    """Immutable representation of one server."""
 
     __slots__ = (
         "_address",
@@ -82,7 +75,14 @@ class ServerDescription:
         error: Exception | None = None,
         min_round_trip_time: float = 0.0,
     ) -> None:
-        """Initialize a ServerDescription from an optional hello response."""
+        """Immutable representation of one server.
+
+        :param address: A (host, port) pair
+        :param hello: Optional Hello instance
+        :param round_trip_time: Optional float
+        :param error: Optional, the last error attempting to connect to the server
+        :param round_trip_time: Optional float, the min latency from the most recent samples
+        """
         self._address = address
         if not hello:
             hello = Hello({})

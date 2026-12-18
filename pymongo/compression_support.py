@@ -130,7 +130,7 @@ class CompressionSettings:
     """Store wire protocol compression settings."""
 
     def __init__(self, compressors: list[str], zlib_compression_level: int):
-        """Initialize the settings with the given compressors and zlib level."""
+        """Store wire protocol compression settings."""
         self.compressors = compressors
         self.zlib_compression_level = zlib_compression_level
 
@@ -169,7 +169,7 @@ class ZlibContext:
     compressor_id = 2
 
     def __init__(self, level: int):
-        """Initialize with the given zlib compression level."""
+        """Create a compression context for zlib."""
         self.level = level
 
     def compress(self, data: bytes) -> bytes:

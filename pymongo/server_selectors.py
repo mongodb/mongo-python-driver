@@ -58,7 +58,7 @@ class Selection:
         common_wire_version: int | None,
         primary: ServerDescription | None,
     ):
-        """Initialize the selection with a topology and server descriptions."""
+        """Input or output of a server selector function."""
         self.topology_description = topology_description
         self.server_descriptions = server_descriptions
         self.primary = primary

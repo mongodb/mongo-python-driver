@@ -283,6 +283,7 @@ class PeriodicExecutor:
                 self._stop_condition.release()
 
     def join(self, timeout: float | None = None) -> None:
+        """Wait until the background thread has exited."""
         if self._thread is not None:
             try:
                 self._thread.join(timeout)

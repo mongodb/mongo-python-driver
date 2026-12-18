@@ -984,10 +984,7 @@ WRITE_CONCERN_OPTIONS = frozenset(["w", "wtimeout", "wtimeoutms", "fsync", "j", 
 
 
 class BaseObject:
-    """A base class providing attributes and methods common to pymongo classes.
-
-    SHOULD NOT BE USED BY DEVELOPERS EXTERNAL TO MONGODB.
-    """
+    """A base class providing attributes and methods common to pymongo classes."""
 
     def __init__(
         self,
@@ -996,7 +993,10 @@ class BaseObject:
         write_concern: WriteConcern,
         read_concern: ReadConcern,
     ) -> None:
-        """Initialize with the given codec options, read and write concerns."""
+        """Create an object with attributes and methods common to pymongo classes.
+
+        SHOULD NOT BE USED BY DEVELOPERS EXTERNAL TO MONGODB.
+        """
         if not isinstance(codec_options, CodecOptions):
             raise TypeError("codec_options must be an instance of bson.codec_options.CodecOptions")
         self._codec_options = codec_options
@@ -1180,7 +1180,7 @@ class Version(tuple[int, ...]):
     """A class that can be used to compare version strings."""
 
     def __new__(cls, *version: int) -> Self:
-        """Create a version from the given version parts."""
+        """Create a version that can be compared with other version strings."""
         padded_version = cls._padded(version, 4)
         return super().__new__(cls, tuple(padded_version))
 
