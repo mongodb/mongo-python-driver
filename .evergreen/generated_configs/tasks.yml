@@ -491,6 +491,52 @@ tasks:
     exec_timeout_secs: 14400
     tags: [native-stack-perf]
 
+  # Native stack perf atlas zstd tests
+  - name: native-stack-perf-sync-atlas-zstd
+    commands:
+      - command: subprocess.exec
+        params:
+          binary: bash
+          args:
+            - .evergreen/scripts/native_stack_atlas_zstd.sh
+          working_dir: src
+          include_expansions_in_env:
+            - UV_PYTHON
+            - UV_PYTHON_PREFERENCE
+            - SUITE
+            - FFI_REPO
+            - FFI_BRANCH
+            - NUM_ITERATIONS
+            - MIN_ITERATION_TIME
+            - MAX_ITERATION_TIME
+            - NUM_DOCS
+            - MONGODB_FFI_CURRENT_THREAD_RUNTIME
+            - MONGODB_FFI_SPIN
+            - MONGODB_FFI_SYNC_BLOCK_ON
+            - MONGODB_FFI_SYNC_SPIN_US
+            - MONGODB_FFI_SYNC_FAST
+            - MONGODB_FFI_WORKERS
+            - MONGODB_FFI_ASYNC_BRIDGE
+            - MONGODB_FFI_EVENTS
+            - BENCH_FILTER
+            - RUST_LOG
+            - AFFINITY_MICRO
+            - COMPRESSORS
+            - SSL
+            - DB_IP
+            - DB_USER
+            - DB_PASSWORD
+            - DB_AUTH_SOURCE
+            - DB_REQUIRE_AUTH
+            - MONGODB_VERSION
+            - CLUSTER_PREFIX
+        type: test
+      - func: upload native stack perf artifacts
+        vars:
+          suite: sync
+    exec_timeout_secs: 14400
+    tags: [native-stack-perf]
+
   # Native stack perf tests
   - name: native-stack-perf-sync
     commands:

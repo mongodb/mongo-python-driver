@@ -622,6 +622,24 @@ def create_native_stack_perf_variants():
             },
         ),
         create_variant(
+            ["native-stack-perf-sync-atlas-zstd"],
+            "Native Rust Stack Perf Sync Atlas Zstd",
+            host=host,
+            patch_only=True,
+            # The WAN wire-savings read: the wrapper creates an
+            # EPHEMERAL Atlas cluster (the faas/lambda scripts), runs
+            # the perf script's Atlas branch against it with
+            # COMPRESSORS=zstd, and destroys the cluster in an EXIT
+            # trap. No DB_IP param: the cluster's URI IS the target.
+            expansions={
+                "SUITE": "sync",
+                "UV_PYTHON": PERF_PYTHON_VERSION,
+                "UV_PYTHON_PREFERENCE": "only-managed",
+                "BENCH_FILTER": "TestLargeDoc or TestFindManyAndEmptyCursor",
+                "COMPRESSORS": "zstd",
+            },
+        ),
+        create_variant(
             ["native-stack-perf-sync-tls"],
             "Native Rust Stack Perf Sync TLS",
             host=host,
@@ -1377,6 +1395,40 @@ def create_native_stack_perf_atlas_srv_tasks():
     return [
         EvgTask(
             name="native-stack-perf-sync-atlas-srv",
+            tags=["native-stack-perf"],
+            exec_timeout_secs=14400,
+            commands=[perf_func, upload_func],
+        )
+    ]
+
+
+def create_native_stack_perf_atlas_zstd_tasks():
+    """Create the WAN wire-savings read for the compressed wire protocol.
+
+    Runs the perf script's Atlas branch against an EPHEMERAL Atlas
+    cluster: the wrapper script (native_stack_atlas_zstd.sh) pulls the
+    drivers/atlas-qa secrets from the vault (the task's assumed AWS
+    role), creates the cluster with the atlas setup scripts (the same
+    ones the faas/lambda tests use), exports the cluster's URI as
+    DB_IP, and destroys the cluster in an EXIT trap — the failed runs
+    must not leak deployments. The dev cluster behind ATLAS_SRV_REPL is
+    read-only for these tests: its disk threshold blocked the write
+    rows once. The wrapper's COMPRESSORS/BENCH_FILTER defaults are the
+    wire-savings read (the large writes; the cursor rows are the
+    read-side companion); a --param COMPRESSORS/BENCH_FILTER overrides.
+    """
+    perf_func = get_subprocess_exec(
+        include_expansions_in_env=[
+            *_perf_include_expansions(atlas=True),
+            "MONGODB_VERSION",
+            "CLUSTER_PREFIX",
+        ],
+        args=[".evergreen/scripts/native_stack_atlas_zstd.sh"],
+    )
+    upload_func = FunctionCall(func="upload native stack perf artifacts", vars=dict(suite="sync"))
+    return [
+        EvgTask(
+            name="native-stack-perf-sync-atlas-zstd",
             tags=["native-stack-perf"],
             exec_timeout_secs=14400,
             commands=[perf_func, upload_func],

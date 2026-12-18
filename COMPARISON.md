@@ -737,18 +737,34 @@ loopback), the small-doc writes flat. The native stack's RELATIVE
 position holds or improves under compression (its ingest-floor write
 rows 0.72-0.95x uncompressed, 0.81-0.97x compressed — the crate's
 compressor is relatively cheaper than the C driver's on the rows where
-the floor lives). No new accepted item on either side: compression is
-config-driven (off by default) and the tax is symmetric. The FFI
-stack's own zstd path is now verified too (the crate built with its
-zstd-compression feature — without it the crate rejects `compressors`
-at the option build, the same rejection the native stack hit): ping,
-inserts, a multi-batch cursor, and find_one all run compressed, the
-wire-protocol tax sniffs at -21% on the tiny-op ping loop (6,553 vs
-8,309 pings/s — inside the native stack's ~25-30% tiny-op band), and a
-compressors client under the fast-path gate falls through to the core's
-compressed path (the fast path's OP_MSG frames are uncompressed, so a
-compressors client never gets a pool). One residual: loopback
-understates compression's benefit — on a real network the wire-savings
-side of the ledger grows, so these numbers bound the tax, not the
-feature's value; the real-network read would be the Atlas +srv task
-with COMPRESSORS=zstd and the large/cursor rows' filter.
+the floor lives). The FFI stack's own zstd path is now measured at full
+length too
+([6b244472](https://spruce.corp.mongodb.com/version/6b244472b82754000715ff07/tasks),
+plaintext and TLS tasks, both green): the tax is SYMMETRIC on this stack
+as well — the tiny rows -26% on both arms (FindOneByID's base 6.1 to
+4.5 MB/s, the ratios unchanged at 0.86-1.01x), the large-payload writes
+-50 to -60% on both arms (LargeDocBulkInsert's base 100.5 to 47.4, the
+Rust 111.1 to 44.3 — the compression CPU about equals the wire savings
+on loopback), with the bulk rows' ratios drifting -5 to -19 points
+(1.11x to 0.93x, 1.22x to 1.10x) at the full-length noise edge, and the
+8-thread cursor row back at 1.36x (its wobble band spans it). Under TLS
++ zstd together the picture is the same (RunCommand 1.00x, the bulk
+rows 0.93-0.99x, the codec control 0.97-1.01x). No new accepted item on
+either side: compression is config-driven (off by default), the tax is
+symmetric, and the FFI's relative position moves at the noise edge. The
+crate's zstd-compression feature joined the FFI branch's default
+features (without it the crate rejects `compressors` — the same
+rejection the native stack hit), the compressors kwarg is overlaid in
+the scheme'd-URI delegation (the fourth instance of the silent-drop
+family, fixed), and a compressors client never gets a fast-path pool
+(the fast path's OP_MSG frames are uncompressed). One residual:
+loopback understates compression's benefit — on a real network the
+wire-savings side of the ledger grows, so these numbers bound the tax,
+not the feature's value; the real-network read ran to the Atlas dev
+cluster
+([6b244477](https://spruce.corp.mongodb.com/version/6b244477b82754000715ff36/tasks))
+and proved the full chain (SRV + TLS + auth + the compressors overlay +
+zstd, AUTH-OK both arms, 155/157 green) with the two write-heavy rows
+blocked by the cluster's own disk threshold (`UserWritesBlocked:
+DiskUseThresholdExceeded`) — the wire-savings read-out waits on that
+cluster's disk, nothing in the code.
