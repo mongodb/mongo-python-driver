@@ -6,16 +6,66 @@ from itertools import cycle, zip_longest
 from pathlib import Path
 from typing import Any
 
-from shrub.v3.evg_build_variant import BuildVariant
+from pydantic import ConfigDict
+from shrub.v3.evg_build_variant import BuildVariant as _ShrubBuildVariant
 from shrub.v3.evg_command import (
     EvgCommandType,
     ec2_assume_role,
     s3_put,
     subprocess_exec,
 )
-from shrub.v3.evg_project import EvgProject
-from shrub.v3.evg_task import EvgTaskRef
+from shrub.v3.evg_command import FunctionCall as _ShrubFunctionCall
+from shrub.v3.evg_project import EvgProject as _ShrubEvgProject
+from shrub.v3.evg_task import EvgTask as _ShrubEvgTask
+from shrub.v3.evg_task import EvgTaskDependency as _ShrubEvgTaskDependency
+from shrub.v3.evg_task import EvgTaskRef as _ShrubEvgTaskRef
 from shrub.v3.shrub_service import ShrubService
+
+################
+# Shrub models
+################
+
+# Shrub models that reject unmodeled fields (PYTHON-6282). Pydantic's default
+# ("ignore") drops any keyword the model does not define, silently removing it
+# from the generated config. With extra fields forbidden, that becomes a
+# ValidationError, so an outdated shrub.py pin fails loudly instead.
+
+
+class EvgTask(_ShrubEvgTask):
+    """Shrub task model that rejects unmodeled fields."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class EvgTaskDependency(_ShrubEvgTaskDependency):
+    """Shrub task dependency model that rejects unmodeled fields."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class EvgTaskRef(_ShrubEvgTaskRef):
+    """Shrub task reference model that rejects unmodeled fields."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class FunctionCall(_ShrubFunctionCall):
+    """Shrub function call model that rejects unmodeled fields."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class BuildVariant(_ShrubBuildVariant):
+    """Shrub build variant model that rejects unmodeled fields."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class EvgProject(_ShrubEvgProject):
+    """Shrub project model that rejects unmodeled fields."""
+
+    model_config = ConfigDict(extra="forbid")
+
 
 ##############
 # Globals
@@ -152,9 +202,7 @@ def create_variant(
         "win32" in display_name.lower() and version and version >= "8.0"
     ):
         kwargs["run_on"] = HOSTS["win-latest"].run_on
-    return create_variant_generic(
-        tasks, display_name, version=version, host=host, expansions=expansions, **kwargs
-    )
+    return create_variant_generic(tasks, display_name, host=host, expansions=expansions, **kwargs)
 
 
 def get_versions_from(min_version: str) -> list[str]:

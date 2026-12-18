@@ -81,7 +81,9 @@ class TestSchemaVersionCoverage(UnitTest):
             for filename in sorted(filenames):
                 if not filename.endswith(".json"):
                     continue
-                with open(os.path.join(dirpath, filename)) as fpath:
+                # PYTHON-6316: spec files are UTF-8; opening with the
+                # platform default encoding fails on Windows (cp1252).
+                with open(os.path.join(dirpath, filename), encoding="utf-8") as fpath:
                     spec = json.load(fpath)
                 version = spec.get("schemaVersion") if isinstance(spec, dict) else None
                 if not isinstance(version, str):

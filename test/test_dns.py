@@ -182,7 +182,7 @@ def create_test(test_case):
 def create_tests(cls):
     for filename in glob.glob(os.path.join(cls.TEST_PATH, "*.json")):
         test_suffix, _ = os.path.splitext(os.path.basename(filename))
-        with open(filename) as dns_test_file:
+        with open(filename, encoding="utf-8") as dns_test_file:
             test_method = create_test(json.load(dns_test_file))
         setattr(cls, "test_" + test_suffix, test_method)
 

@@ -197,6 +197,8 @@ tasks:
             - AWS_SECRET_ACCESS_KEY
             - AWS_SESSION_TOKEN
         type: test
+    allowed_requesters:
+      - commit
 
   # Coverage report tests
   - name: coverage-report
@@ -255,6 +257,9 @@ tasks:
           SUB_TEST_NAME: fuzz
           UV_PYTHON: "3.13"
     tags: [fuzz, fuzz-python]
+    allowed_requesters:
+      - commit
+      - patch
   - name: fuzz-native-full
     commands:
       - command: subprocess.exec
@@ -281,6 +286,9 @@ tasks:
             - FUZZ_MAX_TIME
         type: test
     tags: [fuzz, fuzz-native]
+    allowed_requesters:
+      - commit
+      - patch
   - name: fuzz-corpus-capture
     commands:
       - command: subprocess.exec
@@ -321,6 +329,9 @@ tasks:
             - AWS_SESSION_TOKEN
         type: test
     tags: [fuzz, fuzz-corpus-capture]
+    allowed_requesters:
+      - commit
+      - patch
 
   # Getdata tests
   - name: getdata
@@ -2952,7 +2963,7 @@ tasks:
     tags: [perf]
 
   # Sanitizer tests
-  - name: test-sanitizer
+  - name: test-sanitizer-asan
     commands:
       - func: run server
         vars:
@@ -2965,6 +2976,22 @@ tasks:
           SSL: nossl
           TOPOLOGY: standalone
           TEST_NAME: sanitizer
+          SUB_TEST_NAME: asan
+    tags: [sanitizer, pr]
+  - name: test-sanitizer-tsan
+    commands:
+      - func: run server
+        vars:
+          AUTH: noauth
+          SSL: nossl
+          TOPOLOGY: standalone
+      - func: run tests
+        vars:
+          AUTH: noauth
+          SSL: nossl
+          TOPOLOGY: standalone
+          TEST_NAME: sanitizer
+          SUB_TEST_NAME: tsan
     tags: [sanitizer, pr]
 
   # Search index tests

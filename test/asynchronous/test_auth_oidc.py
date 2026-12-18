@@ -88,7 +88,7 @@ class OIDCTestBase(AsyncPyMongoTestCase):
                 token_file = TOKEN_FILE
             else:
                 token_file = os.path.join(TOKEN_DIR, username)
-            with open(token_file) as fid:  # noqa:RUF100
+            with open(token_file, encoding="utf-8") as fid:  # noqa:RUF100
                 return fid.read()
         elif ENVIRON == "azure":
             opts = parse_uri(self.uri_single)["options"]

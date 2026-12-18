@@ -17,15 +17,25 @@
 from __future__ import annotations
 
 import asyncio
+import socket
 import sys
 import time
+import unittest
+from unittest.mock import patch
 
+from pymongo.asynchronous.pool import PoolOptions
+from pymongo.pool_shared import _async_create_connection
 from test.asynchronous.utils import async_get_pool
 from test.utils_shared import OvertCommandListener, delay, one
 
 sys.path[0:0] = [""]
 
-from test.asynchronous import AsyncIntegrationTest, async_client_context, connected
+from test.asynchronous import (
+    AsyncIntegrationTest,
+    AsyncPyMongoTestCase,
+    async_client_context,
+    connected,
+)
 
 
 class TestAsyncCancellation(AsyncIntegrationTest):
@@ -177,3 +187,33 @@ class TestAsyncCancellation(AsyncIntegrationTest):
             await task
 
         self.assertTrue(change_stream._closed)
+
+
+class TestConnectCancellation(AsyncPyMongoTestCase):
+    async def _assert_socket_closed_on_cancel(self, address):
+        socks = []
+        started = asyncio.Event()
+
+        async def hang(sock, address):
+            socks.append(sock)
+            started.set()
+            await asyncio.Event().wait()
+
+        loop = asyncio.get_running_loop()
+        options = PoolOptions(connect_timeout=30)
+        with patch.object(loop, "sock_connect", hang):
+            task = asyncio.ensure_future(_async_create_connection(address, options))
+            await started.wait()
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+        self.assertGreaterEqual(len(socks), 1)
+        for sock in socks:
+            self.assertEqual(sock.fileno(), -1)
+
+    async def test_tcp_socket_closed_when_connect_cancelled(self):
+        await self._assert_socket_closed_on_cancel(("127.0.0.1", 27017))
+
+    @unittest.skipUnless(hasattr(socket, "AF_UNIX"), "requires UNIX sockets")
+    async def test_unix_socket_closed_when_connect_cancelled(self):
+        await self._assert_socket_closed_on_cancel(("/tmp/mongodb-27017.sock", None))

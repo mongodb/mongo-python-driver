@@ -713,6 +713,9 @@ def prepare_spec_arguments(spec, arguments, opname, entity_map, with_txn_callbac
             continue
         elif arg_name == "timeoutMode":
             raise unittest.SkipTest("PyMongo does not support timeoutMode")
+        elif arg_name == "querySettings":
+            # See PYTHON-6303.
+            raise unittest.SkipTest("PyMongo does not support querySettings")
         # Requires boolean returnDocument.
         elif arg_name == "returnDocument":
             arguments[c2s] = getattr(ReturnDocument, arguments.pop(arg_name).upper())

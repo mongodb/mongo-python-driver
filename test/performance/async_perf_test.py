@@ -95,7 +95,7 @@ result_data: list = []
 def tearDownModule():
     output = json.dumps(result_data, indent=4)
     if OUTPUT_FILE:
-        with open(OUTPUT_FILE, "w") as opf:
+        with open(OUTPUT_FILE, "w", encoding="utf-8") as opf:
             opf.write(output)
     else:
         print(output)
@@ -244,7 +244,8 @@ class TestDocument(PerformanceTest):
         await super().asyncSetUp()
         # Location of test data.
         with open(  # noqa: ASYNC230
-            os.path.join(TEST_PATH, os.path.join("single_and_multi_document", self.dataset))
+            os.path.join(TEST_PATH, os.path.join("single_and_multi_document", self.dataset)),
+            encoding="utf-8",
         ) as data:
             self.document = json.loads(data.read())
 

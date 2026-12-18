@@ -131,7 +131,7 @@ repos:
     entry: .evergreen/scripts/generate-config.sh
     language: python
     require_serial: true
-    additional_dependencies: ["pytest", "pytest-asyncio", "shrub.py>=3.10.0", "pyyaml>=6.0.2"]
+    additional_dependencies: ["pytest", "pytest-asyncio", "shrub.py>=3.12.0", "pyyaml>=6.0.2"]
   - id: evergreen-scripts
     name: evergreen-scripts
     entry: python -m pytest .evergreen/scripts/test_setup_uv.py -m ""
