@@ -63,7 +63,7 @@ class WriteConcern:
 
     __slots__ = ("__acknowledged", "__document", "__server_default")
 
-    def __init__(  # noqa: D107
+    def __init__(
         self,
         w: int | str | None = None,
         wtimeout: int | None = None,

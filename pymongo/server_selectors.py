@@ -51,7 +51,7 @@ class Selection:
             primary,
         )
 
-    def __init__(  # noqa: D107
+    def __init__(
         self,
         topology_description: TopologyDescription,
         server_descriptions: list[ServerDescription],

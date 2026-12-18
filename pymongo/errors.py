@@ -88,9 +88,7 @@ _HTTP_OK = 200
 class PyMongoError(Exception):
     """Base class for all PyMongo exceptions."""
 
-    def __init__(  # noqa: D107
-        self, message: str = "", error_labels: Iterable[str] | None = None
-    ) -> None:
+    def __init__(self, message: str = "", error_labels: Iterable[str] | None = None) -> None:
         super().__init__(message)
         self._message = message
         self._error_labels = set(error_labels or [])
@@ -161,7 +159,7 @@ class AutoReconnect(ConnectionFailure):
     errors: Mapping[str, Any] | Sequence[Any]
     details: Mapping[str, Any] | Sequence[Any]
 
-    def __init__(  # noqa: D107
+    def __init__(
         self, message: str = "", errors: Mapping[str, Any] | Sequence[Any] | None = None
     ) -> None:
         error_labels = None
@@ -212,7 +210,7 @@ class NotPrimaryError(AutoReconnect):
     .. versionadded:: 3.12
     """
 
-    def __init__(  # noqa: D107
+    def __init__(
         self, message: str = "", errors: Mapping[str, Any] | list[Any] | None = None
     ) -> None:
         super().__init__(_format_detailed_error(message, errors), errors=errors)
@@ -250,7 +248,7 @@ class OperationFailure(PyMongoError):
        The :attr:`details` attribute.
     """
 
-    def __init__(  # noqa: D107
+    def __init__(
         self,
         error: str,
         code: int | None = None,
@@ -380,7 +378,7 @@ class BulkWriteError(OperationFailure):
 
     details: _DocumentOut
 
-    def __init__(self, results: _DocumentOut) -> None:  # noqa: D107
+    def __init__(self, results: _DocumentOut) -> None:
         super().__init__("batch op errors occurred", 65, results)
 
     def __reduce__(self) -> tuple[Any, Any]:
@@ -409,7 +407,7 @@ class ClientBulkWriteException(OperationFailure):
     details: _DocumentOut
     verbose: bool
 
-    def __init__(self, results: _DocumentOut, verbose: bool) -> None:  # noqa: D107
+    def __init__(self, results: _DocumentOut, verbose: bool) -> None:
         super().__init__("batch op errors occurred", 65, results)
         self.verbose = verbose
 
@@ -491,7 +489,7 @@ class EncryptionError(PyMongoError):
     .. versionadded:: 3.9
     """
 
-    def __init__(self, cause: Exception) -> None:  # noqa: D107
+    def __init__(self, cause: Exception) -> None:
         super().__init__(str(cause))
         self.__cause = cause
 
@@ -517,7 +515,7 @@ class EncryptedCollectionError(EncryptionError):
     .. versionadded:: 4.4
     """
 
-    def __init__(self, cause: Exception, encrypted_fields: Mapping[str, Any]) -> None:  # noqa: D107
+    def __init__(self, cause: Exception, encrypted_fields: Mapping[str, Any]) -> None:
         super().__init__(cause)
         self.__encrypted_fields = encrypted_fields
 

@@ -35,7 +35,7 @@ class ReadConcern:
 
     """
 
-    def __init__(self, level: str | None = None) -> None:  # noqa: D107
+    def __init__(self, level: str | None = None) -> None:
         if level is None or isinstance(level, str):
             self.__level = level
         else:

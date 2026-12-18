@@ -105,7 +105,7 @@ class AsyncConnection(_AgnosticBaseConnection["Pool"]):
 
     conn: AsyncNetworkingInterface
 
-    def __init__(  # noqa: D107
+    def __init__(
         self,
         conn: AsyncNetworkingInterface,
         pool: Pool,

@@ -408,7 +408,7 @@ class PoolOptions:
         "__wait_queue_timeout",
     )
 
-    def __init__(  # noqa: D107
+    def __init__(
         self,
         max_pool_size: int = MAX_POOL_SIZE,
         min_pool_size: int = MIN_POOL_SIZE,

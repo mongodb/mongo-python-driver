@@ -145,7 +145,7 @@ class TypeRegistry:
         documentation for an example.
     """
 
-    def __init__(  # noqa: D107
+    def __init__(
         self,
         type_codecs: Iterable[_Codec] | None = None,
         fallback_encoder: _Fallback | None = None,

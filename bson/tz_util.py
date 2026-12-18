@@ -29,7 +29,7 @@ class FixedOffset(tzinfo):
     Defining __getinitargs__ enables pickling / copying.
     """
 
-    def __init__(self, offset: float | timedelta, name: str) -> None:  # noqa: D107
+    def __init__(self, offset: float | timedelta, name: str) -> None:
         if isinstance(offset, timedelta):
             self.__offset = offset
         else:

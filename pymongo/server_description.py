@@ -74,7 +74,7 @@ class ServerDescription:
         "_topology_version",
     )
 
-    def __init__(  # noqa: D107
+    def __init__(
         self,
         address: _Address,
         hello: Hello[dict[str, Any]] | None = None,

@@ -137,7 +137,7 @@ class LogMessage:
 
     __slots__ = ("_kwargs", "_redacted")
 
-    def __init__(self, **kwargs: Any):  # noqa: D107
+    def __init__(self, **kwargs: Any):
         self._kwargs = kwargs
         self._redacted = False
 

@@ -58,7 +58,7 @@ class RewrapManyDataKeyResult:
     .. versionadded:: 4.2
     """
 
-    def __init__(self, bulk_write_result: BulkWriteResult | None = None) -> None:  # noqa: D107
+    def __init__(self, bulk_write_result: BulkWriteResult | None = None) -> None:
         self._bulk_write_result = bulk_write_result
 
     @property

@@ -208,7 +208,7 @@ class ClientOptions:
     :attr:`pymongo.mongo_client.MongoClient.options` instead.
     """
 
-    def __init__(  # noqa: D107
+    def __init__(
         self,
         username: str,
         password: str,

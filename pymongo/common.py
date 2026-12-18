@@ -989,7 +989,7 @@ class BaseObject:
     SHOULD NOT BE USED BY DEVELOPERS EXTERNAL TO MONGODB.
     """
 
-    def __init__(  # noqa: D107
+    def __init__(
         self,
         codec_options: CodecOptions[Any],
         read_preference: _ServerMode,

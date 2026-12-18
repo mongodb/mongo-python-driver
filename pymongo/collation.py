@@ -148,7 +148,7 @@ class Collation:
 
     __slots__ = ("__document",)
 
-    def __init__(  # noqa: D107
+    def __init__(
         self,
         locale: str,
         caseLevel: bool | None = None,

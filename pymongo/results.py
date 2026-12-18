@@ -76,7 +76,7 @@ class InsertOneResult(_WriteResult):
 
     __slots__ = ("__inserted_id",)
 
-    def __init__(self, inserted_id: Any, acknowledged: bool) -> None:  # noqa: D107
+    def __init__(self, inserted_id: Any, acknowledged: bool) -> None:
         self.__inserted_id = inserted_id
         super().__init__(acknowledged)
 
@@ -97,7 +97,7 @@ class InsertManyResult(_WriteResult):
 
     __slots__ = ("__inserted_ids",)
 
-    def __init__(self, inserted_ids: list[Any], acknowledged: bool) -> None:  # noqa: D107
+    def __init__(self, inserted_ids: list[Any], acknowledged: bool) -> None:
         self.__inserted_ids = inserted_ids
         super().__init__(acknowledged)
 
@@ -132,7 +132,7 @@ class UpdateResult(_WriteResult):
         "__raw_result",
     )
 
-    def __init__(  # noqa: D107
+    def __init__(
         self,
         raw_result: Mapping[str, Any] | None,
         acknowledged: bool,
@@ -195,7 +195,7 @@ class DeleteResult(_WriteResult):
 
     __slots__ = ("__raw_result",)
 
-    def __init__(self, raw_result: Mapping[str, Any], acknowledged: bool) -> None:  # noqa: D107
+    def __init__(self, raw_result: Mapping[str, Any], acknowledged: bool) -> None:
         self.__raw_result = raw_result
         super().__init__(acknowledged)
 

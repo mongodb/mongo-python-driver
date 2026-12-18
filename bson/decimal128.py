@@ -260,7 +260,7 @@ class Decimal128:
 
     _type_marker = 19
 
-    def __init__(self, value: _VALUE_OPTIONS) -> None:  # noqa: D107
+    def __init__(self, value: _VALUE_OPTIONS) -> None:
         if isinstance(value, (str, decimal.Decimal)):
             self.__high, self.__low = _decimal_to_128(value)
         elif isinstance(value, (list, tuple)):

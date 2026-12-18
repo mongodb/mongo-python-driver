@@ -129,7 +129,7 @@ def validate_zlib_compression_level(option: str, value: Any, from_uri: bool = Fa
 class CompressionSettings:
     """Store wire protocol compression settings."""
 
-    def __init__(self, compressors: list[str], zlib_compression_level: int):  # noqa: D107
+    def __init__(self, compressors: list[str], zlib_compression_level: int):
         self.compressors = compressors
         self.zlib_compression_level = zlib_compression_level
 
@@ -167,7 +167,7 @@ class ZlibContext:
 
     compressor_id = 2
 
-    def __init__(self, level: int):  # noqa: D107
+    def __init__(self, level: int):
         self.level = level
 
     def compress(self, data: bytes) -> bytes:

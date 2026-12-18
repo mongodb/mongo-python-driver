@@ -633,7 +633,7 @@ class CommandStartedEvent(_CommandEvent):
 
     __slots__ = ("__cmd",)
 
-    def __init__(  # noqa: D107
+    def __init__(
         self,
         command: _DocumentOut,
         database_name: str,
@@ -697,7 +697,7 @@ class CommandSucceededEvent(_CommandEvent):
 
     __slots__ = ("__duration_micros", "__reply")
 
-    def __init__(  # noqa: D107
+    def __init__(
         self,
         duration: datetime.timedelta,
         reply: _DocumentOut,
@@ -763,7 +763,7 @@ class CommandFailedEvent(_CommandEvent):
 
     __slots__ = ("__duration_micros", "__failure")
 
-    def __init__(  # noqa: D107
+    def __init__(
         self,
         duration: datetime.timedelta,
         failure: _DocumentOut,
@@ -839,7 +839,7 @@ class PoolCreatedEvent(_PoolEvent):
 
     __slots__ = ("__options",)
 
-    def __init__(self, address: _Address, options: dict[str, Any]) -> None:  # noqa: D107
+    def __init__(self, address: _Address, options: dict[str, Any]) -> None:
         super().__init__(address)
         self.__options = options
 
@@ -879,7 +879,7 @@ class PoolClearedEvent(_PoolEvent):
 
     __slots__ = ("__interrupt_connections", "__service_id")
 
-    def __init__(  # noqa: D107
+    def __init__(
         self,
         address: _Address,
         service_id: ObjectId | None = None,
@@ -1066,7 +1066,7 @@ class ConnectionClosedEvent(_ConnectionIdEvent):
 
     __slots__ = ("__reason",)
 
-    def __init__(self, address: _Address, connection_id: int, reason: str):  # noqa: D107
+    def __init__(self, address: _Address, connection_id: int, reason: str):
         super().__init__(address, connection_id)
         self.__reason = reason
 
@@ -1111,7 +1111,7 @@ class ConnectionCheckOutFailedEvent(_ConnectionDurationEvent):
 
     __slots__ = ("__reason",)
 
-    def __init__(self, address: _Address, reason: str, duration: float | None) -> None:  # noqa: D107
+    def __init__(self, address: _Address, reason: str, duration: float | None) -> None:
         super().__init__(address=address, connection_id=0, duration=duration)
         self.__reason = reason
 
@@ -1186,7 +1186,7 @@ class ServerDescriptionChangedEvent(_ServerEvent):
 
     __slots__ = ("__new_description", "__previous_description")
 
-    def __init__(  # noqa: D107
+    def __init__(
         self,
         previous_description: ServerDescription,
         new_description: ServerDescription,
@@ -1237,7 +1237,7 @@ class TopologyEvent:
 
     __slots__ = ("__topology_id",)
 
-    def __init__(self, topology_id: ObjectId) -> None:  # noqa: D107
+    def __init__(self, topology_id: ObjectId) -> None:
         self.__topology_id = topology_id
 
     @property
@@ -1258,7 +1258,7 @@ class TopologyDescriptionChangedEvent(TopologyEvent):
 
     __slots__ = ("__new_description", "__previous_description")
 
-    def __init__(  # noqa: D107
+    def __init__(
         self,
         previous_description: TopologyDescription,
         new_description: TopologyDescription,
@@ -1347,7 +1347,7 @@ class ServerHeartbeatSucceededEvent(_ServerHeartbeatEvent):
 
     __slots__ = ("__duration", "__reply")
 
-    def __init__(  # noqa: D107
+    def __init__(
         self,
         duration: float,
         reply: Hello[dict[str, Any]],
@@ -1396,7 +1396,7 @@ class ServerHeartbeatFailedEvent(_ServerHeartbeatEvent):
 
     __slots__ = ("__duration", "__reply")
 
-    def __init__(  # noqa: D107
+    def __init__(
         self, duration: float, reply: Exception, connection_id: _Address, awaited: bool = False
     ) -> None:
         super().__init__(connection_id, awaited)

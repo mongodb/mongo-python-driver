@@ -52,7 +52,7 @@ class SON(dict[_Key, _Value]):
 
     __keys: list[Any]
 
-    def __init__(  # noqa: D107
+    def __init__(
         self,
         data: Mapping[_Key, _Value] | Iterable[tuple[_Key, _Value]] | None = None,
         **kwargs: Any,

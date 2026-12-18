@@ -77,7 +77,7 @@ class Hello(Generic[_DocumentType]):
 
     __slots__ = ("_awaitable", "_doc", "_is_readable", "_is_writable", "_server_type")
 
-    def __init__(self, doc: _DocumentType, awaitable: bool = False) -> None:  # noqa: D107
+    def __init__(self, doc: _DocumentType, awaitable: bool = False) -> None:
         self._server_type = _get_server_type(doc)
         self._doc: _DocumentType = doc
         self._is_writable = self._server_type in (

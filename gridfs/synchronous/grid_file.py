@@ -1872,7 +1872,7 @@ class GridOutChunkIterator:
     chunk in a file.
     """
 
-    def __init__(  # noqa: D107, RUF100
+    def __init__(
         self,
         grid_out: GridOut,
         chunks: Collection[Any],
@@ -1972,12 +1972,7 @@ class GridOutChunkIterator:
 class GridOutIterator:
     """An iterator over the raw data of an :class:`GridOut` file."""
 
-    def __init__(  # noqa: D107
-        self,
-        grid_out: GridOut,
-        chunks: Collection[Any],
-        session: ClientSession,
-    ):
+    def __init__(self, grid_out: GridOut, chunks: Collection[Any], session: ClientSession):
         self._chunk_iter = GridOutChunkIterator(grid_out, chunks, session, 0)
 
     def __iter__(self) -> GridOutIterator:

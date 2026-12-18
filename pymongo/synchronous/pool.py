@@ -105,7 +105,7 @@ class Connection(_AgnosticBaseConnection["Pool"]):
 
     conn: NetworkingInterface
 
-    def __init__(  # noqa: D107
+    def __init__(
         self,
         conn: NetworkingInterface,
         pool: Pool,

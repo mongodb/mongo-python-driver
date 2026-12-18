@@ -1892,7 +1892,7 @@ class _AsyncGridOutChunkIterator:
     chunk in a file.
     """
 
-    def __init__(  # noqa: D107, RUF100
+    def __init__(
         self,
         grid_out: AsyncGridOut,
         chunks: AsyncCollection[Any],
@@ -1992,11 +1992,8 @@ class _AsyncGridOutChunkIterator:
 class AsyncGridOutIterator:
     """An iterator over the raw data of an :class:`AsyncGridOut` file."""
 
-    def __init__(  # noqa: D107
-        self,
-        grid_out: AsyncGridOut,
-        chunks: AsyncCollection[Any],
-        session: AsyncClientSession,
+    def __init__(
+        self, grid_out: AsyncGridOut, chunks: AsyncCollection[Any], session: AsyncClientSession
     ):
         self._chunk_iter = _AsyncGridOutChunkIterator(grid_out, chunks, session, 0)
 

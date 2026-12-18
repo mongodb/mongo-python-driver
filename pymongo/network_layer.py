@@ -373,7 +373,7 @@ def receive_data(conn: Connection, length: int, deadline: float | None) -> memor
 class NetworkingInterfaceBase:
     """Abstract interface wrapping a socket-like connection."""
 
-    def __init__(self, conn: Any):  # noqa: D107
+    def __init__(self, conn: Any):
         self.conn = conn
 
     @property
@@ -407,7 +407,7 @@ class NetworkingInterfaceBase:
 class AsyncNetworkingInterface(NetworkingInterfaceBase):
     """Networking interface for asyncio connections."""
 
-    def __init__(self, conn: tuple[Transport, PyMongoProtocol]):  # noqa: D107
+    def __init__(self, conn: tuple[Transport, PyMongoProtocol]):
         super().__init__(conn)
 
     @property
@@ -442,7 +442,7 @@ class AsyncNetworkingInterface(NetworkingInterfaceBase):
 class NetworkingInterface(NetworkingInterfaceBase):
     """Networking interface for synchronous socket connections."""
 
-    def __init__(self, conn: socket.socket | _sslConn):  # noqa: D107
+    def __init__(self, conn: socket.socket | _sslConn):
         super().__init__(conn)
 
     def gettimeout(self) -> float | None:
@@ -483,7 +483,7 @@ class NetworkingInterface(NetworkingInterfaceBase):
 class PyMongoProtocol(BufferedProtocol):
     """Buffered protocol implementing the MongoDB wire protocol over asyncio."""
 
-    def __init__(self, timeout: float | None = None):  # noqa: D107
+    def __init__(self, timeout: float | None = None):
         self.transport: Transport = None  # type: ignore[assignment]
         # Each message is reader in 2-3 parts: header, compression header, and message body
         # The message buffer is allocated after the header is read.

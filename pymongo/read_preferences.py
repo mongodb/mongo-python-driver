@@ -301,7 +301,7 @@ class Primary(_ServerMode):
 
     __slots__ = ()
 
-    def __init__(self) -> None:  # noqa: D107
+    def __init__(self) -> None:
         super().__init__(_PRIMARY)
 
     def __call__(self, selection: Selection) -> Selection:
@@ -350,7 +350,7 @@ class PrimaryPreferred(_ServerMode):
 
     __slots__ = ()
 
-    def __init__(  # noqa: D107
+    def __init__(
         self,
         tag_sets: _TagSets | None = None,
         max_staleness: int = -1,
@@ -392,7 +392,7 @@ class Secondary(_ServerMode):
 
     __slots__ = ()
 
-    def __init__(  # noqa: D107
+    def __init__(
         self,
         tag_sets: _TagSets | None = None,
         max_staleness: int = -1,
@@ -435,7 +435,7 @@ class SecondaryPreferred(_ServerMode):
 
     __slots__ = ()
 
-    def __init__(  # noqa: D107
+    def __init__(
         self,
         tag_sets: _TagSets | None = None,
         max_staleness: int = -1,
@@ -479,7 +479,7 @@ class Nearest(_ServerMode):
 
     __slots__ = ()
 
-    def __init__(  # noqa: D107
+    def __init__(
         self,
         tag_sets: _TagSets | None = None,
         max_staleness: int = -1,
@@ -640,7 +640,7 @@ class MovingAverage:
 
     average: float | None
 
-    def __init__(self) -> None:  # noqa: D107
+    def __init__(self) -> None:
         self.average = None
 
     def add_sample(self, sample: float) -> None:

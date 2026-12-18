@@ -87,7 +87,7 @@ class SessionOptions:
        Added the ``snapshot`` parameter.
     """
 
-    def __init__(  # noqa: D107
+    def __init__(
         self,
         causal_consistency: bool | None = None,
         default_transaction_options: TransactionOptions | None = None,
@@ -165,7 +165,7 @@ class TransactionOptions:
     .. versionadded:: 3.7
     """
 
-    def __init__(  # noqa: D107
+    def __init__(
         self,
         read_concern: ReadConcern | None = None,
         write_concern: WriteConcern | None = None,
