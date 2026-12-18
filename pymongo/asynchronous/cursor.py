@@ -55,6 +55,8 @@ _IS_SYNC = False
 
 
 class AsyncCursor(_AgnosticCursor[_DocumentType], _AsyncCursorBase[_DocumentType]):
+    """An asynchronous cursor / iterator over query results."""
+
     @property
     def collection(self) -> AsyncCollection[_DocumentType]:
         """The :class:`~pymongo.asynchronous.collection.AsyncCollection` being iterated.
@@ -405,12 +407,15 @@ class AsyncCursor(_AgnosticCursor[_DocumentType], _AsyncCursorBase[_DocumentType
             return False
 
     async def __anext__(self) -> _DocumentType:
+        """Get the next document from this cursor."""
         return await self.next()
 
     def __aiter__(self) -> AsyncCursor[_DocumentType]:
+        """Return this cursor as an iterator."""
         return self
 
     async def __aenter__(self) -> AsyncCursor[_DocumentType]:
+        """Enter the context manager and return this cursor."""
         return self
 
 
@@ -457,4 +462,5 @@ class AsyncRawBatchCursor(AsyncCursor[_DocumentType]):
         return await clone.explain()
 
     def __getitem__(self, index: Any) -> NoReturn:
+        """Raise :class:`~pymongo.errors.InvalidOperation` because indexing is not supported."""
         raise InvalidOperation("Cannot call __getitem__ on AsyncRawBatchCursor")

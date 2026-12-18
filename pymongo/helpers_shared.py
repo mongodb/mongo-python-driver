@@ -140,6 +140,7 @@ def _get_timeout_details(options: PoolOptions) -> dict[str, float]:
 
 
 def format_timeout_details(details: dict[str, float] | None) -> str:
+    """Return a string describing the configured timeout details."""
     result = ""
     if details:
         result += " (configured timeouts:"

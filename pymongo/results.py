@@ -81,6 +81,7 @@ class InsertOneResult(_WriteResult):
         super().__init__(acknowledged)
 
     def __repr__(self) -> str:
+        """Return a string representation."""
         return (
             f"{self.__class__.__name__}({self.__inserted_id!r}, acknowledged={self.acknowledged})"
         )
@@ -101,6 +102,7 @@ class InsertManyResult(_WriteResult):
         super().__init__(acknowledged)
 
     def __repr__(self) -> str:
+        """Return a string representation."""
         return (
             f"{self.__class__.__name__}({self.__inserted_ids!r}, acknowledged={self.acknowledged})"
         )
@@ -141,6 +143,7 @@ class UpdateResult(_WriteResult):
         super().__init__(acknowledged)
 
     def __repr__(self) -> str:
+        """Return a string representation."""
         return f"{self.__class__.__name__}({self.__raw_result!r}, acknowledged={self.acknowledged})"
 
     @property
@@ -197,6 +200,7 @@ class DeleteResult(_WriteResult):
         super().__init__(acknowledged)
 
     def __repr__(self) -> str:
+        """Return a string representation."""
         return f"{self.__class__.__name__}({self.__raw_result!r}, acknowledged={self.acknowledged})"
 
     @property
@@ -281,6 +285,7 @@ class BulkWriteResult(_BulkWriteResultBase):
         super().__init__(bulk_api_result, acknowledged)
 
     def __repr__(self) -> str:
+        """Return a string representation."""
         return (
             f"{self.__class__.__name__}({self.bulk_api_result!r}, acknowledged={self.acknowledged})"
         )
@@ -323,6 +328,7 @@ class ClientBulkWriteResult(_BulkWriteResultBase):
         )
 
     def __repr__(self) -> str:
+        """Return a string representation."""
         return (
             f"{self.__class__.__name__}({self.bulk_api_result!r}, "
             f"acknowledged={self.acknowledged}, verbose={self.has_verbose_results})"

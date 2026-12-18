@@ -194,10 +194,12 @@ class Collation:
         return self.__document.copy()
 
     def __repr__(self) -> str:
+        """Return a string representation of this :class:`Collation`."""
         document = self.document
         return "Collation({})".format(", ".join(f"{key}={document[key]!r}" for key in document))
 
     def __eq__(self, other: object) -> bool:
+        """Compare this :class:`Collation` for equality against `other`."""
         if isinstance(other, Collation):
             return self.document == other.document
         return NotImplemented
@@ -205,12 +207,14 @@ class Collation:
     __hash__ = None  # type: ignore[assignment]
 
     def __ne__(self, other: object) -> bool:
+        """Compare this :class:`Collation` for inequality against `other`."""
         return not self == other
 
 
 def validate_collation_or_none(
     value: Mapping[str, Any] | Collation | None,
 ) -> dict[str, Any] | None:
+    """Get the document representation of a collation, if the value is valid."""
     if value is None:
         return None
     if isinstance(value, Collation):

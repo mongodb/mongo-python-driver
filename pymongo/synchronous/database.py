@@ -57,6 +57,8 @@ _IS_SYNC = True
 
 
 class Database(common.BaseObject, Generic[_DocumentType]):
+    """A MongoDB database for synchronous operations."""
+
     def __init__(
         self,
         client: MongoClient[_DocumentType],
@@ -209,17 +211,21 @@ class Database(common.BaseObject, Generic[_DocumentType]):
         )
 
     def __eq__(self, other: object) -> bool:
+        """Compare this database against another for equality."""
         if isinstance(other, Database):
             return self._client == other.client and self._name == other.name
         return NotImplemented
 
     def __ne__(self, other: object) -> bool:
+        """Compare this database against another for inequality."""
         return not self == other
 
     def __hash__(self) -> int:
+        """Get a hash value for this database."""
         return hash((self._client, self._name))
 
     def __repr__(self) -> str:
+        """Return a string representation of this database."""
         return f"{type(self).__name__}({self._client!r}, {self._name!r})"
 
     def __getattr__(self, name: str) -> Collection[_DocumentType]:
@@ -328,11 +334,13 @@ class Database(common.BaseObject, Generic[_DocumentType]):
     __iter__ = None
 
     def __next__(self) -> NoReturn:
+        """Raise :class:`TypeError` because databases are not iterable."""
         raise TypeError("'Database' object is not iterable")
 
     next = __next__
 
     def __bool__(self) -> NoReturn:
+        """Raise :class:`NotImplementedError` because truth value testing is not supported."""
         raise NotImplementedError(
             f"{type(self).__name__} objects do not implement truth "
             "value testing or bool(). Please compare "

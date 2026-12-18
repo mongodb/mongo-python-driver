@@ -70,31 +70,39 @@ class DatetimeMS:
             raise TypeError(f"{type(value)} is not a valid type for DatetimeMS")
 
     def __hash__(self) -> int:
+        """Return the hash value."""
         return hash(self._value)
 
     def __repr__(self) -> str:
+        """Return a string representation."""
         return type(self).__name__ + "(" + str(self._value) + ")"
 
     def __lt__(self, other: DatetimeMS | int) -> bool:
+        """Test if this instance is less than the other."""
         return self._value < other
 
     def __le__(self, other: DatetimeMS | int) -> bool:
+        """Test if this instance is less than or equal to the other."""
         return self._value <= other
 
     def __eq__(self, other: object) -> bool:
+        """Check if two instances are equal."""
         if isinstance(other, DatetimeMS):
             return self._value == other._value
         return False
 
     def __ne__(self, other: object) -> bool:
+        """Check if two instances are not equal."""
         if isinstance(other, DatetimeMS):
             return self._value != other._value
         return True
 
     def __gt__(self, other: DatetimeMS | int) -> bool:
+        """Test if this instance is greater than the other."""
         return self._value > other
 
     def __ge__(self, other: DatetimeMS | int) -> bool:
+        """Test if this instance is greater than or equal to the other."""
         return self._value >= other
 
     _type_marker = 9
@@ -112,6 +120,7 @@ class DatetimeMS:
         return cast("datetime.datetime", _millis_to_datetime(self._value, codec_options))
 
     def __int__(self) -> int:
+        """Return the value as an integer of milliseconds since the Unix epoch."""
         return self._value
 
 

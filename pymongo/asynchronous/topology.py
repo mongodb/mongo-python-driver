@@ -509,6 +509,7 @@ class Topology(_AgnosticTopologyBase[Pool, Server]):
         return await self._get_replica_set_members(arbiter_server_selector)
 
     async def receive_cluster_time(self, cluster_time: Mapping[str, Any] | None) -> None:
+        """Store the given cluster time from a server response."""
         async with self._lock:
             self._receive_cluster_time_no_lock(cluster_time)
 
@@ -519,6 +520,7 @@ class Topology(_AgnosticTopologyBase[Pool, Server]):
             await _async_cond_wait(self._condition, wait_time)
 
     async def update_pool(self) -> None:
+        """Remove stale sockets and add new sockets if a pool is too small."""
         # Remove any stale sockets and add new sockets if pool is too small.
         servers = []
         async with self._lock:

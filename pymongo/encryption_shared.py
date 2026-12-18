@@ -74,6 +74,7 @@ class RewrapManyDataKeyResult:
         return self._bulk_write_result
 
     def __repr__(self) -> str:
+        """Return a string representation of this result."""
         return f"{self.__class__.__name__}({self._bulk_write_result!r})"
 
 

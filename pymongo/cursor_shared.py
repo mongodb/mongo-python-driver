@@ -330,6 +330,8 @@ _QUERY_OPTIONS = {
 
 
 class CursorType:
+    """An enum of cursor types that can be passed to ``cursor_type``."""
+
     NON_TAILABLE = 0
     """The standard cursor type."""
 

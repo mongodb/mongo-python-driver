@@ -77,9 +77,11 @@ class DecimalEncoder(TypeEncoder):
 
     @property
     def python_type(self) -> type[Decimal]:
+        """Return the Python type this encoder handles, :class:`decimal.Decimal`."""
         return Decimal
 
     def transform_python(self, value: Any) -> Decimal128:
+        """Convert a :class:`decimal.Decimal` to BSON :class:`Decimal128`."""
         return Decimal128(value)
 
 
@@ -95,9 +97,11 @@ class DecimalDecoder(TypeDecoder):
 
     @property
     def bson_type(self) -> type[Decimal128]:
+        """Return the BSON type this decoder handles, :class:`Decimal128`."""
         return Decimal128
 
     def transform_bson(self, value: Any) -> decimal.Decimal:
+        """Convert BSON :class:`Decimal128` to :class:`decimal.Decimal`."""
         return value.to_decimal()
 
 
@@ -210,7 +214,7 @@ class Decimal128:
         ...
         Decimal128('0E-6176')
         >>>
-        >>> with decimal.localcontext(DECIMAL128_CTX) as ctx:
+        >>> with decimal.localcontext(decimal128_ctx) as ctx:
         ...     Decimal128(ctx.create_decimal("1E6145"))
         ...
         Decimal128('Infinity')
@@ -334,6 +338,7 @@ class Decimal128:
         return _PACK_64(self.__low) + _PACK_64(self.__high)
 
     def __str__(self) -> str:
+        """Return the string representation of this :class:`Decimal128`."""
         dec = self.to_decimal()
         if dec.is_nan():
             # Required by the drivers spec to match MongoDB behavior.
@@ -341,15 +346,19 @@ class Decimal128:
         return str(dec)
 
     def __repr__(self) -> str:
+        """Return a representation of this :class:`Decimal128`."""
         return f"Decimal128('{self!s}')"
 
     def __setstate__(self, value: tuple[int, int]) -> None:
+        """Restore the state from pickling."""
         self.__high, self.__low = value
 
     def __getstate__(self) -> tuple[int, int]:
+        """Return the state for pickling."""
         return self.__high, self.__low
 
     def __eq__(self, other: object) -> bool:
+        """Compare this :class:`Decimal128` for equality with another."""
         if isinstance(other, Decimal128):
             return self.bid == other.bid
         return NotImplemented
@@ -357,4 +366,5 @@ class Decimal128:
     __hash__ = None  # type: ignore[assignment]
 
     def __ne__(self, other: object) -> bool:
+        """Compare this :class:`Decimal128` for inequality with another."""
         return not self == other

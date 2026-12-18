@@ -48,6 +48,10 @@ class CommandLogger(monitoring.CommandListener):
     """
 
     def started(self, event: monitoring.CommandStartedEvent) -> None:
+        """Log the CommandStartedEvent.
+
+        :param event: An instance of :class:`~pymongo.monitoring.CommandStartedEvent`.
+        """
         logging.info(
             f"Command {event.command_name} with request id "
             f"{event.request_id} started on server "
@@ -55,6 +59,10 @@ class CommandLogger(monitoring.CommandListener):
         )
 
     def succeeded(self, event: monitoring.CommandSucceededEvent) -> None:
+        """Log the CommandSucceededEvent.
+
+        :param event: An instance of :class:`~pymongo.monitoring.CommandSucceededEvent`.
+        """
         logging.info(
             f"Command {event.command_name} with request id "
             f"{event.request_id} on server {event.connection_id} "
@@ -63,6 +71,10 @@ class CommandLogger(monitoring.CommandListener):
         )
 
     def failed(self, event: monitoring.CommandFailedEvent) -> None:
+        """Log the CommandFailedEvent.
+
+        :param event: An instance of :class:`~pymongo.monitoring.CommandFailedEvent`.
+        """
         logging.info(
             f"Command {event.command_name} with request id "
             f"{event.request_id} on server {event.connection_id} "
@@ -83,9 +95,17 @@ class ServerLogger(monitoring.ServerListener):
     """
 
     def opened(self, event: monitoring.ServerOpeningEvent) -> None:
+        """Log the ServerOpeningEvent.
+
+        :param event: An instance of :class:`~pymongo.monitoring.ServerOpeningEvent`.
+        """
         logging.info(f"Server {event.server_address} added to topology {event.topology_id}")
 
     def description_changed(self, event: monitoring.ServerDescriptionChangedEvent) -> None:
+        """Log the ServerDescriptionChangedEvent.
+
+        :param event: An instance of :class:`~pymongo.monitoring.ServerDescriptionChangedEvent`.
+        """
         previous_server_type = event.previous_description.server_type
         new_server_type = event.new_description.server_type
         if new_server_type != previous_server_type:
@@ -97,6 +117,10 @@ class ServerLogger(monitoring.ServerListener):
             )
 
     def closed(self, event: monitoring.ServerClosedEvent) -> None:
+        """Log the ServerClosedEvent.
+
+        :param event: An instance of :class:`~pymongo.monitoring.ServerClosedEvent`.
+        """
         logging.warning(f"Server {event.server_address} removed from topology {event.topology_id}")
 
 
@@ -112,15 +136,27 @@ class HeartbeatLogger(monitoring.ServerHeartbeatListener):
     """
 
     def started(self, event: monitoring.ServerHeartbeatStartedEvent) -> None:
+        """Log the ServerHeartbeatStartedEvent.
+
+        :param event: An instance of :class:`~pymongo.monitoring.ServerHeartbeatStartedEvent`.
+        """
         logging.info(f"Heartbeat sent to server {event.connection_id}")
 
     def succeeded(self, event: monitoring.ServerHeartbeatSucceededEvent) -> None:
+        """Log the ServerHeartbeatSucceededEvent.
+
+        :param event: An instance of :class:`~pymongo.monitoring.ServerHeartbeatSucceededEvent`.
+        """
         # The reply.document attribute was added in PyMongo 3.4.
         logging.info(
             f"Heartbeat to server {event.connection_id} succeeded with reply {event.reply.document}"
         )
 
     def failed(self, event: monitoring.ServerHeartbeatFailedEvent) -> None:
+        """Log the ServerHeartbeatFailedEvent.
+
+        :param event: An instance of :class:`~pymongo.monitoring.ServerHeartbeatFailedEvent`.
+        """
         logging.warning(
             f"Heartbeat to server {event.connection_id} failed with error {event.reply}"
         )
@@ -138,9 +174,17 @@ class TopologyLogger(monitoring.TopologyListener):
     """
 
     def opened(self, event: monitoring.TopologyOpenedEvent) -> None:
+        """Log the TopologyOpenedEvent.
+
+        :param event: An instance of :class:`~pymongo.monitoring.TopologyOpenedEvent`.
+        """
         logging.info(f"Topology with id {event.topology_id} opened")
 
     def description_changed(self, event: monitoring.TopologyDescriptionChangedEvent) -> None:
+        """Log the TopologyDescriptionChangedEvent.
+
+        :param event: An instance of :class:`~pymongo.monitoring.TopologyDescriptionChangedEvent`.
+        """
         logging.info(f"Topology description updated for topology id {event.topology_id}")
         previous_topology_type = event.previous_description.topology_type
         new_topology_type = event.new_description.topology_type
@@ -159,6 +203,10 @@ class TopologyLogger(monitoring.TopologyListener):
             logging.warning("No readable servers available.")
 
     def closed(self, event: monitoring.TopologyClosedEvent) -> None:
+        """Log the TopologyClosedEvent.
+
+        :param event: An instance of :class:`~pymongo.monitoring.TopologyClosedEvent`.
+        """
         logging.info(f"Topology with id {event.topology_id} closed")
 
 
@@ -181,26 +229,71 @@ class ConnectionPoolLogger(monitoring.ConnectionPoolListener):
     """
 
     def pool_created(self, event: monitoring.PoolCreatedEvent) -> None:
+        """Log the PoolCreatedEvent.
+
+        Emitted when a connection Pool is created.
+
+        :param event: An instance of :class:`~pymongo.monitoring.PoolCreatedEvent`.
+        """
         logging.info(f"[pool {event.address}] pool created")
 
     def pool_ready(self, event: monitoring.PoolReadyEvent) -> None:
+        """Log the PoolReadyEvent.
+
+        Emitted when a connection Pool is marked ready.
+
+        :param event: An instance of :class:`~pymongo.monitoring.PoolReadyEvent`.
+
+        .. versionadded:: 4.0
+        """
         logging.info(f"[pool {event.address}] pool ready")
 
     def pool_cleared(self, event: monitoring.PoolClearedEvent) -> None:
+        """Log the PoolClearedEvent.
+
+        Emitted when a connection Pool is cleared.
+
+        :param event: An instance of :class:`~pymongo.monitoring.PoolClearedEvent`.
+        """
         logging.info(f"[pool {event.address}] pool cleared")
 
     def pool_closed(self, event: monitoring.PoolClosedEvent) -> None:
+        """Log the PoolClosedEvent.
+
+        Emitted when a connection Pool is closed.
+
+        :param event: An instance of :class:`~pymongo.monitoring.PoolClosedEvent`.
+        """
         logging.info(f"[pool {event.address}] pool closed")
 
     def connection_created(self, event: monitoring.ConnectionCreatedEvent) -> None:
+        """Log the ConnectionCreatedEvent.
+
+        Emitted when a connection Pool creates a Connection object.
+
+        :param event: An instance of :class:`~pymongo.monitoring.ConnectionCreatedEvent`.
+        """
         logging.info(f"[pool {event.address}][conn #{event.connection_id}] connection created")
 
     def connection_ready(self, event: monitoring.ConnectionReadyEvent) -> None:
+        """Log the ConnectionReadyEvent.
+
+        Emitted when a connection has finished its setup, and is now ready to
+        use.
+
+        :param event: An instance of :class:`~pymongo.monitoring.ConnectionReadyEvent`.
+        """
         logging.info(
             f"[pool {event.address}][conn #{event.connection_id}] connection setup succeeded"
         )
 
     def connection_closed(self, event: monitoring.ConnectionClosedEvent) -> None:
+        """Log the ConnectionClosedEvent.
+
+        Emitted when a connection Pool closes a connection.
+
+        :param event: An instance of :class:`~pymongo.monitoring.ConnectionClosedEvent`.
+        """
         logging.info(
             f"[pool {event.address}][conn #{event.connection_id}] "
             f'connection closed, reason: "{event.reason}"'
@@ -209,17 +302,37 @@ class ConnectionPoolLogger(monitoring.ConnectionPoolListener):
     def connection_check_out_started(
         self, event: monitoring.ConnectionCheckOutStartedEvent
     ) -> None:
+        """Log the ConnectionCheckOutStartedEvent."""
         logging.info(f"[pool {event.address}] connection check out started")
 
     def connection_check_out_failed(self, event: monitoring.ConnectionCheckOutFailedEvent) -> None:
+        """Log the ConnectionCheckOutFailedEvent.
+
+        Emitted when the driver's attempt to check out a connection fails.
+
+        :param event: An instance of :class:`~pymongo.monitoring.ConnectionCheckOutFailedEvent`.
+        """
         logging.info(f"[pool {event.address}] connection check out failed, reason: {event.reason}")
 
     def connection_checked_out(self, event: monitoring.ConnectionCheckedOutEvent) -> None:
+        """Log the ConnectionCheckedOutEvent.
+
+        Emitted when the driver successfully checks out a connection.
+
+        :param event: An instance of :class:`~pymongo.monitoring.ConnectionCheckedOutEvent`.
+        """
         logging.info(
             f"[pool {event.address}][conn #{event.connection_id}] connection checked out of pool"
         )
 
     def connection_checked_in(self, event: monitoring.ConnectionCheckedInEvent) -> None:
+        """Log the ConnectionCheckedInEvent.
+
+        Emitted when the driver checks in a connection back to the connection
+        Pool.
+
+        :param event: An instance of :class:`~pymongo.monitoring.ConnectionCheckedInEvent`.
+        """
         logging.info(
             f"[pool {event.address}][conn #{event.connection_id}] connection checked into pool"
         )

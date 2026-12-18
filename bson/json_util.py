@@ -165,6 +165,8 @@ _RE_OPT_TABLE = {
 
 
 class DatetimeRepresentation:
+    """Enum-like class to represent the datetime representation."""
+
     LEGACY = 0
     """Legacy MongoDB Extended JSON datetime representation.
 
@@ -201,6 +203,8 @@ class DatetimeRepresentation:
 
 
 class JSONMode:
+    """Enum-like class to represent the Extended JSON mode."""
+
     LEGACY = 0
     """Legacy Extended JSON representation.
 
@@ -250,6 +254,8 @@ else:
 
 
 class JSONOptions(_BASE_CLASS):
+    """Encapsulate JSON options for :func:`dumps` and :func:`loads`."""
+
     json_mode: int
     strict_number_long: bool
     datetime_representation: int
@@ -314,7 +320,7 @@ class JSONOptions(_BASE_CLASS):
         """
         super().__init__()
 
-    def __new__(
+    def __new__(  # noqa: D102
         cls,
         strict_number_long: bool | None = None,
         datetime_representation: int | None = None,
@@ -516,10 +522,12 @@ def _json_convert(obj: Any, json_options: JSONOptions = DEFAULT_JSON_OPTIONS) ->
 def object_pairs_hook(
     pairs: Sequence[tuple[str, Any]], json_options: JSONOptions = DEFAULT_JSON_OPTIONS
 ) -> Any:
+    """Transform the key-value pairs into a BSON document."""
     return object_hook(json_options.document_class(pairs), json_options)  # type:ignore[call-arg]
 
 
 def object_hook(dct: Mapping[str, Any], json_options: JSONOptions = DEFAULT_JSON_OPTIONS) -> Any:
+    """Transform the given Extended JSON mapping into BSON types."""
     match = None
     for k in dct:
         if k in _PARSERS_SET:
@@ -1016,6 +1024,7 @@ _BUILT_IN_TYPES = tuple(t for t in _ENCODERS)
 
 
 def default(obj: Any, json_options: JSONOptions = DEFAULT_JSON_OPTIONS) -> Any:
+    """Convert the given object to Extended JSON-compatible Python types."""
     # First see if the type is already cached. KeyError will only ever
     # happen once per subtype.
     try:

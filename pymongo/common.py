@@ -1178,7 +1178,7 @@ def has_c() -> bool:
 class Version(tuple[int, ...]):
     """A class that can be used to compare version strings."""
 
-    def __new__(cls, *version: int) -> Self:
+    def __new__(cls, *version: int) -> Self:  # noqa: D102
         padded_version = cls._padded(version, 4)
         return super().__new__(cls, tuple(padded_version))
 
@@ -1191,6 +1191,7 @@ class Version(tuple[int, ...]):
 
     @classmethod
     def from_string(cls, version_string: str) -> Version:
+        """Create a Version from the given version string."""
         mod = 0
         bump_patch_level = False
         if version_string.endswith("+"):
@@ -1231,6 +1232,7 @@ class Version(tuple[int, ...]):
 
     @classmethod
     def from_version_array(cls, version_array: Any) -> Version:
+        """Create a Version from the given version array."""
         version = list(version_array)
         if version[-1] < 0:
             version[-1] = -1
@@ -1238,9 +1240,11 @@ class Version(tuple[int, ...]):
         return Version(*version)
 
     def at_least(self, *other_version: Any) -> bool:
+        """Test if this version is greater than or equal to the given version."""
         return self >= Version(*other_version)
 
     def __str__(self) -> str:
+        """Return a string representation of this version."""
         return ".".join(map(str, self))
 
 

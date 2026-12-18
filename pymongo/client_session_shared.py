@@ -140,15 +140,18 @@ class TransactionOptions:
 
     :param read_concern: The
         :class:`~pymongo.read_concern.ReadConcern` to use for this transaction.
-        If ``None`` (the default) the :attr:`read_preference` of
-        the client is used.
+        If ``None`` (the default) the session's
+        ``default_transaction_options`` read concern is used, and if that
+        is also unset, the client's read concern.
     :param write_concern: The
         :class:`~pymongo.write_concern.WriteConcern` to use for this
-        transaction. If ``None`` (the default) the :attr:`read_preference` of
-        the client is used.
+        transaction. If ``None`` (the default) the session's
+        ``default_transaction_options`` write concern is used, and if that
+        is also unset, the client's write concern.
     :param read_preference: The read preference to use. If
-        ``None`` (the default) the :attr:`read_preference` of this
-        client is used. See :mod:`~pymongo.read_preferences`
+        ``None`` (the default) the session's ``default_transaction_options``
+        read preference is used, and if that is also unset, the client's
+        read preference. See :mod:`~pymongo.read_preferences`
         for options. Transactions which read must use
         :attr:`~pymongo.read_preferences.ReadPreference.PRIMARY`.
     :param max_commit_time_ms: The maximum amount of time to allow a

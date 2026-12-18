@@ -27,31 +27,40 @@ class MinKey:
     _type_marker = 255
 
     def __getstate__(self) -> Any:
+        """Get the state to use for pickling."""
         return {}
 
     def __setstate__(self, state: Any) -> None:
-        pass
+        """Set the state from unpickling."""
 
     def __eq__(self, other: object) -> bool:
+        """Check if two instances are equal."""
         return isinstance(other, MinKey)
 
     def __hash__(self) -> int:
+        """Return the hash value."""
         return hash(self._type_marker)
 
     def __ne__(self, other: object) -> bool:
+        """Check if two instances are not equal."""
         return not self == other
 
     def __le__(self, dummy: Any) -> bool:
+        """Test if this instance is less than or equal to another."""
         return True
 
     def __lt__(self, other: Any) -> bool:
+        """Test if this instance is less than another."""
         return not isinstance(other, MinKey)
 
     def __ge__(self, other: Any) -> bool:
+        """Test if this instance is greater than or equal to another."""
         return isinstance(other, MinKey)
 
     def __gt__(self, dummy: Any) -> bool:
+        """Test if this instance is greater than another."""
         return False
 
     def __repr__(self) -> str:
+        """Return a string representation."""
         return "MinKey()"

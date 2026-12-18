@@ -34,7 +34,8 @@ class Int64(int):
     _type_marker = 18
 
     def __getstate__(self) -> Any:
+        """Return the pickle state, which is always empty."""
         return {}
 
     def __setstate__(self, state: Any) -> None:
-        pass
+        """Accept the pickle state, which carries no data."""

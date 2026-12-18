@@ -106,6 +106,7 @@ class AsyncChangeStream(_AgnosticChangeStream[_DocumentType, "AsyncMongoClient[_
         await self._cursor.close()
 
     def __aiter__(self) -> AsyncChangeStream[_DocumentType]:
+        """Iterate over this change stream."""
         return self
 
     @_csot.apply
@@ -248,6 +249,7 @@ class AsyncChangeStream(_AgnosticChangeStream[_DocumentType, "AsyncMongoClient[_
         return change
 
     async def __aenter__(self) -> AsyncChangeStream[_DocumentType]:
+        """Enter the context manager and return this change stream."""
         return self
 
     async def __aexit__(
@@ -256,6 +258,7 @@ class AsyncChangeStream(_AgnosticChangeStream[_DocumentType, "AsyncMongoClient[_
         exc_val: BaseException | None,
         exc_tb: TracebackType | None,
     ) -> None:
+        """Exit the context manager and close this change stream."""
         await self.close()
 
 

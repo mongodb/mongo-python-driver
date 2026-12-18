@@ -25,10 +25,11 @@ class Code(str):
     """BSON's JavaScript code type.
 
     Raises :class:`TypeError` if `code` is not an instance of
-    :class:`str` or `scope` is not ``None`` or an instance
-    of :class:`dict`.
+    :class:`str` or `scope` is not ``None`` or a mapping
+    (an instance of :class:`collections.abc.Mapping`, such as a
+    :class:`dict`).
 
-    Scope variables can be set by passing a dictionary as the `scope`
+    Scope variables can be set by passing a mapping as the `scope`
     argument or by using keyword arguments. If a variable is set as a
     keyword argument it will override any setting for that variable in
     the `scope` dictionary.
@@ -36,7 +37,7 @@ class Code(str):
     :param code: A string containing JavaScript code to be evaluated or another
         instance of Code. In the latter case, the scope of `code` becomes this
         Code's :attr:`scope`.
-    :param scope: dictionary representing the scope in which
+    :param scope: mapping (such as a :class:`dict`) representing the scope in which
         `code` should be evaluated - a mapping from identifiers (as
         strings) to values. Defaults to ``None``. This is applied after any
         scope associated with a given `code` above.
@@ -51,7 +52,7 @@ class Code(str):
     _type_marker = 13
     __scope: Mapping[str, Any] | None
 
-    def __new__(
+    def __new__(  # noqa: D102
         cls,
         code: str | Code,
         scope: Mapping[str, Any] | None = None,
@@ -89,9 +90,11 @@ class Code(str):
         return self.__scope
 
     def __repr__(self) -> str:
+        """Return a string representation of this :class:`Code`."""
         return f"Code({str.__repr__(self)}, {self.__scope!r})"
 
     def __eq__(self, other: object) -> bool:
+        """Compare this :class:`Code` for equality against `other`."""
         if isinstance(other, Code):
             return (self.__scope, str(self)) == (other.__scope, str(other))
         return False
@@ -99,4 +102,5 @@ class Code(str):
     __hash__: Any = None
 
     def __ne__(self, other: object) -> bool:
+        """Compare this :class:`Code` for inequality against `other`."""
         return not self == other
