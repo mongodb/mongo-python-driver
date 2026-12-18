@@ -213,7 +213,8 @@ class ClientOptions:
         """Read only configuration options for an AsyncMongoClient/MongoClient.
 
         Should not be instantiated directly by application developers. Access
-        a client's options via :attr:`pymongo.mongo_client.AsyncMongoClient.options` or
+        a client's options via
+        :attr:`pymongo.asynchronous.mongo_client.AsyncMongoClient.options` or
         :attr:`pymongo.mongo_client.MongoClient.options` instead.
         """
         self.__options = options

@@ -1245,9 +1245,12 @@ class GridIn:
         """Set an attribute on this file.
 
         Instance attributes and class descriptors are set normally. Any other
-        name is stored as a custom attribute in the file document. To update a
-        custom attribute after the file is closed, use :meth:`set` instead of
-        assignment.
+        name is stored as a custom attribute in the file document. Custom
+        attributes assigned before the file is closed are sent to the server
+        when it is closed. Assigning one after the file is closed raises
+        :class:`AttributeError` in the ``async`` variant of this class and updates
+        the server in the sync variant, so use :meth:`set` to update a custom
+        attribute after closing.
         """
         # For properties of this instance like _buffer, or descriptors set on
         # the class like filename, use regular __setattr__
@@ -2046,11 +2049,14 @@ class GridOutCursor(Cursor):  # type: ignore[type-arg]
 
           >>> cursor.to_list(n)
 
-        If the cursor is empty or has no more results, an empty list will be
-        returned when ``length`` is ``None``.
+        If ``length`` is ``None`` and the cursor is empty or has no more
+        results, an empty list will be returned.
 
-        :param length: the number of files to return, or ``None`` to return
-            all remaining files.
+        :param length: the exact number of files to return, or ``None`` to
+            return all remaining files. If fewer than ``length`` files remain,
+            they are consumed and the end-of-iteration exception for this
+            cursor (the one its ``next`` method raises when exhausted) is
+            raised.
         :raises ValueError: if ``length`` is less than 1.
 
         .. versionadded:: 4.9

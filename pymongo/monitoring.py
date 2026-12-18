@@ -767,7 +767,9 @@ class CommandFailedEvent(_CommandEvent):
         """Event published when a command fails.
 
         :param duration: The command duration as a datetime.timedelta.
-        :param failure: The server reply document.
+        :param failure: The server reply document, or for a failure on the
+            client side (such as a network error) a failure description
+            document built from the exception.
         :param command_name: The command name.
         :param request_id: The request id for this operation.
         :param connection_id: The address (host, port) of the server this command
@@ -795,7 +797,11 @@ class CommandFailedEvent(_CommandEvent):
 
     @property
     def failure(self) -> _DocumentOut:
-        """The server failure document for this operation."""
+        """The failure document for this operation.
+
+        This is the server's reply document, or for a failure on the client
+        side (such as a network error) a document describing the exception.
+        """
         return self.__failure
 
     def __repr__(self) -> str:

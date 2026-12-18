@@ -221,7 +221,7 @@ class Decimal128:
             ...
             Decimal128('0E-6176')
             >>>
-            >>> with decimal.localcontext(DECIMAL128_CTX) as ctx:
+            >>> with decimal.localcontext(decimal128_ctx) as ctx:
             ...     Decimal128(ctx.create_decimal("1E6145"))
             ...
             Decimal128('Infinity')

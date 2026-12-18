@@ -182,10 +182,12 @@ class SON(dict[_Key, _Value]):
     def update(self, other: Any | None = None, **kwargs: _Value) -> None:
         """Update this SON with the given mapping or iterable of key-value pairs.
 
-        If ``other`` has a ``keys()`` method, set ``self[k] = other[k]`` for
-        each key in ``other.keys()``. Otherwise, ``other`` is treated as an
-        iterable of ``(key, value)`` pairs. In either case, this is followed by
-        setting ``self[k] = kwargs[k]`` for each keyword argument.
+        If ``other`` has an ``items()`` method, set ``self[k] = v`` for each
+        ``(k, v)`` pair it returns. Otherwise, if ``other`` has a ``keys``
+        attribute, iterate over ``other`` to get the keys and set
+        ``self[k] = other[k]`` for each one. Otherwise, ``other`` is treated as
+        an iterable of ``(key, value)`` pairs. In every case, this is followed
+        by setting ``self[k] = kwargs[k]`` for each keyword argument.
         """
         # Make progressively weaker assumptions about "other"
         if other is None:

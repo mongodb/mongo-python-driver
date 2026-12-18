@@ -646,7 +646,7 @@ class MovingAverage:
     average: float | None
 
     def __init__(self) -> None:
-        """Tracks an exponentially-weighted moving average."""
+        """Initialize an exponentially-weighted moving average tracker."""
         self.average = None
 
     def add_sample(self, sample: float) -> None:

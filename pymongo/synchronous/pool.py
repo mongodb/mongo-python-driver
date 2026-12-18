@@ -560,12 +560,15 @@ class Pool(_AgnosticBasePool["Connection"]):
     def reset(
         self, service_id: ObjectId | None = None, interrupt_connections: bool = False
     ) -> None:
-        """Reset the pool, closing its idle connections and marking in-use ones as stale.
+        """Reset the pool, closing idle connections and marking in-use ones as stale.
 
-        :param service_id: If given, only connections for this service are
-            affected; connections for other services stay pooled.
+        :param service_id: If given, only idle connections for this service are
+            closed and only its in-use connections are marked stale;
+            connections for other services stay pooled.
         :param interrupt_connections: If True, also cancel operations running
-            on in-use connections.
+            on in-use connections. This applies to every in-use connection in
+            the pool, even when ``service_id`` limits which connections are
+            closed or marked stale.
         """
         self._reset(close=False, service_id=service_id, interrupt_connections=interrupt_connections)
 
