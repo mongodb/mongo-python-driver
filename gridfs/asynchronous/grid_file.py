@@ -1886,20 +1886,19 @@ class AsyncGridOut(GRIDOUT_BASE_CLASS):  # type: ignore
 
 
 class _AsyncGridOutChunkIterator:
-    """Iterates over a file's chunks using a single cursor."""
+    """Iterates over a file's chunks using a single cursor.
 
-    def __init__(
+    Raises CorruptGridFile when encountering any truncated, missing, or extra
+    chunk in a file.
+    """
+
+    def __init__(  # noqa: D107, RUF100
         self,
         grid_out: AsyncGridOut,
         chunks: AsyncCollection[Any],
         session: AsyncClientSession | None,
         next_chunk: Any,
     ) -> None:
-        """Iterate over a file's chunks using a single cursor.
-
-        Raises CorruptGridFile when encountering any truncated, missing, or extra
-        chunk in a file.
-        """
         self._id = grid_out._id
         self._chunk_size = int(grid_out.chunk_size)
         self._length = int(grid_out.length)
@@ -1993,10 +1992,12 @@ class _AsyncGridOutChunkIterator:
 class AsyncGridOutIterator:
     """An iterator over the raw data of an :class:`AsyncGridOut` file."""
 
-    def __init__(
-        self, grid_out: AsyncGridOut, chunks: AsyncCollection[Any], session: AsyncClientSession
+    def __init__(  # noqa: D107
+        self,
+        grid_out: AsyncGridOut,
+        chunks: AsyncCollection[Any],
+        session: AsyncClientSession,
     ):
-        """Create an iterator over the raw data of an :class:`AsyncGridOut` file."""
         self._chunk_iter = _AsyncGridOutChunkIterator(grid_out, chunks, session, 0)
 
     def __aiter__(self) -> AsyncGridOutIterator:

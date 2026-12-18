@@ -94,11 +94,18 @@ _IS_SYNC = False
 
 
 class AsyncConnection(_AgnosticBaseConnection["Pool"]):
-    """Store a connection with some metadata."""
+    """Store a connection with some metadata.
+
+    :param conn: a raw connection object
+    :param pool: a Pool instance
+    :param address: the server's (host, port)
+    :param id: the id of this socket in its pool
+    :param is_sdam: SDAM connections do not call hello on creation
+    """
 
     conn: AsyncNetworkingInterface
 
-    def __init__(
+    def __init__(  # noqa: D107
         self,
         conn: AsyncNetworkingInterface,
         pool: Pool,
@@ -106,14 +113,6 @@ class AsyncConnection(_AgnosticBaseConnection["Pool"]):
         id: int,
         is_sdam: bool,
     ):
-        """Store a connection with some metadata.
-
-        :param conn: a raw connection object
-        :param pool: a Pool instance
-        :param address: the server's (host, port)
-        :param id: the id of this socket in its pool
-        :param is_sdam: SDAM connections do not call hello on creation
-        """
         super().__init__(conn, pool, address, id, is_sdam)
 
     async def unpin(self) -> None:

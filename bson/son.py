@@ -43,28 +43,26 @@ _T = TypeVar("_T")
 
 
 class SON(dict[_Key, _Value]):
-    """SON data."""
+    """SON data.
+
+    A subclass of dict that maintains ordering of keys and provides a
+    few extra niceties for dealing with SON. SON provides an API
+    similar to collections.OrderedDict.
+    """
 
     __keys: list[Any]
 
-    def __init__(
+    def __init__(  # noqa: D107
         self,
         data: Mapping[_Key, _Value] | Iterable[tuple[_Key, _Value]] | None = None,
         **kwargs: Any,
     ) -> None:
-        """SON data.
-
-        A subclass of dict that maintains ordering of keys and provides a
-        few extra niceties for dealing with SON. SON provides an API
-        similar to collections.OrderedDict.
-        """
         self.__keys = []
         dict.__init__(self)
         self.update(data)
         self.update(kwargs)
 
-    def __new__(cls: type[SON[_Key, _Value]], *args: Any, **kwargs: Any) -> SON[_Key, _Value]:
-        """Create a new SON instance with an empty key list."""
+    def __new__(cls: type[SON[_Key, _Value]], *args: Any, **kwargs: Any) -> SON[_Key, _Value]:  # noqa: D102
         instance = super().__new__(cls, *args, **kwargs)
         instance.__keys = []
         return instance

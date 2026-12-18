@@ -1866,20 +1866,19 @@ class GridOut(GRIDOUT_BASE_CLASS):  # type: ignore
 
 
 class GridOutChunkIterator:
-    """Iterates over a file's chunks using a single cursor."""
+    """Iterates over a file's chunks using a single cursor.
 
-    def __init__(
+    Raises CorruptGridFile when encountering any truncated, missing, or extra
+    chunk in a file.
+    """
+
+    def __init__(  # noqa: D107, RUF100
         self,
         grid_out: GridOut,
         chunks: Collection[Any],
         session: ClientSession | None,
         next_chunk: Any,
     ) -> None:
-        """Iterate over a file's chunks using a single cursor.
-
-        Raises CorruptGridFile when encountering any truncated, missing, or extra
-        chunk in a file.
-        """
         self._id = grid_out._id
         self._chunk_size = int(grid_out.chunk_size)
         self._length = int(grid_out.length)
@@ -1973,8 +1972,12 @@ class GridOutChunkIterator:
 class GridOutIterator:
     """An iterator over the raw data of an :class:`GridOut` file."""
 
-    def __init__(self, grid_out: GridOut, chunks: Collection[Any], session: ClientSession):
-        """Create an iterator over the raw data of an :class:`GridOut` file."""
+    def __init__(  # noqa: D107
+        self,
+        grid_out: GridOut,
+        chunks: Collection[Any],
+        session: ClientSession,
+    ):
         self._chunk_iter = GridOutChunkIterator(grid_out, chunks, session, 0)
 
     def __iter__(self) -> GridOutIterator:

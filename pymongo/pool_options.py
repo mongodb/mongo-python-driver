@@ -373,7 +373,17 @@ def _truncate_metadata(metadata: MutableMapping[str, Any]) -> None:
 
 
 class PoolOptions:
-    """Read only connection pool options for an AsyncMongoClient/MongoClient."""
+    """Read only connection pool options for an AsyncMongoClient/MongoClient.
+
+    Should not be instantiated directly by application developers. Access
+    a client's pool options via
+    :attr:`~pymongo.client_options.ClientOptions.pool_options` instead::
+
+      pool_opts = client.options.pool_options
+      pool_opts.max_pool_size
+      pool_opts.min_pool_size
+
+    """
 
     __slots__ = (
         "__appended_drivers",
@@ -398,7 +408,7 @@ class PoolOptions:
         "__wait_queue_timeout",
     )
 
-    def __init__(
+    def __init__(  # noqa: D107
         self,
         max_pool_size: int = MAX_POOL_SIZE,
         min_pool_size: int = MIN_POOL_SIZE,
@@ -419,17 +429,6 @@ class PoolOptions:
         credentials: MongoCredential | None = None,
         is_sync: bool | None = True,
     ):
-        """Read only connection pool options for an AsyncMongoClient/MongoClient.
-
-        Should not be instantiated directly by application developers. Access
-        a client's pool options via
-        :attr:`~pymongo.client_options.ClientOptions.pool_options` instead::
-
-          pool_opts = client.options.pool_options
-          pool_opts.max_pool_size
-          pool_opts.min_pool_size
-
-        """
         self.__max_pool_size = max_pool_size
         self.__min_pool_size = min_pool_size
         self.__max_idle_time_seconds = max_idle_time_seconds

@@ -50,16 +50,15 @@ def _wrap_encryption_errors() -> Iterator[None]:
 
 
 class RewrapManyDataKeyResult:
-    """Result of a rewrap_many_data_key operation."""
+    """Result of a rewrap_many_data_key operation.
 
-    def __init__(self, bulk_write_result: BulkWriteResult | None = None) -> None:
-        """Create the result of a rewrap_many_data_key operation.
+    Returned by :meth:`~pymongo.encryption.ClientEncryption.rewrap_many_data_key` or
+    :meth:`~pymongo.asynchronous.encryption.AsyncClientEncryption.rewrap_many_data_key`.
 
-        Returned by :meth:`~pymongo.encryption.ClientEncryption.rewrap_many_data_key` or
-        :meth:`~pymongo.asynchronous.encryption.AsyncClientEncryption.rewrap_many_data_key`.
+    .. versionadded:: 4.2
+    """
 
-        .. versionadded:: 4.2
-        """
+    def __init__(self, bulk_write_result: BulkWriteResult | None = None) -> None:  # noqa: D107
         self._bulk_write_result = bulk_write_result
 
     @property

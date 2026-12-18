@@ -207,8 +207,7 @@ class SSLContext:
 
     __slots__ = ("_callback_data", "_check_hostname", "_ctx", "_options", "_protocol")
 
-    def __init__(self, protocol: int):
-        """Create a CPython compatible SSLContext implementation wrapping PyOpenSSL's context."""
+    def __init__(self, protocol: int):  # noqa: D107
         self._protocol = protocol
         self._ctx = _SSL.Context(self._protocol)
         self._callback_data = _CallbackData()

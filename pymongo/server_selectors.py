@@ -51,14 +51,13 @@ class Selection:
             primary,
         )
 
-    def __init__(
+    def __init__(  # noqa: D107
         self,
         topology_description: TopologyDescription,
         server_descriptions: list[ServerDescription],
         common_wire_version: int | None,
         primary: ServerDescription | None,
     ):
-        """Input or output of a server selector function."""
         self.topology_description = topology_description
         self.server_descriptions = server_descriptions
         self.primary = primary

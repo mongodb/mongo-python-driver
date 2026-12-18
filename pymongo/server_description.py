@@ -38,7 +38,14 @@ if TYPE_CHECKING:
 
 
 class ServerDescription:
-    """Immutable representation of one server."""
+    """Immutable representation of one server.
+
+    :param address: A (host, port) pair
+    :param hello: Optional Hello instance
+    :param round_trip_time: Optional float
+    :param error: Optional, the last error attempting to connect to the server
+    :param round_trip_time: Optional float, the min latency from the most recent samples
+    """
 
     __slots__ = (
         "_address",
@@ -67,7 +74,7 @@ class ServerDescription:
         "_topology_version",
     )
 
-    def __init__(
+    def __init__(  # noqa: D107
         self,
         address: _Address,
         hello: Hello[dict[str, Any]] | None = None,
@@ -75,14 +82,6 @@ class ServerDescription:
         error: Exception | None = None,
         min_round_trip_time: float = 0.0,
     ) -> None:
-        """Immutable representation of one server.
-
-        :param address: A (host, port) pair
-        :param hello: Optional Hello instance
-        :param round_trip_time: Optional float
-        :param error: Optional, the last error attempting to connect to the server
-        :param round_trip_time: Optional float, the min latency from the most recent samples
-        """
         self._address = address
         if not hello:
             hello = Hello({})

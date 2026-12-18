@@ -137,8 +137,7 @@ class LogMessage:
 
     __slots__ = ("_kwargs", "_redacted")
 
-    def __init__(self, **kwargs: Any):
-        """Create a log message with redaction of sensitive data applied on demand."""
+    def __init__(self, **kwargs: Any):  # noqa: D107
         self._kwargs = kwargs
         self._redacted = False
 

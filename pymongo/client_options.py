@@ -200,9 +200,15 @@ def _parse_pool_options(
 
 
 class ClientOptions:
-    """Read only configuration options for an AsyncMongoClient/MongoClient."""
+    """Read only configuration options for an AsyncMongoClient/MongoClient.
 
-    def __init__(
+    Should not be instantiated directly by application developers. Access
+    a client's options via
+    :attr:`pymongo.asynchronous.mongo_client.AsyncMongoClient.options` or
+    :attr:`pymongo.mongo_client.MongoClient.options` instead.
+    """
+
+    def __init__(  # noqa: D107
         self,
         username: str,
         password: str,
@@ -210,13 +216,6 @@ class ClientOptions:
         options: Mapping[str, Any],
         is_sync: bool = True,
     ):
-        """Read only configuration options for an AsyncMongoClient/MongoClient.
-
-        Should not be instantiated directly by application developers. Access
-        a client's options via
-        :attr:`pymongo.asynchronous.mongo_client.AsyncMongoClient.options` or
-        :attr:`pymongo.mongo_client.MongoClient.options` instead.
-        """
         self.__options = options
         self.__codec_options = _parse_codec_options(options)
         self.__direct_connection = options.get("directconnection")

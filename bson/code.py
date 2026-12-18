@@ -22,43 +22,42 @@ from typing import Any, Self
 
 
 class Code(str):
-    """BSON's JavaScript code type."""
+    """BSON's JavaScript code type.
+
+    Raises :class:`TypeError` if `code` is not an instance of
+    :class:`str` or `scope` is not ``None`` or a mapping
+    (an instance of :class:`collections.abc.Mapping`, such as a
+    :class:`dict`).
+
+    Scope variables can be set by passing a mapping as the `scope`
+    argument or by using keyword arguments. If a variable is set as a
+    keyword argument it will override any setting for that variable in
+    the `scope` dictionary.
+
+    :param code: A string containing JavaScript code to be evaluated or another
+        instance of Code. In the latter case, the scope of `code` becomes this
+        Code's :attr:`scope`.
+    :param scope: mapping (such as a :class:`dict`) representing the scope in which
+        `code` should be evaluated - a mapping from identifiers (as
+        strings) to values. Defaults to ``None``. This is applied after any
+        scope associated with a given `code` above.
+    :param kwargs: scope variables can also be passed as
+        keyword arguments. These are applied after `scope` and `code`.
+
+    .. versionchanged:: 3.4
+      The default value for :attr:`scope` is ``None`` instead of ``{}``.
+
+    """
 
     _type_marker = 13
     __scope: Mapping[str, Any] | None
 
-    def __new__(
+    def __new__(  # noqa: D102
         cls,
         code: str | Code,
         scope: Mapping[str, Any] | None = None,
         **kwargs: Any,
     ) -> Self:
-        """BSON's JavaScript code type.
-
-        Raises :class:`TypeError` if `code` is not an instance of
-        :class:`str` or `scope` is not ``None`` or a mapping
-        (an instance of :class:`collections.abc.Mapping`, such as a
-        :class:`dict`).
-
-        Scope variables can be set by passing a mapping as the `scope`
-        argument or by using keyword arguments. If a variable is set as a
-        keyword argument it will override any setting for that variable in
-        the `scope` dictionary.
-
-        :param code: A string containing JavaScript code to be evaluated or another
-            instance of Code. In the latter case, the scope of `code` becomes this
-            Code's :attr:`scope`.
-        :param scope: mapping (such as a :class:`dict`) representing the scope in which
-            `code` should be evaluated - a mapping from identifiers (as
-            strings) to values. Defaults to ``None``. This is applied after any
-            scope associated with a given `code` above.
-        :param kwargs: scope variables can also be passed as
-            keyword arguments. These are applied after `scope` and `code`.
-
-        .. versionchanged:: 3.4
-          The default value for :attr:`scope` is ``None`` instead of ``{}``.
-
-        """
         if not isinstance(code, str):
             raise TypeError(f"code must be an instance of str, not {type(code)}")
 

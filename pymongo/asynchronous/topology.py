@@ -92,8 +92,7 @@ class Topology(_AgnosticTopologyBase[Pool, Server]):
     _srv_monitor: SrvMonitor | None
     _monitor_tasks: list[MonitorBase]
 
-    def __init__(self, topology_settings: TopologySettings):
-        """Monitor a topology of one or more servers."""
+    def __init__(self, topology_settings: TopologySettings):  # noqa: D107
         super().__init__(topology_settings)
         self._lock = _async_create_lock()
         self._cleanup_lock = _async_create_lock()

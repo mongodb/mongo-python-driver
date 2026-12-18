@@ -297,47 +297,46 @@ class BinaryVector:
 
 
 class Binary(bytes):
-    """Representation of BSON binary data."""
+    """Representation of BSON binary data.
+
+    We want to represent Python strings as the BSON string type.
+    We need to wrap binary data so that we can tell
+    the difference between what should be considered binary data and
+    what should be considered a string when we encode to BSON.
+
+    Subtype 9 provides a space-efficient representation of 1-dimensional vector data.
+    Its data is prepended with two bytes of metadata.
+    The first (dtype) describes its data type, such as float32 or int8.
+    The second (padding) prescribes the number of bits to ignore in the final byte.
+    This is relevant when the element size of the dtype is not a multiple of 8.
+
+    Raises TypeError if `subtype` is not an instance of :class:`int`.
+    Raises ValueError if `subtype` is not in [0, 256).
+
+    .. note::
+      Instances of Binary with subtype 0 will be decoded directly to :class:`bytes`.
+
+    :param data: the binary data to represent. Can be any bytes-like type
+        that implements the buffer protocol.
+    :param subtype: the `binary subtype
+        <https://bsonspec.org/spec.html>`_
+        to use
+
+    .. versionchanged:: 3.9
+       Support any bytes-like type that implements the buffer protocol.
+
+    .. versionchanged:: 4.10
+       Addition of vector subtype.
+    """
 
     _type_marker = 5
     __subtype: int
 
-    def __new__(
+    def __new__(  # noqa: D102
         cls,
         data: memoryview | bytes | bytearray | _mmap | _array[Any],
         subtype: int = BINARY_SUBTYPE,
     ) -> Self:
-        """Representation of BSON binary data.
-
-        We want to represent Python strings as the BSON string type.
-        We need to wrap binary data so that we can tell
-        the difference between what should be considered binary data and
-        what should be considered a string when we encode to BSON.
-
-        Subtype 9 provides a space-efficient representation of 1-dimensional vector data.
-        Its data is prepended with two bytes of metadata.
-        The first (dtype) describes its data type, such as float32 or int8.
-        The second (padding) prescribes the number of bits to ignore in the final byte.
-        This is relevant when the element size of the dtype is not a multiple of 8.
-
-        Raises TypeError if `subtype` is not an instance of :class:`int`.
-        Raises ValueError if `subtype` is not in [0, 256).
-
-        .. note::
-          Instances of Binary with subtype 0 will be decoded directly to :class:`bytes`.
-
-        :param data: the binary data to represent. Can be any bytes-like type
-            that implements the buffer protocol.
-        :param subtype: the `binary subtype
-            <https://bsonspec.org/spec.html>`_
-            to use
-
-        .. versionchanged:: 3.9
-           Support any bytes-like type that implements the buffer protocol.
-
-        .. versionchanged:: 4.10
-           Addition of vector subtype.
-        """
         if not isinstance(subtype, int):
             raise TypeError(f"subtype must be an instance of int, not {type(subtype)}")
         if subtype >= _SUBTYPE_LIMIT or subtype < 0:

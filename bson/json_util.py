@@ -320,7 +320,7 @@ class JSONOptions(_BASE_CLASS):
         """
         super().__init__()
 
-    def __new__(
+    def __new__(  # noqa: D102
         cls,
         strict_number_long: bool | None = None,
         datetime_representation: int | None = None,
@@ -329,7 +329,6 @@ class JSONOptions(_BASE_CLASS):
         *args: Any,
         **kwargs: Any,
     ) -> Self:
-        """Encapsulate JSON options for :func:`dumps` and :func:`loads`."""
         kwargs["tz_aware"] = kwargs.get("tz_aware", False)
         if kwargs["tz_aware"]:
             kwargs["tzinfo"] = kwargs.get("tzinfo", utc)

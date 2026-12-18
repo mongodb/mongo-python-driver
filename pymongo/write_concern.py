@@ -33,44 +33,43 @@ def validate_boolean(option: str, value: Any) -> bool:
 
 
 class WriteConcern:
-    """WriteConcern."""
+    """WriteConcern.
+
+    :param w: (integer or string) Used with replication, write operations
+          will block until they have been replicated to the specified number
+          or tagged set of servers. `w=<integer>` always includes the replica
+          set primary (e.g. w=3 means write to the primary and wait until
+          replicated to **two** secondaries). **w=0 disables acknowledgement
+          of write operations and can not be used with other write concern
+          options.**
+    :param wtimeout: (integer) **DEPRECATED** Used in conjunction with `w`.
+          Specify a value in milliseconds to control how long to wait for write
+          propagation to complete. If replication does not complete in the given
+          timeframe, a timeout exception is raised.
+    :param j: If ``True`` block until write operations have been committed
+          to the journal. Cannot be used in combination with `fsync`. Write
+          operations will fail with an exception if this option is used when
+          the server is running without journaling.
+    :param fsync: If ``True`` and the server is running without journaling,
+          blocks until the server has synced all data files to disk. If the
+          server is running with journaling, this acts the same as the `j`
+          option, blocking until write operations have been committed to the
+          journal. Cannot be used in combination with `j`.
+
+
+    .. versionchanged:: 4.7
+        Deprecated parameter ``wtimeout``, use :meth:`~pymongo.timeout`.
+    """
 
     __slots__ = ("__acknowledged", "__document", "__server_default")
 
-    def __init__(
+    def __init__(  # noqa: D107
         self,
         w: int | str | None = None,
         wtimeout: int | None = None,
         j: bool | None = None,
         fsync: bool | None = None,
     ) -> None:
-        """WriteConcern.
-
-        :param w: (integer or string) Used with replication, write operations
-              will block until they have been replicated to the specified number
-              or tagged set of servers. `w=<integer>` always includes the replica
-              set primary (e.g. w=3 means write to the primary and wait until
-              replicated to **two** secondaries). **w=0 disables acknowledgement
-              of write operations and can not be used with other write concern
-              options.**
-        :param wtimeout: (integer) **DEPRECATED** Used in conjunction with `w`.
-              Specify a value in milliseconds to control how long to wait for write
-              propagation to complete. If replication does not complete in the given
-              timeframe, a timeout exception is raised.
-        :param j: If ``True`` block until write operations have been committed
-              to the journal. Cannot be used in combination with `fsync`. Write
-              operations will fail with an exception if this option is used when
-              the server is running without journaling.
-        :param fsync: If ``True`` and the server is running without journaling,
-              blocks until the server has synced all data files to disk. If the
-              server is running with journaling, this acts the same as the `j`
-              option, blocking until write operations have been committed to the
-              journal. Cannot be used in combination with `j`.
-
-
-        .. versionchanged:: 4.7
-            Deprecated parameter ``wtimeout``, use :meth:`~pymongo.timeout`.
-        """
         self.__document: dict[str, Any] = {}
         self.__acknowledged = True
 

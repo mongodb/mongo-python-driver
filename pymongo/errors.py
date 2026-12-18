@@ -197,25 +197,24 @@ def _format_detailed_error(message: str, details: Mapping[str, Any] | list[Any] 
 
 
 class NotPrimaryError(AutoReconnect):
-    """The server responded "not primary" or "node is recovering"."""
+    """The server responded "not primary" or "node is recovering".
 
-    def __init__(
+    These errors result from a query, write, or command. The operation failed
+    because the client thought it was using the primary but the primary has
+    stepped down, or the client thought it was using a healthy secondary but
+    the secondary is stale and trying to recover.
+
+    The client launches a refresh operation on a background thread, to update
+    its view of the server as soon as possible after throwing this exception.
+
+    Subclass of :exc:`~pymongo.errors.AutoReconnect`.
+
+    .. versionadded:: 3.12
+    """
+
+    def __init__(  # noqa: D107
         self, message: str = "", errors: Mapping[str, Any] | list[Any] | None = None
     ) -> None:
-        """Create an error for a server response of "not primary" or "node is recovering".
-
-        These errors result from a query, write, or command. The operation failed
-        because the client thought it was using the primary but the primary has
-        stepped down, or the client thought it was using a healthy secondary but
-        the secondary is stale and trying to recover.
-
-        The client launches a refresh operation on a background thread, to update
-        its view of the server as soon as possible after throwing this exception.
-
-        Subclass of :exc:`~pymongo.errors.AutoReconnect`.
-
-        .. versionadded:: 3.12
-        """
         super().__init__(_format_detailed_error(message, errors), errors=errors)
 
 
@@ -374,15 +373,14 @@ def _wtimeout_error(error: Any) -> bool:
 
 
 class BulkWriteError(OperationFailure):
-    """Exception class for bulk write errors."""
+    """Exception class for bulk write errors.
+
+    .. versionadded:: 2.7
+    """
 
     details: _DocumentOut
 
-    def __init__(self, results: _DocumentOut) -> None:
-        """Exception class for bulk write errors.
-
-        .. versionadded:: 2.7
-        """
+    def __init__(self, results: _DocumentOut) -> None:  # noqa: D107
         super().__init__("batch op errors occurred", 65, results)
 
     def __reduce__(self) -> tuple[Any, Any]:
@@ -411,8 +409,7 @@ class ClientBulkWriteException(OperationFailure):
     details: _DocumentOut
     verbose: bool
 
-    def __init__(self, results: _DocumentOut, verbose: bool) -> None:
-        """Exception class for client-level bulk write errors."""
+    def __init__(self, results: _DocumentOut, verbose: bool) -> None:  # noqa: D107
         super().__init__("batch op errors occurred", 65, results)
         self.verbose = verbose
 
@@ -486,16 +483,15 @@ class DocumentTooLarge(InvalidDocument):
 
 
 class EncryptionError(PyMongoError):
-    """Raised when encryption or decryption fails."""
+    """Raised when encryption or decryption fails.
 
-    def __init__(self, cause: Exception) -> None:
-        """Create an error raised when encryption or decryption fails.
+    This error always wraps another exception which can be retrieved via the
+    :attr:`cause` property.
 
-        This error always wraps another exception which can be retrieved via the
-        :attr:`cause` property.
+    .. versionadded:: 3.9
+    """
 
-        .. versionadded:: 3.9
-        """
+    def __init__(self, cause: Exception) -> None:  # noqa: D107
         super().__init__(str(cause))
         self.__cause = cause
 
@@ -516,13 +512,12 @@ class EncryptionError(PyMongoError):
 
 
 class EncryptedCollectionError(EncryptionError):
-    """Raised when creating a collection with encrypted_fields fails."""
+    """Raised when creating a collection with encrypted_fields fails.
 
-    def __init__(self, cause: Exception, encrypted_fields: Mapping[str, Any]) -> None:
-        """Create an error raised when creating a collection with encrypted_fields fails.
+    .. versionadded:: 4.4
+    """
 
-        .. versionadded:: 4.4
-        """
+    def __init__(self, cause: Exception, encrypted_fields: Mapping[str, Any]) -> None:  # noqa: D107
         super().__init__(cause)
         self.__encrypted_fields = encrypted_fields
 
