@@ -35,8 +35,10 @@ fi
 ATLAS_DIR="${DRIVERS_TOOLS}/.evergreen/atlas"
 
 # Pull the drivers/atlas-qa secrets (the Atlas API keys) from the vault
-# under the task's assumed AWS role.
-bash "$ATLAS_DIR/setup-secrets.sh" drivers/atlas-qa
+# under the task's assumed AWS role. NO vault argument: the default IS
+# drivers/atlas-qa (the setup script prepends "drivers/" itself — a
+# "drivers/atlas-qa" argument doubles it).
+bash "$ATLAS_DIR/setup-secrets.sh"
 # shellcheck disable=SC1091
 source "$ATLAS_DIR/secrets-export.sh"
 

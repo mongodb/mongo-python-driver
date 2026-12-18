@@ -1422,6 +1422,16 @@ def create_native_stack_perf_atlas_zstd_tasks():
             *_perf_include_expansions(atlas=True),
             "MONGODB_VERSION",
             "CLUSTER_PREFIX",
+            # The assumed AWS session: the pre-task block's
+            # assume-ec2-role function writes the credentials to the
+            # expansions; they reach a subprocess ONLY through the
+            # include list. Without them the secrets script falls back
+            # to the instance role's identity, which aws_test_secrets_role
+            # does not trust (the perf pool's hosts are not in its
+            # trust policy) — 6b254d38's AccessDenied.
+            "AWS_ACCESS_KEY_ID",
+            "AWS_SECRET_ACCESS_KEY",
+            "AWS_SESSION_TOKEN",
         ],
         args=[".evergreen/scripts/native_stack_atlas_zstd.sh"],
     )
