@@ -757,14 +757,40 @@ features (without it the crate rejects `compressors` — the same
 rejection the native stack hit), the compressors kwarg is overlaid in
 the scheme'd-URI delegation (the fourth instance of the silent-drop
 family, fixed), and a compressors client never gets a fast-path pool
-(the fast path's OP_MSG frames are uncompressed). One residual:
-loopback understates compression's benefit — on a real network the
-wire-savings side of the ledger grows, so these numbers bound the tax,
-not the feature's value; the real-network read ran to the Atlas dev
-cluster
-([6b244477](https://spruce.corp.mongodb.com/version/6b244477b82754000715ff36/tasks))
-and proved the full chain (SRV + TLS + auth + the compressors overlay +
-zstd, AUTH-OK both arms, 155/157 green) with the two write-heavy rows
-blocked by the cluster's own disk threshold (`UserWritesBlocked:
-DiskUseThresholdExceeded`) — the wire-savings read-out waits on that
-cluster's disk, nothing in the code.
+(the fast path's OP_MSG frames are uncompressed). The residual closed
+on the ephemeral-cluster WAN run — see below.
+
+**The WAN wire-savings read (the ephemeral cluster).** The real-network
+read ran on an EPHEMERAL Atlas cluster created and destroyed by the
+task itself (the faas/lambda cluster lifecycle; the dev cluster behind
+ATLAS_SRV_REPL is read-only and its disk threshold blocked the first
+full-length attempt,
+[6b244477](https://spruce.corp.mongodb.com/version/6b244477b82754000715ff36/tasks)).
+The corrected shape: the quick tier (10 iterations — the WAN run is
+RTT-dominated; the 60s floors fit 3-11 of 100 iterations, so the full
+length's 100 never complete) on the ephemeral cluster, zstd on the
+wire, both arms
+([6b25682a](https://spruce.corp.mongodb.com/version/6b25682afd5fe30007804826/tasks),
+green):
+
+| Benchmark (WAN, zstd on) | C MB/s | Rust MB/s | Rust/C |
+| --- | --- | --- | --- |
+| LargeDocInsertOne | 14.3 | 27.8 | **1.94x** |
+| LargeDocCollectionBulkInsert | 18.4 | 26.0 | **1.41x** |
+| LargeDocClientBulkInsert | 18.0 | 15.6 | 0.86x |
+| LargeDocBulkInsert | 14.9 | 13.0 | 0.87x |
+| FindManyAndEmptyCursor8Threads | 61.0 | 69.1 | 1.13x |
+| FindManyAndEmptyCursor | 68.8 | 61.0 | 0.89x |
+
+**The loopback story inverts over WAN.** On loopback the compression is
+a pure CPU tax paid equally; over WAN the wire savings accrue to the
+compressed rows — and they accrue MORE to the FFI stack:
+LargeDocInsertOne flips from 0.99x loopback to **1.94x** over WAN (the
+in-core zstd on the tokio worker pipelines with the waits; the base
+compresses in Python's zstandard), and
+LargeDocCollectionBulkInsert flips to 1.41x. The FFI's own zstd tax from
+the in-core compression is smaller over WAN than the base's Python-side
+compression cost. The cursor rows (the reads) sit at or below parity —
+the read-side compression's CPU is paid without the write-side wire
+savings on this sample. The thin-sample caveat applies (10 iterations,
+one run).
