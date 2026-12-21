@@ -27,6 +27,8 @@ if TYPE_CHECKING:
 
 
 class Response:
+    """A response from the server."""
+
     __slots__ = ("_address", "_data", "_docs", "_duration", "_request_id")
 
     def __init__(
@@ -77,6 +79,8 @@ class Response:
 
 
 class PinnedResponse(Response):
+    """A response from the server on a pinned connection."""
+
     __slots__ = ("_conn", "_more_to_come")
 
     def __init__(

@@ -37,6 +37,8 @@ _IS_SYNC = True
 
 
 class Server:
+    """Represent one MongoDB server."""
+
     def __init__(
         self,
         server_description: ServerDescription,
@@ -46,7 +48,7 @@ class Server:
         listeners: _EventListeners | None = None,
         events: ReferenceType[Queue[Any]] | None = None,
     ) -> None:
-        """Represent one MongoDB server."""
+        """Initialize a :class:`Server` from the given description, pool, and monitor."""
         self._description = server_description
         self._pool = pool
         self._monitor = monitor
@@ -95,6 +97,7 @@ class Server:
 
     @property
     def description(self) -> ServerDescription:
+        """Get the latest known description of this server."""
         return self._description
 
     @description.setter
@@ -104,7 +107,9 @@ class Server:
 
     @property
     def pool(self) -> Pool:
+        """Get the connection pool for this server."""
         return self._pool
 
     def __repr__(self) -> str:
+        """Return a string representation of this :class:`Server`."""
         return f"<{self.__class__.__name__} {self._description!r}>"

@@ -203,7 +203,8 @@ class ClientOptions:
     """Read only configuration options for an AsyncMongoClient/MongoClient.
 
     Should not be instantiated directly by application developers. Access
-    a client's options via :attr:`pymongo.mongo_client.AsyncMongoClient.options` or
+    a client's options via
+    :attr:`pymongo.asynchronous.mongo_client.AsyncMongoClient.options` or
     :attr:`pymongo.mongo_client.MongoClient.options` instead.
     """
 
@@ -283,6 +284,7 @@ class ClientOptions:
 
     @property
     def server_selector(self) -> _ServerSelector:
+        """The server selector used for server selection."""
         return self.__server_selector
 
     @property

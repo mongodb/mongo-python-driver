@@ -135,6 +135,10 @@ class WaitQueueTimeoutError(ConnectionFailure):
 
     @property
     def timeout(self) -> bool:
+        """Return True since this error was caused by a timeout.
+
+        .. versionadded:: 4.2
+        """
         return True
 
 
@@ -177,6 +181,10 @@ class NetworkTimeout(AutoReconnect):
 
     @property
     def timeout(self) -> bool:
+        """Return True since this error was caused by a timeout.
+
+        .. versionadded:: 4.2
+        """
         return True
 
 
@@ -222,6 +230,10 @@ class ServerSelectionTimeoutError(AutoReconnect):
 
     @property
     def timeout(self) -> bool:
+        """Return True since this error was caused by a timeout.
+
+        .. versionadded:: 4.2
+        """
         return True
 
 
@@ -277,6 +289,10 @@ class OperationFailure(PyMongoError):
 
     @property
     def timeout(self) -> bool:
+        """Return True if the server returned the MaxTimeMSExpired error code.
+
+        .. versionadded:: 4.2
+        """
         return self.__code == _MAX_TIME_MS_EXPIRED_CODE
 
     @property
@@ -304,6 +320,10 @@ class ExecutionTimeout(OperationFailure):
 
     @property
     def timeout(self) -> bool:
+        """Return True since this error was caused by a timeout.
+
+        .. versionadded:: 4.2
+        """
         return True
 
 
@@ -332,6 +352,10 @@ class WTimeoutError(WriteConcernError):
 
     @property
     def timeout(self) -> bool:
+        """Return True since this error was caused by a timeout.
+
+        .. versionadded:: 4.2
+        """
         return True
 
 
@@ -358,10 +382,15 @@ class BulkWriteError(OperationFailure):
         super().__init__("batch op errors occurred", 65, results)
 
     def __reduce__(self) -> tuple[Any, Any]:
+        """Return state information for pickling."""
         return self.__class__, (self.details,)
 
     @property
     def timeout(self) -> bool:
+        """Return True if this error was caused by a timeout.
+
+        .. versionadded:: 4.2
+        """
         # Check the last writeConcernError and last writeError to determine if this
         # BulkWriteError was caused by a timeout.
         wces = self.details.get("writeConcernErrors", [])
@@ -383,6 +412,7 @@ class ClientBulkWriteException(OperationFailure):
         self.verbose = verbose
 
     def __reduce__(self) -> tuple[Any, Any]:
+        """Return state information for pickling."""
         return self.__class__, (self.details,)
 
     @property
@@ -470,6 +500,10 @@ class EncryptionError(PyMongoError):
 
     @property
     def timeout(self) -> bool:
+        """Return True if the wrapped error was caused by a timeout.
+
+        .. versionadded:: 4.2
+        """
         if isinstance(self.__cause, PyMongoError):
             return self.__cause.timeout
         return False

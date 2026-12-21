@@ -25,6 +25,7 @@ from bson.son import RE_TYPE
 
 
 def str_flags_to_int(str_flags: str) -> int:
+    """Convert a string of regex flag characters to a bitmask of ``re`` flags."""
     flags = 0
     if "i" in str_flags:
         flags |= re.IGNORECASE
@@ -106,6 +107,7 @@ class Regex(Generic[_T]):
             raise TypeError(f"flags must be a string or int, not {type(flags)}")
 
     def __eq__(self, other: object) -> bool:
+        """Compare this :class:`Regex` for equality against `other`."""
         if isinstance(other, Regex):
             return self.pattern == other.pattern and self.flags == other.flags
         else:
@@ -114,9 +116,11 @@ class Regex(Generic[_T]):
     __hash__ = None  # type: ignore
 
     def __ne__(self, other: object) -> bool:
+        """Compare this :class:`Regex` for inequality against `other`."""
         return not self == other
 
     def __repr__(self) -> str:
+        """Return a string representation of this :class:`Regex`."""
         return f"Regex({self.pattern!r}, {self.flags!r})"
 
     def try_compile(self) -> Pattern[_T]:

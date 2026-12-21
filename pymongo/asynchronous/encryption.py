@@ -1177,6 +1177,7 @@ class AsyncClientEncryption(Generic[_DocumentType]):
         return RewrapManyDataKeyResult(result)
 
     async def __aenter__(self) -> AsyncClientEncryption[_DocumentType]:
+        """Enter the context manager and return this client encryption object."""
         return self
 
     async def __aexit__(
@@ -1185,6 +1186,7 @@ class AsyncClientEncryption(Generic[_DocumentType]):
         exc_val: BaseException | None,
         exc_tb: TracebackType | None,
     ) -> None:
+        """Exit the context manager and close this client encryption object."""
         await self.close()
 
     def _check_closed(self) -> None:

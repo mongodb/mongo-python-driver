@@ -673,6 +673,7 @@ class CommandStartedEvent(_CommandEvent):
         return super().database_name
 
     def __repr__(self) -> str:
+        """Return a representation of this event."""
         return (
             f"<{self.__class__.__name__} {self.connection_id} db: {self.database_name!r}, "
             f"command: {self.command_name!r}, operation_id: {self.operation_id}, "
@@ -735,6 +736,7 @@ class CommandSucceededEvent(_CommandEvent):
         return self.__reply
 
     def __repr__(self) -> str:
+        """Return a representation of this event."""
         return (
             f"<{self.__class__.__name__} {self.connection_id} db: {self.database_name!r}, "
             f"command: {self.command_name!r}, operation_id: {self.operation_id}, "
@@ -747,7 +749,9 @@ class CommandFailedEvent(_CommandEvent):
     """Event published when a command fails.
 
     :param duration: The command duration as a datetime.timedelta.
-    :param failure: The server reply document.
+    :param failure: The server reply document, or for a failure on the
+        client side (such as a network error) a failure description
+        document built from the exception.
     :param command_name: The command name.
     :param request_id: The request id for this operation.
     :param connection_id: The address (host, port) of the server this command
@@ -790,10 +794,15 @@ class CommandFailedEvent(_CommandEvent):
 
     @property
     def failure(self) -> _DocumentOut:
-        """The server failure document for this operation."""
+        """The failure document for this operation.
+
+        This is the server's reply document, or for a failure on the client
+        side (such as a network error) a document describing the exception.
+        """
         return self.__failure
 
     def __repr__(self) -> str:
+        """Return a representation of this event."""
         return (
             f"<{self.__class__.__name__} {self.connection_id} db: {self.database_name!r}, "
             f"command: {self.command_name!r}, operation_id: {self.operation_id}, "
@@ -840,6 +849,7 @@ class PoolCreatedEvent(_PoolEvent):
         return self.__options
 
     def __repr__(self) -> str:
+        """Return a representation of this event."""
         return f"{self.__class__.__name__}({self.address!r}, {self.__options!r})"
 
 
@@ -898,6 +908,7 @@ class PoolClearedEvent(_PoolEvent):
         return self.__interrupt_connections
 
     def __repr__(self) -> str:
+        """Return a representation of this event."""
         return (
             f"{self.__class__.__name__}({self.address!r}, "
             f"{self.__service_id!r}, {self.__interrupt_connections!r})"
@@ -1069,6 +1080,7 @@ class ConnectionClosedEvent(_ConnectionIdEvent):
         return self.__reason
 
     def __repr__(self) -> str:
+        """Return a representation of this event."""
         return (
             f"{self.__class__.__name__}({self.address!r}, "
             f"{self.connection_id!r}, {self.__reason!r})"
@@ -1113,6 +1125,7 @@ class ConnectionCheckOutFailedEvent(_ConnectionDurationEvent):
         return self.__reason
 
     def __repr__(self) -> str:
+        """Return a representation of this event."""
         return f"{self.__class__.__name__}({self.address!r}, {self.__reason!r}, {self.duration!r})"
 
 
@@ -1194,6 +1207,7 @@ class ServerDescriptionChangedEvent(_ServerEvent):
         return self.__new_description
 
     def __repr__(self) -> str:
+        """Return a representation of this event."""
         return (
             f"<{self.__class__.__name__} {self.server_address} "
             f"changed from: {self.previous_description}, to: {self.new_description}>"
@@ -1232,6 +1246,7 @@ class TopologyEvent:
         return self.__topology_id
 
     def __repr__(self) -> str:
+        """Return a representation of this event."""
         return f"<{self.__class__.__name__} topology_id: {self.topology_id}>"
 
 
@@ -1264,6 +1279,7 @@ class TopologyDescriptionChangedEvent(TopologyEvent):
         return self.__new_description
 
     def __repr__(self) -> str:
+        """Return a representation of this event."""
         return (
             f"<{self.__class__.__name__} topology_id: {self.topology_id} "
             f"changed from: {self.previous_description}, to: {self.new_description}>"
@@ -1365,6 +1381,7 @@ class ServerHeartbeatSucceededEvent(_ServerHeartbeatEvent):
         return super().awaited
 
     def __repr__(self) -> str:
+        """Return a representation of this event."""
         return (
             f"<{self.__class__.__name__} {self.connection_id} duration: {self.duration}, "
             f"awaited: {self.awaited}, reply: {self.reply}>"
@@ -1409,6 +1426,7 @@ class ServerHeartbeatFailedEvent(_ServerHeartbeatEvent):
         return super().awaited
 
     def __repr__(self) -> str:
+        """Return a representation of this event."""
         return (
             f"<{self.__class__.__name__} {self.connection_id} duration: {self.duration}, "
             f"awaited: {self.awaited}, reply: {self.reply!r}>"

@@ -196,12 +196,14 @@ class TypeRegistry:
                 raise TypeError(err_msg)
 
     def __repr__(self) -> str:
+        """Return a string representation."""
         return (
             f"{self.__class__.__name__}(type_codecs={self.__type_codecs!r}, "
             f"fallback_encoder={self._fallback_encoder!r})"
         )
 
     def __eq__(self, other: object) -> Any:
+        """Check if two instances are equal."""
         if not isinstance(other, type(self)):
             return NotImplemented
         return (
@@ -262,6 +264,8 @@ if TYPE_CHECKING:
     from bson.typings import _DocumentType
 
     class CodecOptions(tuple[_DocumentType], Generic[_DocumentType]):
+        """Encapsulate the options used for encoding and decoding BSON."""
+
         document_class: type[_DocumentType]
         tz_aware: bool
         uuid_representation: int
@@ -270,7 +274,7 @@ if TYPE_CHECKING:
         type_registry: TypeRegistry
         datetime_conversion: int | None
 
-        def __new__(
+        def __new__(  # noqa: D102
             cls: type[CodecOptions[_DocumentType]],
             document_class: type[_DocumentType] | None = ...,
             tz_aware: bool = ...,
@@ -282,7 +286,9 @@ if TYPE_CHECKING:
         ) -> CodecOptions[_DocumentType]: ...
 
         # CodecOptions API
-        def with_options(self, **kwargs: Any) -> CodecOptions[Any]: ...
+        def with_options(self, **kwargs: Any) -> CodecOptions[Any]:
+            """Make a copy of this CodecOptions, overriding some options."""
+            ...
 
         def _arguments_repr(self) -> str: ...
 
@@ -390,7 +396,7 @@ else:
             """
             super().__init__()
 
-        def __new__(
+        def __new__(  # noqa: D102
             cls,
             document_class: type[Mapping[str, Any]] | None = None,
             tz_aware: bool = False,
@@ -474,6 +480,7 @@ else:
             )
 
         def __repr__(self) -> str:
+            """Return a string representation."""
             return f"{self.__class__.__name__}({self._arguments_repr()})"
 
         def with_options(self, **kwargs: Any) -> CodecOptions:

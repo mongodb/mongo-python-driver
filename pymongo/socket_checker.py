@@ -33,6 +33,8 @@ def _errno_from_exception(exc: BaseException) -> int | None:
 
 
 class SocketChecker:
+    """Utility to check if a socket is readable or writable."""
+
     def __init__(self) -> None:
         self._poller: select.poll | None
         if _HAVE_POLL:

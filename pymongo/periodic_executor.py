@@ -30,6 +30,8 @@ _IS_SYNC = False
 
 
 class AsyncPeriodicExecutor:
+    """Run a target function periodically on a background task."""
+
     def __init__(
         self,
         interval: float,
@@ -57,6 +59,7 @@ class AsyncPeriodicExecutor:
         self._skip_sleep = False
 
     def __repr__(self) -> str:
+        """Return a string representation."""
         return f"<{self.__class__.__name__}(name={self._name}) object at 0x{id(self):x}>"
 
     def open(self) -> None:
@@ -88,6 +91,7 @@ class AsyncPeriodicExecutor:
             self._task.cancel()
 
     async def join(self, timeout: float | None = None) -> None:
+        """Wait until the background task has exited."""
         # Waiting on our own task cannot complete. Returning lets the caller
         # finish its shutdown.
         if self._task is not None and self._task is not asyncio.current_task():
@@ -98,9 +102,11 @@ class AsyncPeriodicExecutor:
         self._event = True
 
     def update_interval(self, new_interval: float) -> None:
+        """Update the interval between calls to the target function."""
         self._interval = new_interval
 
     def skip_sleep(self) -> None:
+        """Skip the next sleep between runs of the target function."""
         self._skip_sleep = True
 
     async def _run(self) -> None:
@@ -150,6 +156,8 @@ def _daemon_threads_allowed() -> bool:
 
 
 class PeriodicExecutor:
+    """Run a target function periodically on a background thread."""
+
     def __init__(
         self,
         interval: float,
@@ -187,6 +195,7 @@ class PeriodicExecutor:
         self._run_loop_ident: int | None = None
 
     def __repr__(self) -> str:
+        """Return a string representation."""
         return f"<{self.__class__.__name__}(name={self._name}) object at 0x{id(self):x}>"
 
     def open(self) -> None:
@@ -274,6 +283,7 @@ class PeriodicExecutor:
                 self._stop_condition.release()
 
     def join(self, timeout: float | None = None) -> None:
+        """Wait until the background thread has exited."""
         if self._thread is not None:
             try:
                 self._thread.join(timeout)
@@ -286,9 +296,11 @@ class PeriodicExecutor:
         self._event = True
 
     def update_interval(self, new_interval: float) -> None:
+        """Update the interval between calls to the target function."""
         self._interval = new_interval
 
     def skip_sleep(self) -> None:
+        """Skip the next sleep between runs of the target function."""
         self._skip_sleep = True
 
     def _should_stop(self) -> bool:

@@ -1170,6 +1170,7 @@ class ClientEncryption(Generic[_DocumentType]):
         return RewrapManyDataKeyResult(result)
 
     def __enter__(self) -> ClientEncryption[_DocumentType]:
+        """Enter the context manager and return this client encryption object."""
         return self
 
     def __exit__(
@@ -1178,6 +1179,7 @@ class ClientEncryption(Generic[_DocumentType]):
         exc_val: BaseException | None,
         exc_tb: TracebackType | None,
     ) -> None:
+        """Exit the context manager and close this client encryption object."""
         self.close()
 
     def _check_closed(self) -> None:

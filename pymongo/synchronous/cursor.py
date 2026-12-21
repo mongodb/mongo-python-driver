@@ -55,6 +55,8 @@ _IS_SYNC = True
 
 
 class Cursor(_AgnosticCursor[_DocumentType], _CursorBase[_DocumentType]):
+    """A cursor / iterator over query results."""
+
     @property
     def collection(self) -> Collection[_DocumentType]:
         """The :class:`~pymongo.collection.Collection` being iterated.
@@ -403,12 +405,15 @@ class Cursor(_AgnosticCursor[_DocumentType], _CursorBase[_DocumentType]):
             return False
 
     def __next__(self) -> _DocumentType:
+        """Get the next document from this cursor."""
         return self.next()
 
     def __iter__(self) -> Cursor[_DocumentType]:
+        """Return this cursor as an iterator."""
         return self
 
     def __enter__(self) -> Cursor[_DocumentType]:
+        """Enter the context manager and return this cursor."""
         return self
 
 
@@ -453,4 +458,5 @@ class RawBatchCursor(Cursor[_DocumentType]):
         return clone.explain()
 
     def __getitem__(self, index: Any) -> NoReturn:
+        """Raise :class:`~pymongo.errors.InvalidOperation` because indexing is not supported."""
         raise InvalidOperation("Cannot call __getitem__ on RawBatchCursor")

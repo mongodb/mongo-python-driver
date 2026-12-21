@@ -39,6 +39,8 @@ _IS_SYNC = True
 
 
 class TopologySettings(_BaseTopologySettings[type[Pool], type[monitor.Monitor]]):
+    """Settings for a topology, including seeds, monitoring, and pool configuration."""
+
     def __init__(
         self,
         seeds: Collection[tuple[str, int]] | None = None,

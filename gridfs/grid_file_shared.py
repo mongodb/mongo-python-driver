@@ -1,3 +1,5 @@
+"""Shared components of the GridFS file APIs."""
+
 from __future__ import annotations
 
 import os

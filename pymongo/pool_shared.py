@@ -594,6 +594,8 @@ class _PoolGeneration:
 
 
 class PoolState:
+    """The possible states of a connection pool."""
+
     PAUSED = 1
     READY = 2
     CLOSED = 3

@@ -299,6 +299,7 @@ class AsyncClientSession(
                 self._server_session = None
 
     async def __aenter__(self) -> Self:
+        """Enter the context manager and return this session."""
         return self
 
     async def __aexit__(
@@ -307,6 +308,7 @@ class AsyncClientSession(
         exc_val: BaseException | None,
         exc_tb: TracebackType | None,
     ) -> None:
+        """Exit the context manager and end this session."""
         await self._end_session(lock=True)
 
     async def with_transaction(

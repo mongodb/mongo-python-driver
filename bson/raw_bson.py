@@ -172,15 +172,19 @@ class RawBSONDocument(Mapping[str, Any]):
         return _inflate_bson(bson_bytes, codec_options)
 
     def __getitem__(self, item: str) -> Any:
+        """Get the value for the given key."""
         return self.__inflated[item]
 
     def __iter__(self) -> Iterator[str]:
+        """Iterate the keys in this document."""
         return iter(self.__inflated)
 
     def __len__(self) -> int:
+        """Get the number of keys in this document."""
         return len(self.__inflated)
 
     def __eq__(self, other: object) -> bool:
+        """Compare this document against another for equality."""
         if isinstance(other, RawBSONDocument):
             return self.__raw == other.raw
         return NotImplemented
@@ -188,6 +192,7 @@ class RawBSONDocument(Mapping[str, Any]):
     __hash__ = None  # type: ignore[assignment]
 
     def __getstate__(self) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+        """Get the state to use for pickling this document."""
         slots_state: dict[str, Any] = {
             name: getattr(self, name)
             for name in copyreg._slotnames(type(self))  # type: ignore[attr-defined]
@@ -198,6 +203,7 @@ class RawBSONDocument(Mapping[str, Any]):
         return getattr(self, "__dict__", None), slots_state
 
     def __repr__(self) -> str:
+        """Return a string representation of this document."""
         return (
             f"{self.__class__.__name__}({_raw_as_bytes(self.__raw)!r}, "
             f"codec_options={self.__codec_options!r})"
