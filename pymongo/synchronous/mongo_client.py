@@ -1923,8 +1923,6 @@ class MongoClient(common.BaseObject, Generic[_DocumentType]):
                     " low-level asyncio APIs that bind it to the event loop it was created on."
                 )
         if not self._opened:
-            # Serialize the first open: concurrent callers would otherwise each
-            # create a Topology for SRV URIs and leak all but the last one.
             with self._lock:
                 if not self._opened:
                     if self._resolve_srv_info["is_srv"]:
