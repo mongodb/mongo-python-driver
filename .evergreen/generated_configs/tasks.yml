@@ -189,6 +189,8 @@ tasks:
             - AWS_SECRET_ACCESS_KEY
             - AWS_SESSION_TOKEN
         type: test
+    allowed_requesters:
+      - commit
 
   # Bson codec compare tests
   - name: bson-codec-compare

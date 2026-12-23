@@ -2,8 +2,9 @@
 # Compare BSON codec throughput: the C extension vs the Rust-backed codec.
 #
 # Provisions the perf test environment (venv, benchmark data), builds the
-# Rust codec from rust/bson, runs the BSON micro-benchmarks once per codec,
-# and prints a side-by-side comparison.
+# Rust codec from rust/bson, runs the BSON micro-benchmarks and the client
+# benchmark suite (sync and async) once per codec, and prints side-by-side
+# comparisons.
 #
 # Requires the MongoDB server started (the perf tests' setUpClass connects);
 # the Evergreen task runs `run server` first. Locally:
@@ -73,31 +74,37 @@ export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-C target-cpu=native"
 # Run the benchmarks with the venv's interpreter directly: no implicit
 # sync, so the locally-installed codec survives both runs. -m perf is
 # required: the repo's addopts (-m "default or default_async") would
-# otherwise deselect the unmarked perf suite. The selector skips the JSON
-# benchmarks (json_util is pure Python and identical for both codecs).
-TEST_SELECTOR='(Flat or Deep or Full) and not Json'
+# otherwise deselect the unmarked perf suite. The selector covers the BSON
+# micro-benchmarks and the full client suite from both perf_test.py and
+# async_perf_test.py, skipping only the JSON micro-benchmarks (json_util
+# is pure Python and identical for both codecs).
+TEST_SELECTOR='not (JsonFlat or JsonDeep or JsonFull)'
+
+# Run one benchmark module for one codec into its own result file. Sync
+# and async results stay separate: the modules reuse test class names
+# (TestRunCommand and friends), so one file would average the two suites'
+# runs of the same benchmark together.
+run_suite() {
+  BSON_IMPL="$1" OUTPUT_FILE="$4" \
+    .venv/bin/python -m pytest \
+    "$3" -m perf -k "$TEST_SELECTOR" -q
+}
 
 # Run each codec's pass twice in swapped order (C→Rust, then Rust→C) and
 # merge to the per-benchmark mean: machine state (turbo/thermal drift)
-# moves over the ~6-minute window and would bias a single back-to-back
-# pair in favor of whichever codec runs first.
-BSON_IMPL=c OUTPUT_FILE=results_c_a.json \
-  .venv/bin/python -m pytest \
-  test/performance/perf_test.py -m perf -k "$TEST_SELECTOR" -q
+# moves over the multi-hour window and would bias a single back-to-back
+# pair in favor of whichever codec runs first. The sync and async suites
+# run back to back within each half, so both see the same alternation.
+run_suite c a test/performance/perf_test.py results_c_a.json
+run_suite c a test/performance/async_perf_test.py results_async_c_a.json
+run_suite rust a test/performance/perf_test.py results_rust_a.json
+run_suite rust a test/performance/async_perf_test.py results_async_rust_a.json
+run_suite rust b test/performance/perf_test.py results_rust_b.json
+run_suite rust b test/performance/async_perf_test.py results_async_rust_b.json
+run_suite c b test/performance/perf_test.py results_c_b.json
+run_suite c b test/performance/async_perf_test.py results_async_c_b.json
 
-BSON_IMPL=rust OUTPUT_FILE=results_rust_a.json \
-  .venv/bin/python -m pytest \
-  test/performance/perf_test.py -m perf -k "$TEST_SELECTOR" -q
-
-BSON_IMPL=rust OUTPUT_FILE=results_rust_b.json \
-  .venv/bin/python -m pytest \
-  test/performance/perf_test.py -m perf -k "$TEST_SELECTOR" -q
-
-BSON_IMPL=c OUTPUT_FILE=results_c_b.json \
-  .venv/bin/python -m pytest \
-  test/performance/perf_test.py -m perf -k "$TEST_SELECTOR" -q
-
-# Merge the swapped-order pairs into the two files the comparison reads.
+# Merge the swapped-order pairs into the four files the comparison reads.
 .venv/bin/python - <<'PY'
 import copy
 import json
@@ -130,11 +137,30 @@ def merge(paths, out):
 
 merge(["results_c_a.json", "results_c_b.json"], "results_c.json")
 merge(["results_rust_a.json", "results_rust_b.json"], "results_rust.json")
+merge(
+    ["results_async_c_a.json", "results_async_c_b.json"], "results_async_c.json"
+)
+merge(
+    ["results_async_rust_a.json", "results_async_rust_b.json"],
+    "results_async_rust.json",
+)
 PY
-rm results_c_a.json results_c_b.json results_rust_a.json results_rust_b.json
+rm results_c_a.json results_c_b.json results_rust_a.json results_rust_b.json \
+  results_async_c_a.json results_async_c_b.json \
+  results_async_rust_a.json results_async_rust_b.json
 
-# Print the comparison (also uploaded as a task artifact).
-.venv/bin/python tools/compare_bson_perf.py results_c.json results_rust.json | tee bson_comparison.md
+# Print the comparisons (also uploaded as a task artifact): the sync suite
+# (BSON micro-benchmarks plus the sync client suite) and the async client
+# suite, one table each.
+{
+  echo '## Sync driver (BSON micro-benchmarks and client suite)'
+  echo
+  .venv/bin/python tools/compare_bson_perf.py results_c.json results_rust.json
+  echo
+  echo '## Async client suite'
+  echo
+  .venv/bin/python tools/compare_bson_perf.py results_async_c.json results_async_rust.json
+} | tee bson_comparison.md
 
 # Profile DeepDecoding once per codec for decode hotspot data. Entirely
 # non-fatal: profiling is best-effort and the benchmark numbers never
