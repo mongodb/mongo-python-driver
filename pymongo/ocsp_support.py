@@ -471,5 +471,5 @@ def _ocsp_callback(conn: Connection, ocsp_bytes: bytes, user_data: _CallbackData
     try:
         return _check_ocsp(conn, ocsp_bytes, user_data)
     except Exception:
-        _LOGGER.debug("Unexpected error checking OCSP status, hard fail.", exc_info=True)
+        _LOGGER.warning("Unexpected error checking OCSP status, hard fail.", exc_info=True)
         return False

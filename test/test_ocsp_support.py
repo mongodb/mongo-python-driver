@@ -793,7 +793,10 @@ class TestOcspCallback(unittest.TestCase):
         conn = self._setup_conn()
         mock_issuer.return_value = Mock()
         mock_get_ext.side_effect = self._aia_side_effect()
-        self.assertFalse(_ocsp_callback(conn, b"", self._setup_user_data()))
+        with self.assertLogs("pymongo.ocsp_support", level="WARNING") as cm:
+            self.assertFalse(_ocsp_callback(conn, b"", self._setup_user_data()))
+        self.assertEqual(len(cm.records), 1)
+        self.assertIsNotNone(cm.records[0].exc_info)
 
     @patch("pymongo.ocsp_support._get_ocsp_response", return_value=None)
     @patch("pymongo.ocsp_support._get_issuer_cert")
