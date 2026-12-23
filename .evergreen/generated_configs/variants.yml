@@ -122,7 +122,18 @@ buildvariants:
       - name: bson-codec-compare
     display_name: BSON Codec Compare
     run_on:
-      - ubuntu2204-small
+      - rhel90-dbx-perf-large
+    expansions:
+      SUITE: sync
+  - name: bson-codec-compare-async
+    patch_only: true
+    tasks:
+      - name: bson-codec-compare-async
+    display_name: BSON Codec Compare Async
+    run_on:
+      - rhel90-dbx-perf-large
+    expansions:
+      SUITE: async
 
   # Compression tests
   - name: compression-snappy-rhel8

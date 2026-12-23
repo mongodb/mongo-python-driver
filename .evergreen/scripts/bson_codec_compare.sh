@@ -2,14 +2,22 @@
 # Compare BSON codec throughput: the C extension vs the Rust-backed codec.
 #
 # Provisions the perf test environment (venv, benchmark data), builds the
-# Rust codec from rust/bson, runs the BSON micro-benchmarks and the client
-# benchmark suite (sync and async) once per codec, and prints side-by-side
-# comparisons.
+# Rust codec from rust/bson, runs one benchmark suite per codec, and
+# prints a side-by-side comparison. SUITE (a variant expansion) selects
+# the suite: 'sync' runs perf_test.py — the BSON micro-benchmarks and the
+# sync client suite; 'async' runs async_perf_test.py — the async client
+# suite. One suite per task: the swapped-order pairing below must stay
+# sequential on a single host, so the suites are the parallel unit (the
+# PYTHON-6301 methodology).
 #
-# Requires the MongoDB server started (the perf tests' setUpClass connects);
-# the Evergreen task runs `run server` first. Locally:
-#   MONGODB_VERSION=8.0 just run-server
+# Requires the MongoDB server started with TLS on a replica set, matching
+# the spike methodology's server so the numbers compare directly with the
+# other spikes (the task bakes SSL=ssl and TOPOLOGY=replica_set into the
+# run server function's vars). Locally:
+#   TOPOLOGY=replica_set MONGODB_VERSION=8.0 just run-server
 set -euo pipefail
+
+SUITE="${SUITE:?SUITE must be 'sync' or 'async'}"
 
 SCRIPT_DIR=$(dirname "${BASH_SOURCE:-$0}")
 SCRIPT_DIR="$(cd "$SCRIPT_DIR" > /dev/null 2>&1 && pwd)"
@@ -75,34 +83,36 @@ export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-C target-cpu=native"
 # sync, so the locally-installed codec survives both runs. -m perf is
 # required: the repo's addopts (-m "default or default_async") would
 # otherwise deselect the unmarked perf suite. The selector covers the BSON
-# micro-benchmarks and the full client suite from both perf_test.py and
-# async_perf_test.py, skipping only the JSON micro-benchmarks (json_util
-# is pure Python and identical for both codecs).
+# micro-benchmarks and the full sync client suite, skipping only the JSON
+# micro-benchmarks (json_util is pure Python and identical for both
+# codecs); the async module has no Json-named benchmarks, so the same
+# selector selects all of it.
 TEST_SELECTOR='not (JsonFlat or JsonDeep or JsonFull)'
 
-# Run one benchmark module for one codec into its own result file. Sync
-# and async results stay separate: the modules reuse test class names
-# (TestRunCommand and friends), so one file would average the two suites'
-# runs of the same benchmark together.
-run_suite() {
-  BSON_IMPL="$1" OUTPUT_FILE="$4" \
-    .venv/bin/python -m pytest \
-    "$3" -m perf -k "$TEST_SELECTOR" -q
-}
+MODULE="test/performance/perf_test.py"
+if [ "$SUITE" = "async" ]; then
+  MODULE="test/performance/async_perf_test.py"
+fi
 
 # Run each codec's pass twice in swapped order (C→Rust, then Rust→C) and
 # merge to the per-benchmark mean: machine state (turbo/thermal drift)
 # moves over the multi-hour window and would bias a single back-to-back
-# pair in favor of whichever codec runs first. The sync and async suites
-# run back to back within each half, so both see the same alternation.
-run_suite c a test/performance/perf_test.py results_c_a.json
-run_suite c a test/performance/async_perf_test.py results_async_c_a.json
-run_suite rust a test/performance/perf_test.py results_rust_a.json
-run_suite rust a test/performance/async_perf_test.py results_async_rust_a.json
-run_suite rust b test/performance/perf_test.py results_rust_b.json
-run_suite rust b test/performance/async_perf_test.py results_async_rust_b.json
-run_suite c b test/performance/perf_test.py results_c_b.json
-run_suite c b test/performance/async_perf_test.py results_async_c_b.json
+# pair in favor of whichever codec runs first.
+BSON_IMPL=c OUTPUT_FILE=results_c_a.json \
+  .venv/bin/python -m pytest \
+  "$MODULE" -m perf -k "$TEST_SELECTOR" -q
+
+BSON_IMPL=rust OUTPUT_FILE=results_rust_a.json \
+  .venv/bin/python -m pytest \
+  "$MODULE" -m perf -k "$TEST_SELECTOR" -q
+
+BSON_IMPL=rust OUTPUT_FILE=results_rust_b.json \
+  .venv/bin/python -m pytest \
+  "$MODULE" -m perf -k "$TEST_SELECTOR" -q
+
+BSON_IMPL=c OUTPUT_FILE=results_c_b.json \
+  .venv/bin/python -m pytest \
+  "$MODULE" -m perf -k "$TEST_SELECTOR" -q
 
 # Merge the swapped-order pairs into the four files the comparison reads.
 .venv/bin/python - <<'PY'
@@ -137,35 +147,22 @@ def merge(paths, out):
 
 merge(["results_c_a.json", "results_c_b.json"], "results_c.json")
 merge(["results_rust_a.json", "results_rust_b.json"], "results_rust.json")
-merge(
-    ["results_async_c_a.json", "results_async_c_b.json"], "results_async_c.json"
-)
-merge(
-    ["results_async_rust_a.json", "results_async_rust_b.json"],
-    "results_async_rust.json",
-)
 PY
-rm results_c_a.json results_c_b.json results_rust_a.json results_rust_b.json \
-  results_async_c_a.json results_async_c_b.json \
-  results_async_rust_a.json results_async_rust_b.json
+rm results_c_a.json results_c_b.json results_rust_a.json results_rust_b.json
 
-# Print the comparisons (also uploaded as a task artifact): the sync suite
-# (BSON micro-benchmarks plus the sync client suite) and the async client
-# suite, one table each.
-{
-  echo '## Sync driver (BSON micro-benchmarks and client suite)'
-  echo
-  .venv/bin/python tools/compare_bson_perf.py results_c.json results_rust.json
-  echo
-  echo '## Async client suite'
-  echo
-  .venv/bin/python tools/compare_bson_perf.py results_async_c.json results_async_rust.json
-} | tee bson_comparison.md
+# Print the comparison (also uploaded as a task artifact).
+.venv/bin/python tools/compare_bson_perf.py results_c.json results_rust.json | tee bson_comparison.md
 
-# Profile DeepDecoding once per codec for decode hotspot data. Entirely
+# Profile DeepDecoding once per codec for decode hotspot data (the sync
+# suite only: the benchmark lives in perf_test.py, so the async task is
+# done once its comparison is written). Entirely
 # non-fatal: profiling is best-effort and the benchmark numbers never
-# depend on it. The rhel90 perf image does not ship perf; try the platform
-# package manager with passwordless sudo before skipping.
+# depend on it. The perf host pool's image ships neither perf nor
+# valgrind; try the platform package manager with passwordless sudo
+# before skipping.
+if [ "$SUITE" != "sync" ]; then
+  exit 0
+fi
 if ! command -v perf > /dev/null 2>&1; then
   if command -v dnf > /dev/null 2>&1; then
     sudo dnf install -y perf || sudo yum install -y perf || true

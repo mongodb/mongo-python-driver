@@ -581,15 +581,32 @@ def create_perf_variants():
 
 
 def create_bson_codec_compare_variants():
-    # Patch-only variant (no batchtime): compares the C and Rust-backed
-    # BSON codecs. It is a self-contained C-vs-Rust comparison, so it does
-    # not need the perf host's historical comparability — unlike the .perf
-    # suite, whose shared HOSTS["perf"] assignment must not move. Ubuntu is
-    # selected here for the profiling runs: the image ships valgrind, and
-    # perf installs there (the perf host can do neither).
-    host = HOSTS["ubuntu22"]
+    # Patch-only variants (no batchtime): compare the C and Rust-backed
+    # BSON codecs, one suite per variant so the suites run in parallel on
+    # separate hosts (each task's swapped-order pairing must stay
+    # sequential on one host — the PYTHON-6301 methodology). The perf host
+    # pool (rhel90-dbx-perf-large) is where the other spikes' full-length
+    # runs happened, so the numbers compare directly; the trade is that
+    # this image ships neither perf nor valgrind, so the DeepDecoding
+    # profiles are skipped. This does not touch the .perf suite, whose
+    # shared HOSTS["perf"] assignment must not move: these are separate
+    # patch-only variants on the same pool.
+    host = HOSTS["perf"]
     return [
-        create_variant(["bson-codec-compare"], "BSON Codec Compare", host=host, patch_only=True)
+        create_variant(
+            ["bson-codec-compare"],
+            "BSON Codec Compare",
+            host=host,
+            patch_only=True,
+            expansions=dict(SUITE="sync"),
+        ),
+        create_variant(
+            ["bson-codec-compare-async"],
+            "BSON Codec Compare Async",
+            host=host,
+            patch_only=True,
+            expansions=dict(SUITE="async"),
+        ),
     ]
 
 
@@ -1189,30 +1206,51 @@ def create_search_index_tasks():
 
 def create_bson_codec_compare_tasks():
     """Compare BSON codec throughput: C extension vs the Rust-backed codec."""
-    vars = dict(
+    # One task per suite (the script's swapped-order pairing is sequential
+    # on a single host, so the suites are the parallel unit — the
+    # PYTHON-6301 methodology): sync runs the BSON micro-benchmarks and the
+    # sync client suite, async the async client suite. The budgets are
+    # scaled from the spike's full-length runs (sync ~2.5h, async
+    # ~4.5-5.5h).
+    #
+    # SSL and TOPOLOGY are baked into the run server function's vars to
+    # match the spike methodology's server (TLS on a replica set), so the
+    # numbers compare directly with the other spikes. Baking is the only
+    # honest mechanism — the run server function's vars override patch
+    # parameters, so a --param SSL=ssl would silently start a plaintext
+    # server (6b2177a5's log printed SSL='nossl' and benchmarked against
+    # basic.json).
+    server_vars = dict(
         VERSION="v8.0-perf",
-        SSL="nossl",
+        SSL="ssl",
+        TOPOLOGY="replica_set",
         UV_PYTHON=PERF_PYTHON_VERSION,
         UV_PYTHON_PREFERENCE="only-managed",
     )
-    server_func = FunctionCall(func="run server", vars=vars)
     # The script drives uv itself (setup-tests.sh + the benchmark runs), so
     # the pinned-uv variables must be in its environment (the script sources
-    # setup-dev-env.sh to put the pinned uv first on PATH).
-    compare_func = get_subprocess_exec(
-        include_expansions_in_env=["UV_PYTHON", "UV_PYTHON_PREFERENCE"],
-        args=[".evergreen/scripts/bson_codec_compare.sh"],
-    )
+    # setup-dev-env.sh to put the pinned uv first on PATH). SSL flips
+    # setup_tests.py's TLS env (CLIENT_PEM/CA_PEM); SUITE picks the module.
+    include = ["UV_PYTHON", "UV_PYTHON_PREFERENCE", "SSL", "SUITE"]
     # Upload the result files with s3.put: attach.artifacts would instead
     # parse each listed file as a JSON manifest of {name, link} entries,
     # which the benchmark data and markdown comparison are not.
-    upload_func = FunctionCall(func="upload bson compare artifacts")
-    task = EvgTask(
-        name="bson-codec-compare",
-        tags=["bson-codec-compare"],
-        commands=[server_func, compare_func, upload_func],
-    )
-    return [task]
+    return [
+        EvgTask(
+            name="bson-codec-compare" if suite == "sync" else "bson-codec-compare-async",
+            tags=["bson-codec-compare"],
+            exec_timeout_secs=timeout,
+            commands=[
+                FunctionCall(func="run server", vars=server_vars.copy()),
+                get_subprocess_exec(
+                    include_expansions_in_env=include,
+                    args=[".evergreen/scripts/bson_codec_compare.sh"],
+                ),
+                FunctionCall(func="upload bson compare artifacts"),
+            ],
+        )
+        for suite, timeout in [("sync", 14400), ("async", 28800)]
+    ]
 
 
 def create_perf_tasks():

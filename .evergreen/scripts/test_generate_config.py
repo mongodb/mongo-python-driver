@@ -324,6 +324,38 @@ def test_bson_codec_compare_is_patch_only():
     assert variant.get("patch_only") is True
 
 
+def test_bson_codec_compare_bakes_tls_replica_set_on_perf_pool():
+    """The compare tasks bake SSL=ssl and TOPOLOGY=replica_set into the run
+    server function's vars and run one suite each on the perf host pool (a
+    SUITE variant expansion picks the module), so the numbers compare
+    directly with the other spikes' full-length runs (PYTHON-6301). Baked,
+    not defaulted: the run server function's vars override patch
+    parameters, so a --param SSL=ssl would silently start a plaintext
+    server (6b2177a5's log printed SSL='nossl' and benchmarked against
+    basic.json)."""
+    expected = [
+        ("bson-codec-compare", "sync", 14400),
+        ("bson-codec-compare-async", "async", 28800),
+    ]
+    tasks = {task.name: task for task in all_tasks() if task.name.startswith("bson-codec-compare")}
+    assert set(tasks) == {name for name, _, _ in expected}
+    variants = {
+        variant.name: variant
+        for variant in all_variants()
+        if variant.name.startswith("bson-codec-compare")
+    }
+    assert set(variants) == {name for name, _, _ in expected}
+    for name, suite, timeout in expected:
+        task = tasks[name]
+        assert task.exec_timeout_secs == timeout, name
+        server_vars = task_vars(task)
+        assert server_vars.get("SSL") == "ssl", name
+        assert server_vars.get("TOPOLOGY") == "replica_set", name
+        variant = variants[name]
+        assert variant.run_on == ["rhel90-dbx-perf-large"], name
+        assert dict(variant.expansions or {}).get("SUITE") == suite, name
+
+
 def test_bson_codec_compare_profiles_deep_decoding():
     """The task profiles DeepDecoding (the one benchmark still below the
     parity bar on the host) under perf, once per codec. Drift tripwire: the
