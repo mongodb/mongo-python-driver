@@ -34,7 +34,10 @@ from bson.binary import Binary
 from bson.int64 import Int64
 from bson.timestamp import Timestamp
 from pymongo import _csot
+from pymongo.common import WIRE_VERSION_5_0
 from pymongo.errors import (
+    _MAX_TIME_MS_EXPIRED_CODE,
+    _RETRYABLE_ERROR_CODES,
     ConfigurationError,
     ExecutionTimeout,
     InvalidOperation,
@@ -42,7 +45,6 @@ from pymongo.errors import (
     OperationFailure,
     PyMongoError,
 )
-from pymongo.helpers_shared import _RETRYABLE_ERROR_CODES
 from pymongo.operations import _WRITES_WITH_CLUSTER_TIME
 from pymongo.read_concern import ReadConcern
 from pymongo.read_preferences import ReadPreference, _ServerMode
@@ -138,15 +140,18 @@ class TransactionOptions:
 
     :param read_concern: The
         :class:`~pymongo.read_concern.ReadConcern` to use for this transaction.
-        If ``None`` (the default) the :attr:`read_preference` of
-        the client is used.
+        If ``None`` (the default) the session's
+        ``default_transaction_options`` read concern is used, and if that
+        is also unset, the client's read concern.
     :param write_concern: The
         :class:`~pymongo.write_concern.WriteConcern` to use for this
-        transaction. If ``None`` (the default) the :attr:`read_preference` of
-        the client is used.
+        transaction. If ``None`` (the default) the session's
+        ``default_transaction_options`` write concern is used, and if that
+        is also unset, the client's write concern.
     :param read_preference: The read preference to use. If
-        ``None`` (the default) the :attr:`read_preference` of this
-        client is used. See :mod:`~pymongo.read_preferences`
+        ``None`` (the default) the session's ``default_transaction_options``
+        read preference is used, and if that is also unset, the client's
+        read preference. See :mod:`~pymongo.read_preferences`
         for options. Transactions which read must use
         :attr:`~pymongo.read_preferences.ReadPreference.PRIMARY`.
     :param max_commit_time_ms: The maximum amount of time to allow a
@@ -265,7 +270,7 @@ def _reraise_with_unknown_commit(exc: Any) -> NoReturn:
 
 def _max_time_expired_error(exc: PyMongoError) -> bool:
     """Return true if exc is a MaxTimeMSExpired error."""
-    return isinstance(exc, OperationFailure) and exc.code == 50
+    return isinstance(exc, OperationFailure) and exc.code == _MAX_TIME_MS_EXPIRED_CODE
 
 
 # From the transactions spec, all the retryable writes errors plus
@@ -711,7 +716,7 @@ class _AgnosticClientSessionBase(Generic[_ClientT, _ConnectionT, _BoundSessionCo
         if self.options.causal_consistency and self.operation_time is not None:
             cmd.setdefault("readConcern", {})["afterClusterTime"] = self.operation_time
         if self.options.snapshot:
-            if conn.max_wire_version < 13:
+            if conn.max_wire_version < WIRE_VERSION_5_0:
                 raise ConfigurationError("Snapshot reads require MongoDB 5.0 or later")
             rc = cmd.setdefault("readConcern", {})
             rc["level"] = "snapshot"

@@ -11,6 +11,8 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+"""Support for wire protocol compression."""
+
 from __future__ import annotations
 
 import sys
@@ -25,6 +27,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
 
 _SUPPORTED_COMPRESSORS = {"snappy", "zlib", "zstd"}
+_MAX_ZLIB_COMPRESSION_LEVEL = 9
 _NO_COMPRESSION = {HelloCompat.CMD, HelloCompat.LEGACY_CMD}
 _NO_COMPRESSION.update(_SENSITIVE_COMMANDS)
 
@@ -62,6 +65,7 @@ def _have_zstd() -> bool:
 def validate_compressors(
     dummy: Any, value: str | Iterable[str], from_uri: bool = False
 ) -> list[str]:
+    """Validate the given compressors, returning the supported ones."""
     try:
         # `value` is string.
         compressors = value.split(",")  # type: ignore[union-attr]
@@ -108,18 +112,23 @@ def validate_compressors(
 
 
 def validate_zlib_compression_level(option: str, value: Any, from_uri: bool = False) -> int:
+    """Validate the zlib compression level, returning it as an integer."""
     try:
         level = int(value)
     except Exception:
         if from_uri:
             raise TypeError(f"{option} must be an integer") from None
         raise TypeError(f"{option} must be an integer, not {value!r}") from None
-    if level < -1 or level > 9:
-        raise ValueError(f"{option} must be between -1 and 9, not {level}.")
+    if level < -1 or level > _MAX_ZLIB_COMPRESSION_LEVEL:
+        raise ValueError(
+            f"{option} must be between -1 and {_MAX_ZLIB_COMPRESSION_LEVEL}, not {level}."
+        )
     return level
 
 
 class CompressionSettings:
+    """Store wire protocol compression settings."""
+
     def __init__(self, compressors: list[str], zlib_compression_level: int):
         self.compressors = compressors
         self.zlib_compression_level = zlib_compression_level
@@ -127,6 +136,7 @@ class CompressionSettings:
     def get_compression_context(
         self, compressors: list[str] | None
     ) -> SnappyContext | ZlibContext | ZstdContext | None:
+        """Get a compression context for the first given compressor, or None."""
         if compressors:
             chosen = compressors[0]
             if chosen == "snappy":
@@ -140,32 +150,41 @@ class CompressionSettings:
 
 
 class SnappyContext:
+    """A compression context for snappy."""
+
     compressor_id = 1
 
     @staticmethod
     def compress(data: bytes) -> bytes:
+        """Compress the given data using snappy."""
         import snappy
 
         return snappy.compress(data)
 
 
 class ZlibContext:
+    """A compression context for zlib."""
+
     compressor_id = 2
 
     def __init__(self, level: int):
         self.level = level
 
     def compress(self, data: bytes) -> bytes:
+        """Compress the given data using zlib."""
         import zlib
 
         return zlib.compress(data, self.level)
 
 
 class ZstdContext:
+    """A compression context for zstandard."""
+
     compressor_id = 3
 
     @staticmethod
     def compress(data: bytes) -> bytes:
+        """Compress the given data using zstandard."""
         if sys.version_info >= (3, 14):
             from compression import zstd
         else:
@@ -189,6 +208,7 @@ def _snappy_uncompressed_length(data: bytes | memoryview) -> int:
 
 
 def decompress(data: bytes | memoryview, compressor_id: int, max_message_size: int) -> bytes:
+    """Decompress the given data using the given compressor id."""
     if compressor_id == SnappyContext.compressor_id:
         declared = _snappy_uncompressed_length(data)
         if declared > max_message_size:

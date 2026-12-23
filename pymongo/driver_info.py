@@ -39,7 +39,7 @@ class DriverInfo(namedtuple("DriverInfo", ["name", "version", "platform"])):
     :class:`ValueError` is raised if it does.
     """
 
-    def __new__(cls, name: str, version: str | None = None, platform: str | None = None) -> Self:
+    def __new__(cls, name: str, version: str | None = None, platform: str | None = None) -> Self:  # noqa: D102
         self = super().__new__(cls, name, version, platform)
         for key, value in self._asdict().items():
             if value is not None and not isinstance(value, str):

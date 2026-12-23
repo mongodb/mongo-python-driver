@@ -81,38 +81,46 @@ class Timestamp:
         return self.__inc
 
     def __eq__(self, other: object) -> bool:
+        """Check if two instances are equal."""
         if isinstance(other, Timestamp):
             return self.__time == other.time and self.__inc == other.inc
         else:
             return NotImplemented
 
     def __hash__(self) -> int:
+        """Return the hash value."""
         return hash(self.time) ^ hash(self.inc)
 
     def __ne__(self, other: object) -> bool:
+        """Check if two instances are not equal."""
         return not self == other
 
     def __lt__(self, other: Any) -> bool:
+        """Test if this instance is less than the other."""
         if isinstance(other, Timestamp):
             return (self.time, self.inc) < (other.time, other.inc)
         return NotImplemented
 
     def __le__(self, other: Any) -> bool:
+        """Test if this instance is less than or equal to the other."""
         if isinstance(other, Timestamp):
             return (self.time, self.inc) <= (other.time, other.inc)
         return NotImplemented
 
     def __gt__(self, other: Any) -> bool:
+        """Test if this instance is greater than the other."""
         if isinstance(other, Timestamp):
             return (self.time, self.inc) > (other.time, other.inc)
         return NotImplemented
 
     def __ge__(self, other: Any) -> bool:
+        """Test if this instance is greater than or equal to the other."""
         if isinstance(other, Timestamp):
             return (self.time, self.inc) >= (other.time, other.inc)
         return NotImplemented
 
     def __repr__(self) -> str:
+        """Return a string representation."""
         return f"Timestamp({self.__time}, {self.__inc})"
 
     def as_datetime(self) -> datetime.datetime:

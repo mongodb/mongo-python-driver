@@ -330,6 +330,7 @@ class RangeOpts:
 
     @property
     def document(self) -> dict[str, Any]:
+        """The document representation of these range options."""
         return {
             k: v
             for k, v in [
@@ -372,6 +373,7 @@ class StringOpts:
 
     @property
     def document(self) -> dict[str, Any]:
+        """The document representation of these string options."""
         return {
             k: v
             for k, v in [

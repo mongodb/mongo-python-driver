@@ -857,13 +857,16 @@ class GridFSBucket:
 
         Raises :exc:`~gridfs.errors.NoFile` if no file with the given filename exists.
 
+        Raises :exc:`~TypeError` if `filename` is not a string.
+
         :param filename: The name of the file to be deleted.
         :param session: a :class:`~pymongo.client_session.ClientSession`
 
         .. versionadded:: 4.12
         """
+        validate_string("filename", filename)
         _disallow_transactions(session)
-        files = self._files.find({"filename": filename}, {"_id": 1}, session=session)
+        files = self._files.find({"filename": {"$eq": filename}}, {"_id": 1}, session=session)
         file_ids = [file["_id"] for file in files]
         res = self._files.delete_many({"_id": {"$in": file_ids}}, session=session)
         self._chunks.delete_many({"files_id": {"$in": file_ids}}, session=session)
@@ -1063,15 +1066,18 @@ class GridFSBucket:
 
         Raises :exc:`~gridfs.errors.NoFile` if no file with the given filename exists.
 
+        Raises :exc:`~TypeError` if `filename` is not a string.
+
         :param filename: The filename of the file to be renamed.
         :param new_filename: The new name of the file.
         :param session: a :class:`~pymongo.client_session.ClientSession`
 
         .. versionadded:: 4.12
         """
+        validate_string("filename", filename)
         _disallow_transactions(session)
         result = self._files.update_many(
-            {"filename": filename}, {"$set": {"filename": new_filename}}, session=session
+            {"filename": {"$eq": filename}}, {"$set": {"filename": new_filename}}, session=session
         )
         if not result.matched_count:
             raise NoFile(
@@ -1228,6 +1234,7 @@ class GridIn:
     _buffered_docs_size: int
 
     def __getattr__(self, name: str) -> Any:
+        """Get an attribute from the file document."""
         if name == "_coll":
             return object.__getattribute__(self, name)
         elif name in self._file:
@@ -1235,6 +1242,16 @@ class GridIn:
         raise AttributeError(f"GridIn object has no attribute '{name}'")
 
     def __setattr__(self, name: str, value: Any) -> None:
+        """Set an attribute on this file.
+
+        Instance attributes and class descriptors are set normally. Any other
+        name is stored as a custom attribute in the file document. Custom
+        attributes assigned before the file is closed are sent to the server
+        when it is closed. Assigning one after the file is closed raises
+        :class:`AttributeError` in the ``async`` variant of this class and updates
+        the server in the sync variant, so use :meth:`set` to update a custom
+        attribute after closing.
+        """
         # For properties of this instance like _buffer, or descriptors set on
         # the class like filename, use regular __setattr__
         if name in self.__dict__ or name in self.__class__.__dict__:
@@ -1256,6 +1273,7 @@ class GridIn:
                     )
 
     def set(self, name: str, value: Any) -> None:
+        """Set an attribute on the file, updating the server if the file is closed."""
         self._file[name] = value
         if self._closed:
             self._coll.files.update_one(
@@ -1331,12 +1349,15 @@ class GridIn:
             object.__setattr__(self, "_closed", True)
 
     def read(self, size: int = -1) -> NoReturn:
+        """Raise :class:`io.UnsupportedOperation` because this file is write-only."""
         raise io.UnsupportedOperation("read")
 
     def readable(self) -> bool:
+        """Return False because this file is not readable."""
         return False
 
     def seekable(self) -> bool:
+        """Return False because this file does not support seeking."""
         return False
 
     def write(self, data: Any) -> None:
@@ -1429,6 +1450,7 @@ class GridIn:
             self.write(line)
 
     def writeable(self) -> bool:
+        """Return True because this file is writeable."""
         return True
 
     def __enter__(self) -> Self:
@@ -1554,12 +1576,14 @@ class GridOut(GRIDOUT_BASE_CLASS):  # type: ignore
         closed: bool
 
         def __next__(self) -> bytes:
+            """Get the next line in the file."""
             line = self.readline()
             if line:
                 return line
             raise StopIteration()
 
         def to_list(self) -> list[bytes]:
+            """Get a list of the remaining lines in the file."""
             return [x for x in self]  # noqa: C416, RUF100
 
         def readline(self, size: int = -1) -> bytes:
@@ -1589,6 +1613,7 @@ class GridOut(GRIDOUT_BASE_CLASS):  # type: ignore
             return lines
 
     def open(self) -> None:
+        """Get the file document from the server if not already loaded."""
         if not self._file:
             _disallow_transactions(self._session)
             self._file = self._files.find_one(
@@ -1600,6 +1625,7 @@ class GridOut(GRIDOUT_BASE_CLASS):  # type: ignore
                 )
 
     def __getattr__(self, name: str) -> Any:
+        """Get an attribute from the file document."""
         if _IS_SYNC:
             self.open()  # type: ignore[unused-coroutine]
         elif not self._file:
@@ -1611,6 +1637,7 @@ class GridOut(GRIDOUT_BASE_CLASS):  # type: ignore
         raise AttributeError(f"GridOut object has no attribute '{name}'")
 
     def readable(self) -> bool:
+        """Return True because this file is readable."""
         return True
 
     def readchunk(self) -> bytes:
@@ -1754,6 +1781,7 @@ class GridOut(GRIDOUT_BASE_CLASS):  # type: ignore
         return new_pos
 
     def seekable(self) -> bool:
+        """Return True because this file supports seeking."""
         return True
 
     def __iter__(self) -> GridOut:
@@ -1788,12 +1816,15 @@ class GridOut(GRIDOUT_BASE_CLASS):  # type: ignore
             self.closed = True
 
     def write(self, value: Any) -> NoReturn:
+        """Raise :class:`io.UnsupportedOperation` because this file is read-only."""
         raise io.UnsupportedOperation("write")
 
     def writelines(self, lines: Any) -> NoReturn:
+        """Raise :class:`io.UnsupportedOperation` because this file is read-only."""
         raise io.UnsupportedOperation("writelines")
 
     def writable(self) -> bool:
+        """Return False because this file is not writeable."""
         return False
 
     def __enter__(self) -> Self:
@@ -1811,16 +1842,18 @@ class GridOut(GRIDOUT_BASE_CLASS):  # type: ignore
         return False
 
     def fileno(self) -> NoReturn:
+        """Raise :class:`io.UnsupportedOperation` because this file has no file descriptor."""
         raise io.UnsupportedOperation("fileno")
 
     def flush(self) -> None:
-        # GridOut is read-only, so flush does nothing.
-        pass
+        """Do nothing, since this file is read-only."""
 
     def isatty(self) -> bool:
+        """Return False because this file is not a tty."""
         return False
 
     def truncate(self, size: int | None = None) -> NoReturn:
+        """Raise :class:`io.UnsupportedOperation` because this file cannot be truncated."""
         # See https://docs.python.org/3/library/io.html#io.IOBase.writable
         # for why truncate has to raise.
         raise io.UnsupportedOperation("truncate")
@@ -1829,7 +1862,7 @@ class GridOut(GRIDOUT_BASE_CLASS):  # type: ignore
     # __IOBase_closed which calls _ensure_file and potentially performs I/O.
     # We cannot do I/O in __del__ since it can lead to a deadlock.
     def __del__(self) -> None:
-        pass
+        """Do nothing during finalization to avoid file I/O."""
 
 
 class GridOutChunkIterator:
@@ -1858,11 +1891,13 @@ class GridOutChunkIterator:
     _cursor: Cursor[Any] | None
 
     def expected_chunk_length(self, chunk_n: int) -> int:
+        """Return the expected length of the given chunk."""
         if chunk_n < self._num_chunks - 1:
             return self._chunk_size
         return self._length - (self._chunk_size * (self._num_chunks - 1))
 
     def __iter__(self) -> GridOutChunkIterator:
+        """Return an iterator over the file's chunks."""
         return self
 
     def _create_cursor(self) -> None:
@@ -1890,6 +1925,7 @@ class GridOutChunkIterator:
             return self._cursor.next()
 
     def next(self) -> Mapping[str, Any]:
+        """Get the next chunk of the file's data."""
         try:
             chunk = self._next_with_retry()
         except StopIteration:
@@ -1927,19 +1963,24 @@ class GridOutChunkIterator:
     __next__ = next
 
     def close(self) -> None:
+        """Close the underlying cursor."""
         if self._cursor:
             self._cursor.close()
             self._cursor = None
 
 
 class GridOutIterator:
+    """An iterator over the raw data of an :class:`GridOut` file."""
+
     def __init__(self, grid_out: GridOut, chunks: Collection[Any], session: ClientSession):
         self._chunk_iter = GridOutChunkIterator(grid_out, chunks, session, 0)
 
     def __iter__(self) -> GridOutIterator:
+        """Return an iterator over the file's data."""
         return self
 
     def next(self) -> bytes:
+        """Get the next chunk of the file's data."""
         chunk = self._chunk_iter.next()
         return bytes(chunk["data"])
 
@@ -1996,7 +2037,28 @@ class GridOutCursor(Cursor):  # type: ignore[type-arg]
         return GridOut(self._root_collection, file_document=next_file, session=self.session)
 
     def to_list(self, length: int | None = None) -> list[GridOut]:
-        """Convert the cursor to a list."""
+        """Convert this cursor's contents to a list.
+
+        To use::
+
+          >>> cursor.to_list()
+
+        Or, to read n items from the cursor::
+
+          >>> cursor.to_list(n)
+
+        If ``length`` is ``None`` and the cursor is empty or has no more
+        results, an empty list will be returned.
+
+        :param length: the exact number of files to return, or ``None`` to
+            return all remaining files. If fewer than ``length`` files remain,
+            they are consumed and the end-of-iteration exception for this
+            cursor (the one its ``next`` method raises when exhausted) is
+            raised.
+        :raises ValueError: if ``length`` is less than 1.
+
+        .. versionadded:: 4.9
+        """
         if length is None:
             return [x for x in self]  # noqa: C416,RUF100
         if length < 1:
@@ -2006,9 +2068,11 @@ class GridOutCursor(Cursor):  # type: ignore[type-arg]
     __next__ = next
 
     def add_option(self, *args: Any, **kwargs: Any) -> NoReturn:
+        """Raise :class:`NotImplementedError` because GridOutCursor does not support this method."""
         raise NotImplementedError("Method does not exist for GridOutCursor")
 
     def remove_option(self, *args: Any, **kwargs: Any) -> NoReturn:
+        """Raise :class:`NotImplementedError` because GridOutCursor does not support this method."""
         raise NotImplementedError("Method does not exist for GridOutCursor")
 
     def _clone_base(self, session: ClientSession | None) -> GridOutCursor:

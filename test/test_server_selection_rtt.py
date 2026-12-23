@@ -59,7 +59,7 @@ def create_tests():
         dirname = os.path.split(dirpath)[-1]
 
         for filename in filenames:
-            with open(os.path.join(dirpath, filename)) as scenario_stream:
+            with open(os.path.join(dirpath, filename), encoding="utf-8") as scenario_stream:
                 scenario_def = json.load(scenario_stream)
 
             # Construct test from scenario.

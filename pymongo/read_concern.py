@@ -65,6 +65,7 @@ class ReadConcern:
         return doc
 
     def __eq__(self, other: object) -> bool:
+        """Compare this read concern to another for equality."""
         if isinstance(other, ReadConcern):
             return self.document == other.document
         return NotImplemented
@@ -72,6 +73,7 @@ class ReadConcern:
     __hash__ = None  # type: ignore[assignment]
 
     def __repr__(self) -> str:
+        """Return a string representation of this read concern."""
         if self.level:
             return f"ReadConcern({self.level})"
         return "ReadConcern()"

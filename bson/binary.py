@@ -11,6 +11,8 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+"""Tools for representing BSON binary data."""
+
 from __future__ import annotations
 
 import struct
@@ -18,9 +20,6 @@ import warnings
 from enum import Enum
 from typing import TYPE_CHECKING, Any, Self, overload
 from uuid import UUID
-
-"""Tools for representing BSON binary data.
-"""
 
 BINARY_SUBTYPE = 0
 """BSON binary subtype for binary data.
@@ -71,6 +70,8 @@ if TYPE_CHECKING:
 
 
 class UuidRepresentation:
+    """An enum of UUID binary subtype representations."""
+
     UNSPECIFIED = 0
     """An unspecified UUID representation.
 
@@ -219,6 +220,13 @@ USER_DEFINED_SUBTYPE = 128
 """BSON binary subtype for any user defined structure.
 """
 
+# Binary subtypes are one byte, so the valid range is [0, 256).
+_SUBTYPE_LIMIT = 256
+_UUID_LENGTH = 16
+_MAX_PADDING = 7
+_INT8_MIN = -128
+_INT8_MAX = 127
+
 
 class BinaryVectorDtype(Enum):
     """Datatypes of vector subtype.
@@ -270,9 +278,11 @@ class BinaryVector:
         self.padding = padding
 
     def __repr__(self) -> str:
+        """Return a string representation."""
         return f"BinaryVector(dtype={self.dtype}, padding={self.padding}, data={self.data})"
 
     def __eq__(self, other: object) -> bool:
+        """Check if two instances are equal."""
         if not isinstance(other, BinaryVector):
             return False
         return (
@@ -282,6 +292,7 @@ class BinaryVector:
     __hash__ = None  # type: ignore[assignment]
 
     def __len__(self) -> int:
+        """Return the length of the vector data."""
         return len(self.data)
 
 
@@ -321,15 +332,15 @@ class Binary(bytes):
     _type_marker = 5
     __subtype: int
 
-    def __new__(
+    def __new__(  # noqa: D102
         cls,
         data: memoryview | bytes | bytearray | _mmap | _array[Any],
         subtype: int = BINARY_SUBTYPE,
     ) -> Self:
         if not isinstance(subtype, int):
             raise TypeError(f"subtype must be an instance of int, not {type(subtype)}")
-        if subtype >= 256 or subtype < 0:
-            raise ValueError("subtype must be contained in [0, 256)")
+        if subtype >= _SUBTYPE_LIMIT or subtype < 0:
+            raise ValueError(f"subtype must be contained in [0, {_SUBTYPE_LIMIT})")
         # Support any type that implements the buffer protocol.
         self = bytes.__new__(cls, memoryview(data).tobytes())
         self.__subtype = subtype
@@ -421,8 +432,10 @@ class Binary(bytes):
         if uuid_representation == UuidRepresentation.UNSPECIFIED:
             raise ValueError("uuid_representation cannot be UNSPECIFIED")
 
-        if len(self) != 16:
-            raise ValueError(f"cannot decode a uuid from a {len(self)}-byte payload, expected 16")
+        if len(self) != _UUID_LENGTH:
+            raise ValueError(
+                f"cannot decode a uuid from a {len(self)}-byte payload, expected {_UUID_LENGTH}"
+            )
 
         if uuid_representation == UuidRepresentation.PYTHON_LEGACY:
             if self.subtype == OLD_UUID_SUBTYPE:
@@ -514,8 +527,8 @@ class Binary(bytes):
                     raise ValueError(f"padding does not apply to {dtype=}")
             elif dtype == BinaryVectorDtype.PACKED_BIT:  # pack ints in [0, 255] as unsigned uint8
                 format_str = "B"
-                if 0 <= padding > 7:
-                    raise ValueError(f"{padding=}. It must be in [0,1, ..7].")
+                if 0 <= padding > _MAX_PADDING:
+                    raise ValueError(f"{padding=}. It must be in [0,1, ..{_MAX_PADDING}].")
                 if padding and not vector:
                     raise ValueError("Empty vector with non-zero padding.")
             elif dtype == BinaryVectorDtype.FLOAT32:  # pack floats as float32
@@ -546,12 +559,12 @@ class Binary(bytes):
             if dtype == BinaryVectorDtype.FLOAT32:
                 vector = vector.astype(np.dtype("float32"), copy=False)
             elif dtype == BinaryVectorDtype.INT8:
-                if vector.min() >= -128 and vector.max() <= 127:
+                if vector.min() >= _INT8_MIN and vector.max() <= _INT8_MAX:
                     vector = vector.astype(np.dtype("int8"), copy=False)
                 else:
                     raise ValueError("Values found outside INT8 range.")
             elif dtype == BinaryVectorDtype.PACKED_BIT:
-                if vector.min() >= 0 and vector.max() <= 127:
+                if vector.min() >= 0 and vector.max() <= _INT8_MAX:
                     vector = vector.astype(np.dtype("uint8"), copy=False)
                 else:
                     raise ValueError("Values found outside UINT8 range.")
@@ -611,8 +624,10 @@ class Binary(bytes):
                 # data packed as uint8
                 if padding and not n_bytes:
                     raise ValueError("Corrupt data. Vector has a padding P, but no data.")
-                if padding > 7 or padding < 0:
-                    raise ValueError(f"Corrupt data. Padding ({padding}) must be between 0 and 7.")
+                if padding > _MAX_PADDING or padding < 0:
+                    raise ValueError(
+                        f"Corrupt data. Padding ({padding}) must be between 0 and {_MAX_PADDING}."
+                    )
                 dtype_format = "B"
                 format_string = f"<{n_bytes}{dtype_format}"
                 unpacked_uint8s = list(struct.unpack_from(format_string, self, offset))
@@ -646,8 +661,10 @@ class Binary(bytes):
                 # data packed as uint8
                 if padding and not n_bytes:
                     raise ValueError("Corrupt data. Vector has a padding P, but no data.")
-                if padding > 7 or padding < 0:
-                    raise ValueError(f"Corrupt data. Padding ({padding}) must be between 0 and 7.")
+                if padding > _MAX_PADDING or padding < 0:
+                    raise ValueError(
+                        f"Corrupt data. Padding ({padding}) must be between 0 and {_MAX_PADDING}."
+                    )
                 data = np.frombuffer(self[offset:], dtype="uint8")
                 if padding and np.unpackbits(data[-1])[-padding:].sum() > 0:
                     warnings.warn(
@@ -666,6 +683,7 @@ class Binary(bytes):
         return self.__subtype
 
     def __getnewargs__(self) -> tuple[bytes, int]:  # type: ignore[override]
+        """Return the arguments to use when recreating this instance."""
         # Work around http://bugs.python.org/issue7382
         data = super().__getnewargs__()[0]
         if not isinstance(data, bytes):
@@ -673,6 +691,7 @@ class Binary(bytes):
         return data, self.__subtype
 
     def __eq__(self, other: object) -> bool:
+        """Check if two instances are equal."""
         if isinstance(other, Binary):
             return (self.__subtype, bytes(self)) == (other.subtype, bytes(other))
         # We don't return NotImplemented here because if we did then
@@ -681,12 +700,15 @@ class Binary(bytes):
         return False
 
     def __hash__(self) -> int:
+        """Return the hash value."""
         return super().__hash__() ^ hash(self.__subtype)
 
     def __ne__(self, other: object) -> bool:
+        """Check if two instances are not equal."""
         return not self == other
 
     def __repr__(self) -> str:
+        """Return a string representation."""
         if self.__subtype == SENSITIVE_SUBTYPE:
             return f"<Binary(REDACTED, {self.__subtype})>"
         else:

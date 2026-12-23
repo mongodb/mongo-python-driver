@@ -584,6 +584,7 @@ class PoolOptions:
 
     @property
     def pause_enabled(self) -> bool:
+        """Whether the pool is paused until it first becomes ready."""
         return self.__pause_enabled
 
     @property

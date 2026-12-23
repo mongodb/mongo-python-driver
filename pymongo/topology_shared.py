@@ -40,6 +40,7 @@ _ServerT = TypeVar("_ServerT", bound="_AgnosticServer")
 
 
 def process_events_queue(queue_ref: weakref.ReferenceType[queue.Queue]) -> bool:  # type: ignore[type-arg]
+    """Process all pending events on the events queue, returning True to continue."""
     q = queue_ref()
     if not q:
         return False  # Cancel PeriodicExecutor.

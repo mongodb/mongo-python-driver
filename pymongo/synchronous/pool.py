@@ -11,6 +11,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
 # implied.  See the License for the specific language governing
 # permissions and limitations under the License.
+"""Synchronous connection pooling for the MongoDB driver."""
 
 from __future__ import annotations
 
@@ -115,6 +116,7 @@ class Connection(_AgnosticBaseConnection["Pool"]):
         super().__init__(conn, pool, address, id, is_sdam)
 
     def unpin(self) -> None:
+        """Release this pinned connection."""
         pool = self.pool_ref()
         if pool:
             pool.checkin(self)
@@ -122,6 +124,7 @@ class Connection(_AgnosticBaseConnection["Pool"]):
             self.close_conn(ConnectionClosedReason.STALE)
 
     def hello(self) -> Hello[dict[str, Any]]:
+        """Run the hello command on this connection and return the response."""
         return self._hello(None, None)
 
     def _hello(
@@ -416,6 +419,7 @@ class Connection(_AgnosticBaseConnection["Pool"]):
             raise error
 
     def __repr__(self) -> str:
+        """Return a representation of this connection."""
         return "Connection({}){} at {}".format(
             repr(self.conn),
             (self.closed and " CLOSED") or "",
@@ -424,6 +428,8 @@ class Connection(_AgnosticBaseConnection["Pool"]):
 
 
 class Pool(_AgnosticBasePool["Connection"]):
+    """A connection pool for a single MongoDB server."""
+
     def __init__(
         self,
         address: _Address,
@@ -450,6 +456,7 @@ class Pool(_AgnosticBasePool["Connection"]):
         self._max_connecting_cond = _create_condition(self.lock)
 
     def ready(self) -> None:
+        """Mark the pool as ready for use."""
         # Take the lock to avoid the race condition described in PYTHON-2699.
         with self.lock:
             if self.state != PoolState.READY:
@@ -513,18 +520,30 @@ class Pool(_AgnosticBasePool["Connection"]):
         # publishing the PoolClearedEvent.
         if close:
             if not _IS_SYNC:
-                asyncio.gather(
-                    *[conn.close_conn(ConnectionClosedReason.POOL_CLOSED) for conn in sockets],  # type: ignore[func-returns-value]
-                    return_exceptions=True,
-                )
+                # Shield the gather from a cancelled caller: the detached
+                # sockets would leak. Publish the event inside the shield
+                # too: the pool is already CLOSED, so no later close()
+                # would publish it.
+
+                def _close_and_publish() -> None:
+                    asyncio.gather(
+                        *[conn.close_conn(ConnectionClosedReason.POOL_CLOSED) for conn in sockets],  # type: ignore[func-returns-value]
+                        return_exceptions=True,
+                    )
+                    self._telemetry.pool_closed()
+
+                asyncio.shield(_close_and_publish())  # type: ignore[func-returns-value]
             else:
                 for conn in sockets:
                     conn.close_conn(ConnectionClosedReason.POOL_CLOSED)
-            self._telemetry.pool_closed()
+                self._telemetry.pool_closed()
         elif not _IS_SYNC:
-            asyncio.gather(
-                *[conn.close_conn(ConnectionClosedReason.STALE) for conn in sockets],  # type: ignore[func-returns-value]
-                return_exceptions=True,
+            # Shielded as above: a cancelled reset would leak the sockets.
+            asyncio.shield(
+                asyncio.gather(
+                    *[conn.close_conn(ConnectionClosedReason.STALE) for conn in sockets],  # type: ignore[func-returns-value]
+                    return_exceptions=True,
+                )
             )
         else:
             for conn in sockets:
@@ -540,12 +559,24 @@ class Pool(_AgnosticBasePool["Connection"]):
     def reset(
         self, service_id: ObjectId | None = None, interrupt_connections: bool = False
     ) -> None:
+        """Reset the pool, closing idle connections and marking in-use ones as stale.
+
+        :param service_id: If given, only idle connections for this service are
+            closed and only its in-use connections are marked stale;
+            connections for other services stay pooled.
+        :param interrupt_connections: If True, also cancel operations running
+            on in-use connections. This applies to every in-use connection in
+            the pool, even when ``service_id`` limits which connections are
+            closed or marked stale.
+        """
         self._reset(close=False, service_id=service_id, interrupt_connections=interrupt_connections)
 
     def reset_without_pause(self) -> None:
+        """Reset the pool without pausing it, closing all idle connections."""
         self._reset(close=False, pause=False)
 
     def close(self) -> None:
+        """Close the pool, closing all idle connections."""
         self._reset(close=True)
 
     def remove_stale_sockets(self, reference_generation: int) -> None:
@@ -856,7 +887,7 @@ class Pool(_AgnosticBasePool["Connection"]):
         finally:
             # Always reacquired: `applied` keeps restore-only flags
             # `notified` never tracks, so skipping needs a mask synced
-            # to the notify sites; uncontended acquires don't yield (PYTHON-6136).
+            # to the notify sites. Uncontended acquires don't yield (PYTHON-6136).
             with self.size_cond:
                 if not accounted:
                     self._restore_applied(applied)
@@ -949,6 +980,7 @@ class Pool(_AgnosticBasePool["Connection"]):
         return False
 
     def __del__(self) -> None:
+        """Close all sockets when the pool is garbage collected."""
         # Avoid ResourceWarnings in Python 3
         # Close all sockets without calling reset() or close() because it is
         # not safe to acquire a lock in __del__.

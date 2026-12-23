@@ -34,8 +34,14 @@ from bson.raw_bson import RawBSONDocument
 from bson.son import SON
 from pymongo import ASCENDING, _csot, common, helpers_shared, message
 from pymongo.collation import validate_collation_or_none
-from pymongo.common import _ecoc_coll_name, _esc_coll_name
+from pymongo.common import (
+    WIRE_VERSION_7_0,
+    WIRE_VERSION_8_0,
+    _ecoc_coll_name,
+    _esc_coll_name,
+)
 from pymongo.errors import (
+    _NAMESPACE_NOT_FOUND_CODE,
     ConfigurationError,
     InvalidName,
     InvalidOperation,
@@ -285,6 +291,7 @@ class Collection(common.BaseObject, Generic[_DocumentType]):
         return self.__getitem__(name)
 
     def __getitem__(self, name: str) -> Collection[_DocumentType]:
+        """Get a sub-collection of this collection with the given name."""
         return Collection(
             self._database,
             f"{self._name}.{name}",
@@ -296,20 +303,25 @@ class Collection(common.BaseObject, Generic[_DocumentType]):
         )
 
     def __repr__(self) -> str:
+        """Return a string representation of this collection."""
         return f"{type(self).__name__}({self._database!r}, {self._name!r})"
 
     def __eq__(self, other: object) -> bool:
+        """Compare this collection against another for equality."""
         if isinstance(other, Collection):
             return self._database == other.database and self._name == other.name
         return NotImplemented
 
     def __ne__(self, other: object) -> bool:
+        """Compare this collection against another for inequality."""
         return not self == other
 
     def __hash__(self) -> int:
+        """Get a hash value for this collection."""
         return hash((self._database, self._name))
 
     def __bool__(self) -> NoReturn:
+        """Raise :class:`NotImplementedError` because truth value testing is not supported."""
         raise NotImplementedError(
             f"{type(self).__name__} objects do not implement truth "
             "value testing or bool(). Please compare "
@@ -405,6 +417,7 @@ class Collection(common.BaseObject, Generic[_DocumentType]):
     __iter__ = None
 
     def __next__(self) -> NoReturn:
+        """Raise :class:`TypeError` because collections are not iterable."""
         raise TypeError("'Collection' object is not iterable")
 
     next = __next__
@@ -643,7 +656,7 @@ class Collection(common.BaseObject, Generic[_DocumentType]):
             cmd.update(options)
 
         def inner(session: ClientSession | None, conn: Connection, _retryable_write: bool) -> None:
-            if qev2_required and conn.max_wire_version < 21:
+            if qev2_required and conn.max_wire_version < WIRE_VERSION_7_0:
                 raise ConfigurationError(
                     "Driver support of Queryable Encryption is incompatible with server. "
                     "Upgrade server to use Queryable Encryption. "
@@ -1013,7 +1026,7 @@ class Collection(common.BaseObject, Generic[_DocumentType]):
                 hint = helpers_shared._index_document(hint)
             update_doc["hint"] = hint
         if sort is not None:
-            if not acknowledged and conn.max_wire_version < 25:
+            if not acknowledged and conn.max_wire_version < WIRE_VERSION_8_0:
                 raise ConfigurationError(
                     "Must be connected to MongoDB 8.0+ to use sort on unacknowledged "
                     "update commands."
@@ -2557,7 +2570,7 @@ class Collection(common.BaseObject, Generic[_DocumentType]):
             except OperationFailure as exc:
                 # Ignore NamespaceNotFound errors to match the behavior
                 # of reading from *.system.indexes.
-                if exc.code != 26:
+                if exc.code != _NAMESPACE_NOT_FOUND_CODE:
                     raise
                 cursor = {"id": 0, "firstBatch": []}
             cmd_cursor = CommandCursor(

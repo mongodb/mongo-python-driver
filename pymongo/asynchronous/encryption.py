@@ -103,6 +103,8 @@ _IS_SYNC = False
 
 _HTTPS_PORT = 443
 _MONGOCRYPTD_TIMEOUT_MS = 10000
+# BSON binary subtype for an encrypted BSON value.
+_ENCRYPTED_SUBTYPE = 6
 
 _DATA_KEY_OPTS: CodecOptions[dict[str, Any]] = CodecOptions(
     document_class=dict[str, Any], uuid_representation=STANDARD
@@ -997,8 +999,10 @@ class AsyncClientEncryption(Generic[_DocumentType]):
         :return: The decrypted BSON value.
         """
         self._check_closed()
-        if not (isinstance(value, Binary) and value.subtype == 6):
-            raise TypeError("value to decrypt must be a bson.binary.Binary with subtype 6")
+        if not (isinstance(value, Binary) and value.subtype == _ENCRYPTED_SUBTYPE):
+            raise TypeError(
+                f"value to decrypt must be a bson.binary.Binary with subtype {_ENCRYPTED_SUBTYPE}"
+            )
 
         with _wrap_encryption_errors():
             doc = encode({"v": value})
@@ -1173,6 +1177,7 @@ class AsyncClientEncryption(Generic[_DocumentType]):
         return RewrapManyDataKeyResult(result)
 
     async def __aenter__(self) -> AsyncClientEncryption[_DocumentType]:
+        """Enter the context manager and return this client encryption object."""
         return self
 
     async def __aexit__(
@@ -1181,6 +1186,7 @@ class AsyncClientEncryption(Generic[_DocumentType]):
         exc_val: BaseException | None,
         exc_tb: TracebackType | None,
     ) -> None:
+        """Exit the context manager and close this client encryption object."""
         await self.close()
 
     def _check_closed(self) -> None:

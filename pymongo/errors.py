@@ -30,6 +30,60 @@ if TYPE_CHECKING:
     from pymongo.results import ClientBulkWriteResult
     from pymongo.typings import _DocumentOut
 
+# Server error codes.
+_MAX_TIME_MS_EXPIRED_CODE = 50
+_ILLEGAL_OPERATION_CODE = 20
+
+# From the SDAM spec, the "node is shutting down" codes.
+_SHUTDOWN_CODES: frozenset[int] = frozenset(
+    [
+        11600,  # InterruptedAtShutdown
+        91,  # ShutdownInProgress
+    ]
+)
+# From the SDAM spec, the "not primary" error codes are combined with the
+# "node is recovering" error codes (of which the "node is shutting down"
+# errors are a subset).
+_NOT_PRIMARY_CODES: frozenset[int] = (
+    frozenset(
+        [
+            10058,  # LegacyNotPrimary <=3.2 "not primary" error code
+            10107,  # NotWritablePrimary
+            13435,  # NotPrimaryNoSecondaryOk
+            11602,  # InterruptedDueToReplStateChange
+            13436,  # NotPrimaryOrSecondary
+            189,  # PrimarySteppedDown
+        ]
+    )
+    | _SHUTDOWN_CODES
+)
+# From the retryable writes spec.
+_RETRYABLE_ERROR_CODES: frozenset[int] = _NOT_PRIMARY_CODES | frozenset(
+    [
+        7,  # HostNotFound
+        6,  # HostUnreachable
+        89,  # NetworkTimeout
+        9001,  # SocketException
+        262,  # ExceededTimeLimit
+        134,  # ReadConcernMajorityNotAvailableYet
+    ]
+)
+
+_DUPLICATE_KEY_CODE: int = 11000
+# Server codes raised for findAndModify with upsert and other duplicate key errors.
+_DUPLICATE_KEY_CODES: frozenset[int] = frozenset([_DUPLICATE_KEY_CODE, 11001, 12582])
+_CURSOR_NOT_FOUND_CODE: int = 43
+_NAMESPACE_NOT_FOUND_CODE: int = 26
+
+# Server code raised when re-authentication is required
+_REAUTHENTICATION_REQUIRED_CODE: int = 391
+
+# Server code raised when authentication fails.
+_AUTHENTICATION_FAILURE_CODE: int = 18
+
+# HTTP status code for a successful response.
+_HTTP_OK = 200
+
 
 class PyMongoError(Exception):
     """Base class for all PyMongo exceptions."""
@@ -81,6 +135,10 @@ class WaitQueueTimeoutError(ConnectionFailure):
 
     @property
     def timeout(self) -> bool:
+        """Return True since this error was caused by a timeout.
+
+        .. versionadded:: 4.2
+        """
         return True
 
 
@@ -123,6 +181,10 @@ class NetworkTimeout(AutoReconnect):
 
     @property
     def timeout(self) -> bool:
+        """Return True since this error was caused by a timeout.
+
+        .. versionadded:: 4.2
+        """
         return True
 
 
@@ -168,6 +230,10 @@ class ServerSelectionTimeoutError(AutoReconnect):
 
     @property
     def timeout(self) -> bool:
+        """Return True since this error was caused by a timeout.
+
+        .. versionadded:: 4.2
+        """
         return True
 
 
@@ -223,7 +289,11 @@ class OperationFailure(PyMongoError):
 
     @property
     def timeout(self) -> bool:
-        return self.__code == 50
+        """Return True if the server returned the MaxTimeMSExpired error code.
+
+        .. versionadded:: 4.2
+        """
+        return self.__code == _MAX_TIME_MS_EXPIRED_CODE
 
     @property
     def _base_backoff_ms(self) -> float | None:
@@ -250,6 +320,10 @@ class ExecutionTimeout(OperationFailure):
 
     @property
     def timeout(self) -> bool:
+        """Return True since this error was caused by a timeout.
+
+        .. versionadded:: 4.2
+        """
         return True
 
 
@@ -278,6 +352,10 @@ class WTimeoutError(WriteConcernError):
 
     @property
     def timeout(self) -> bool:
+        """Return True since this error was caused by a timeout.
+
+        .. versionadded:: 4.2
+        """
         return True
 
 
@@ -287,7 +365,9 @@ class DuplicateKeyError(WriteError):
 
 def _wtimeout_error(error: Any) -> bool:
     """Return True if this writeConcernError doc is a caused by a timeout."""
-    return error.get("code") == 50 or ("errInfo" in error and error["errInfo"].get("wtimeout"))
+    return error.get("code") == _MAX_TIME_MS_EXPIRED_CODE or (
+        "errInfo" in error and error["errInfo"].get("wtimeout")
+    )
 
 
 class BulkWriteError(OperationFailure):
@@ -302,10 +382,15 @@ class BulkWriteError(OperationFailure):
         super().__init__("batch op errors occurred", 65, results)
 
     def __reduce__(self) -> tuple[Any, Any]:
+        """Return state information for pickling."""
         return self.__class__, (self.details,)
 
     @property
     def timeout(self) -> bool:
+        """Return True if this error was caused by a timeout.
+
+        .. versionadded:: 4.2
+        """
         # Check the last writeConcernError and last writeError to determine if this
         # BulkWriteError was caused by a timeout.
         wces = self.details.get("writeConcernErrors", [])
@@ -313,7 +398,7 @@ class BulkWriteError(OperationFailure):
             return True
 
         werrs = self.details.get("writeErrors", [])
-        return bool(werrs and werrs[-1].get("code") == 50)
+        return bool(werrs and werrs[-1].get("code") == _MAX_TIME_MS_EXPIRED_CODE)
 
 
 class ClientBulkWriteException(OperationFailure):
@@ -327,6 +412,7 @@ class ClientBulkWriteException(OperationFailure):
         self.verbose = verbose
 
     def __reduce__(self) -> tuple[Any, Any]:
+        """Return state information for pickling."""
         return self.__class__, (self.details,)
 
     @property
@@ -414,6 +500,10 @@ class EncryptionError(PyMongoError):
 
     @property
     def timeout(self) -> bool:
+        """Return True if the wrapped error was caused by a timeout.
+
+        .. versionadded:: 4.2
+        """
         if isinstance(self.__cause, PyMongoError):
             return self.__cause.timeout
         return False

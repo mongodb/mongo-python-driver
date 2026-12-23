@@ -1,18 +1,46 @@
 Changelog
 =========
 
-Changes in Version 4.20.3 (unreleased)
+Changes in Version 4.21.0 (YYYY/MM/DD)
 --------------------------------------
 
 Bug fixes
 .........
 
+- Fixed a race between a server monitor's background thread and connection
+  pool teardown during
+  :meth:`~pymongo.synchronous.mongo_client.MongoClient.close`. Closing a
+  client now waits (with a bounded timeout) for its monitor threads to stop
+  before returning (`PYTHON-1634`_).
+- Fixed a bug where the ``document_class`` option raised an uninformative
+  ``TypeError: issubclass() arg 1 must be a class`` from the standard library
+  instead of the intended error message naming the option and the accepted
+  values when a non-class value, such as an instance or a string, was passed
+  (`PYTHON-6298`_).
+- Fixed a bug where :class:`~pymongo.asynchronous.mongo_client.AsyncMongoClient` leaked a socket
+  when a connection attempt was cancelled while connecting (`PYTHON-6313`_).
 - Fixed a bug where a malformed OCSP response, either stapled by the server
   or returned by an OCSP responder, raised an unexpected :exc:`ValueError`
   from the TLS handshake. A malformed response is now treated like a missing
   one (`PYTHON-6148`_).
 
+.. _PYTHON-6298: https://jira.mongodb.org/browse/PYTHON-6298
+.. _PYTHON-1634: https://jira.mongodb.org/browse/PYTHON-1634
+.. _PYTHON-6313: https://jira.mongodb.org/browse/PYTHON-6313
 .. _PYTHON-6148: https://jira.mongodb.org/browse/PYTHON-6148
+
+Changes in Version 4.20.3 (2026/12/10)
+--------------------------------------
+
+Bug fixes
+.........
+
+- Fixed a bug where :meth:`~gridfs.GridFSBucket.delete_by_name` and
+  :meth:`~gridfs.GridFSBucket.rename_by_name` accepted a non-string
+  ``filename`` and treated a dict as query criteria. They now raise
+  :exc:`TypeError` (`CVE-2026-149921`_).
+
+.. _CVE-2026-149921: https://www.cve.org/CVERecord?id=CVE-2026-149921
 
 Changes in Version 4.20.2 (2026/11/25)
 --------------------------------------
@@ -36,8 +64,8 @@ Bug fixes
 
 .. _PYTHON-6183: https://jira.mongodb.org/browse/PYTHON-6183
 .. _PYTHON-5939: https://jira.mongodb.org/browse/PYTHON-5939
-.. _CVE-2026-135146: https://vulnogram.org/seaview/?CVE-2026-135146
-.. _CVE-2026-135898: https://vulnogram.org/seaview/?CVE-2026-135898
+.. _CVE-2026-135146: https://www.cve.org/CVERecord?id=CVE-2026-135146
+.. _CVE-2026-135898: https://www.cve.org/CVERecord?id=CVE-2026-135898
 
 Changes in Version 4.20.1 (2026/11/19)
 --------------------------------------

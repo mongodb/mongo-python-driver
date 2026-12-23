@@ -16,7 +16,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import atexit
 import threading
 import time
@@ -46,6 +45,9 @@ if TYPE_CHECKING:
 
 _IS_SYNC = False
 
+# Seconds to wait for an executor to stop before resetting the pool.
+_EXECUTOR_JOIN_TIMEOUT = 1
+
 
 def _sanitize(error: Exception) -> None:
     """PYTHON-2433 Clear error traceback info."""
@@ -55,6 +57,8 @@ def _sanitize(error: Exception) -> None:
 
 
 class MonitorBase:
+    """Base class for monitoring a MongoDB server in the background."""
+
     def __init__(self, topology: Topology, name: str, interval: int, min_interval: float):
         """Do periodic work on a background thread (base class).
 
@@ -100,6 +104,14 @@ class MonitorBase:
         """GC safe close."""
         self._executor.close()
 
+    def signal_close(self) -> None:
+        """Stop the executors without joining them.
+
+        Joining blocks on on_change(), which needs the topology lock. Call
+        close() with the lock released to join and reset the pool.
+        """
+        self.gc_safe_close()
+
     async def close(self) -> None:
         """Close and stop monitoring.
 
@@ -107,9 +119,19 @@ class MonitorBase:
         """
         self.gc_safe_close()
 
-    async def join(self) -> None:
-        """Wait for the monitor to stop."""
-        await self._executor.join()
+    async def join(self, timeout: float | None = None) -> None:
+        """Wait for the monitor to stop.
+
+        :param timeout: Maximum time in seconds to wait, or ``None`` to
+            wait indefinitely.
+        """
+        await self._executor.join(timeout)
+
+    async def _wake_and_join_executor(self) -> None:
+        # Join before resetting so we don't race a checked-out connection. A
+        # straggler's socket closes when the reset returns its connection.
+        self._executor.wake()
+        await self._executor.join(_EXECUTOR_JOIN_TIMEOUT)
 
     def request_check(self) -> None:
         """If the monitor is sleeping, wake it soon."""
@@ -117,6 +139,8 @@ class MonitorBase:
 
 
 class Monitor(MonitorBase):
+    """Monitor a MongoDB server in the background."""
+
     def __init__(
         self,
         server_description: ServerDescription,
@@ -158,6 +182,21 @@ class Monitor(MonitorBase):
         else:
             self._stream = not _is_faas()
 
+    def signal_close(self) -> None:
+        """Stop the heartbeat and RTT executors without joining them."""
+        super().signal_close()
+        self._rtt_monitor.gc_safe_close()
+
+    async def reset_pools(self) -> None:
+        """Reset the heartbeat and RTT pools without joining the executors.
+
+        The fork recovery calls this in the child, where the executor tasks
+        belong to the parent's event loop and close() would join them for
+        nothing.
+        """
+        await self._pool.reset()
+        await self._rtt_monitor._pool.reset()
+
     def cancel_check(self) -> None:
         """Cancel any concurrent hello check.
 
@@ -181,18 +220,31 @@ class Monitor(MonitorBase):
             await self._rtt_monitor.close()
 
     def gc_safe_close(self) -> None:
+        """GC safe close."""
         self._executor.close()
         self._rtt_monitor.gc_safe_close()
         self.cancel_check()
 
-    async def join(self) -> None:
-        await asyncio.gather(
-            self._executor.join(), self._rtt_monitor.join(), return_exceptions=True
-        )  # type: ignore[func-returns-value]
+    async def join(self, timeout: float | None = None) -> None:
+        """Wait for the monitor to stop.
+
+        The timeout budgets both executors. The RTT monitor gets whatever
+        remains after the heartbeat executor stops.
+
+        :param timeout: Maximum time in seconds to wait, or ``None`` to
+            wait indefinitely.
+        """
+        start = time.monotonic()
+        await self._executor.join(timeout)
+        if timeout is not None:
+            timeout = max(0.0, timeout - (time.monotonic() - start))
+        await self._rtt_monitor.join(timeout)
 
     async def close(self) -> None:
+        """Close and stop monitoring."""
         self.gc_safe_close()
         await self._rtt_monitor.close()
+        await self._wake_and_join_executor()
         # Increment the generation and maybe close the socket. If the executor
         # thread has the socket checked out, it will be closed when checked in.
         await self._reset_connection()
@@ -327,6 +379,8 @@ class Monitor(MonitorBase):
 
 
 class SrvMonitor(MonitorBase):
+    """Poll SRV records in the background."""
+
     def __init__(self, topology: Topology, topology_settings: TopologySettings):
         """Class to poll SRV records on a background thread.
 
@@ -345,6 +399,14 @@ class SrvMonitor(MonitorBase):
         assert isinstance(self._settings.fqdn, str)
         self._fqdn: str = self._settings.fqdn
         self._startup_time = time.monotonic()
+
+    async def close(self) -> None:
+        """Stop DNS polling and join the executor.
+
+        Must be called with the topology lock released.
+        """
+        self.gc_safe_close()
+        await self._wake_and_join_executor()
 
     async def _run(self) -> None:
         # Don't poll right after creation, wait 60 seconds first
@@ -409,6 +471,7 @@ class _RttMonitor(MonitorBase):
 
     async def close(self) -> None:
         self.gc_safe_close()
+        await self._wake_and_join_executor()
         # Increment the generation and maybe close the socket. If the executor
         # thread has the socket checked out, it will be closed when checked in.
         await self._pool.reset()

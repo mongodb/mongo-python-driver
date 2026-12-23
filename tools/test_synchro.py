@@ -15,13 +15,12 @@ import synchro
 
 
 def test_synchro(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Synchro processes only the async files passed as arguments.
+    """Synchro processes only the async files that git reports as changed.
 
     collection.py is a valid async source that would be processed when
-    synchro runs with no arguments. When mongo_client.py is passed instead,
-    collection.py must not reach unasync_directory.
+    synchro runs with no arguments. When mongo_client.py is the only changed
+    file instead, collection.py must not reach unasync_directory.
     """
-    monkeypatch.setattr("sys.argv", ["synchro.py", "pymongo/asynchronous/mongo_client.py"])
     monkeypatch.delenv("CI", raising=False)
 
     processed: list[str] = []
@@ -30,6 +29,7 @@ def test_synchro(monkeypatch: pytest.MonkeyPatch) -> None:
         processed.extend(files)
 
     with (
+        patch("synchro.git_changed_files", return_value=["./pymongo/asynchronous/mongo_client.py"]),
         patch("synchro.unasync_directory", side_effect=capture),
         patch("synchro.process_files"),
         patch("synchro.prepare_staging"),
@@ -43,6 +43,117 @@ def test_synchro(monkeypatch: pytest.MonkeyPatch) -> None:
 
     assert "./pymongo/asynchronous/mongo_client.py" in processed
     assert "./pymongo/asynchronous/collection.py" not in processed
+
+
+def test_generator_change_regenerates_everything(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A change to tools/synchro.py itself processes every async source.
+
+    A translation-rule edit changes outputs whose async sources are
+    unchanged, so the changed-file list must not filter the run.
+    """
+    monkeypatch.delenv("CI", raising=False)
+
+    processed: list[str] = []
+
+    def capture(files: list[str], *args: object, **kwargs: object) -> None:
+        processed.extend(files)
+
+    with (
+        patch("synchro.git_changed_files", return_value=[synchro.SYNCHRO_SELF]),
+        patch("synchro.unasync_directory", side_effect=capture),
+        patch("synchro.process_files"),
+        patch("synchro.prepare_staging"),
+        patch("synchro.copy_changed_files", return_value=[]),
+        patch("subprocess.run"),
+        patch("pathlib.Path.write_text"),
+    ):
+        from synchro import main
+
+        main()
+
+    assert "./pymongo/asynchronous/collection.py" in processed
+    assert "./pymongo/asynchronous/mongo_client.py" in processed
+
+
+def test_generator_change_still_refuses_sync_edit_without_async_counterpart(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The direct-edit guard uses the full changed list even on a generator change."""
+    monkeypatch.delenv("CI", raising=False)
+
+    with (
+        patch(
+            "synchro.git_changed_files",
+            return_value=[synchro.SYNCHRO_SELF, "./test/utils.py"],
+        ),
+        patch("synchro.clear_manifest"),
+    ):
+        from synchro import main
+
+        with pytest.raises(SystemExit) as exc_info:
+            main()
+
+    assert exc_info.value.code == 1
+    assert "Refusing to overwrite ./test/utils.py" in capsys.readouterr().out
+
+
+def test_git_changed_files_error_is_empty() -> None:
+    """A git failure yields an empty list, so synchro regenerates everything."""
+    with patch("subprocess.run", side_effect=subprocess.CalledProcessError(1, "git")):
+        assert synchro.git_changed_files() == []
+
+
+def test_git_changed_files_reports_only_git_diff() -> None:
+    """The changed list is exactly `git diff --name-only HEAD`, as ./-prefixed paths."""
+
+    def fake_run(
+        cmd: list[str], *args: object, **kwargs: object
+    ) -> subprocess.CompletedProcess[str]:
+        assert cmd == ["git", "diff", "--name-only", "HEAD"]
+        return subprocess.CompletedProcess(cmd, 0, stdout="README.md\n")
+
+    with patch("subprocess.run", side_effect=fake_run):
+        assert synchro.git_changed_files() == ["./README.md"]
+
+
+def test_main_refuses_sync_edit_without_async_counterpart(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A changed sync test file with an unchanged async source fails the run."""
+    monkeypatch.delenv("CI", raising=False)
+
+    with (
+        patch("synchro.git_changed_files", return_value=["./test/utils.py"]),
+        patch("synchro.clear_manifest"),
+    ):
+        from synchro import main
+
+        with pytest.raises(SystemExit) as exc_info:
+            main()
+
+    assert exc_info.value.code == 1
+    assert "Refusing to overwrite ./test/utils.py" in capsys.readouterr().out
+
+
+def test_main_allows_sync_edit_with_async_counterpart(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A sync test file is regenerated when its async source also changed."""
+    monkeypatch.delenv("CI", raising=False)
+
+    with (
+        patch(
+            "synchro.git_changed_files",
+            return_value=["./test/asynchronous/utils.py", "./test/utils.py"],
+        ),
+        patch("synchro.unasync_directory"),
+        patch("synchro.process_files"),
+        patch("synchro.prepare_staging"),
+        patch("synchro.copy_changed_files", return_value=[]),
+        patch("subprocess.run"),
+        patch("pathlib.Path.write_text"),
+    ):
+        from synchro import main
+
+        main()
 
 
 def test_copy_changed_files_skips_identical(tmp_path: Path) -> None:
@@ -434,7 +545,7 @@ def setup_tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (tmp_path / "test" / "asynchronous").mkdir(parents=True)
     (tmp_path / "pyproject.toml").write_text("")
     (tmp_path / "pymongo" / "asynchronous" / "foo.py").write_text(ASYNC_SOURCE)
-    monkeypatch.setattr(sys, "argv", ["synchro.py"])
+    monkeypatch.setattr(synchro, "git_changed_files", list)
     monkeypatch.setattr(synchro, "async_files", ["./pymongo/asynchronous/foo.py"])
     monkeypatch.setattr(synchro, "gridfs_files", [])
     monkeypatch.setattr(synchro, "test_files", [])
@@ -477,6 +588,38 @@ def test_regenerated_file_is_copied_and_manifested(
     assert dest.read_text() == SYNC_SOURCE
     assert (tmp_path / ".synchro-modified").read_text() == "./pymongo/synchronous/foo.py\n"
     assert not (tmp_path / ".synchro-staging").exists()
+
+
+def test_new_async_source_outside_changed_list_is_not_processed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A new async source is regenerated only once it reaches the changed list.
+
+    A file that is neither committed nor staged does not appear in
+    `git diff --name-only HEAD`, so its sync output is not generated or
+    staged into an unrelated commit.
+    """
+    setup_tree(tmp_path, monkeypatch)
+    (tmp_path / "pymongo" / "asynchronous" / "foo2.py").write_text(ASYNC_SOURCE)
+    monkeypatch.setattr(
+        synchro,
+        "async_files",
+        ["./pymongo/asynchronous/foo.py", "./pymongo/asynchronous/foo2.py"],
+    )
+    monkeypatch.setattr(
+        synchro,
+        "git_changed_files",
+        lambda: ["./README.md", "./pymongo/asynchronous/foo.py"],
+    )
+
+    with (
+        patch("subprocess.run"),
+        patch("synchro.git_tracked_files", return_value=None),
+    ):
+        synchro.main()
+
+    assert (tmp_path / "pymongo" / "synchronous" / "foo.py").read_text() == SYNC_SOURCE
+    assert not (tmp_path / "pymongo" / "synchronous" / "foo2.py").exists()
 
 
 def test_async_test_without_counterpart_is_not_mirrored(

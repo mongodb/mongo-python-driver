@@ -29,6 +29,8 @@ from bson.errors import InvalidId
 from bson.tz_util import utc
 
 _MAX_COUNTER_VALUE = 0xFFFFFF
+_OBJECT_ID_BYTE_LENGTH = 12
+_OBJECT_ID_HEX_LENGTH = 24
 _PACK_INT = struct.Struct(">I").pack
 _PACK_INT_RANDOM = struct.Struct(">I5s").pack
 _UNPACK_INT = struct.Struct(">I").unpack
@@ -104,17 +106,17 @@ class ObjectId:
 
             # 4 bytes current time, 5 bytes random, 3 bytes inc.
             self.__id = _PACK_INT_RANDOM(int(time.time()), ObjectId._random()) + _PACK_INT(inc)[1:4]
-        elif isinstance(oid, bytes) and len(oid) == 12:
+        elif isinstance(oid, bytes) and len(oid) == _OBJECT_ID_BYTE_LENGTH:
             self.__id = oid
         elif isinstance(oid, str):
-            if len(oid) == 24:
+            if len(oid) == _OBJECT_ID_HEX_LENGTH:
                 try:
                     self.__id = bytes.fromhex(oid)
                 except (TypeError, ValueError):
                     _raise_invalid_id(oid)
                 # bytes.fromhex() skips ASCII whitespace, so a 24-character
                 # string can decode to fewer than 12 bytes.
-                if len(self.__id) != 12:
+                if len(self.__id) != _OBJECT_ID_BYTE_LENGTH:
                     _raise_invalid_id(oid)
             else:
                 _raise_invalid_id(oid)
@@ -221,37 +223,45 @@ class ObjectId:
             self.__id = oid
 
     def __str__(self) -> str:
+        """Return a hex string representation of this :class:`ObjectId`."""
         return self.__id.hex()
 
     def __repr__(self) -> str:
+        """Return a string representation."""
         return f"ObjectId('{self!s}')"
 
     def __eq__(self, other: object) -> bool:
+        """Check if two instances are equal."""
         if isinstance(other, ObjectId):
             return self.__id == other.binary
         return NotImplemented
 
     def __ne__(self, other: object) -> bool:
+        """Check if two instances are not equal."""
         if isinstance(other, ObjectId):
             return self.__id != other.binary
         return NotImplemented
 
     def __lt__(self, other: Any) -> bool:
+        """Test if this instance is less than the other."""
         if isinstance(other, ObjectId):
             return self.__id < other.binary
         return NotImplemented
 
     def __le__(self, other: Any) -> bool:
+        """Test if this instance is less than or equal to the other."""
         if isinstance(other, ObjectId):
             return self.__id <= other.binary
         return NotImplemented
 
     def __gt__(self, other: Any) -> bool:
+        """Test if this instance is greater than the other."""
         if isinstance(other, ObjectId):
             return self.__id > other.binary
         return NotImplemented
 
     def __ge__(self, other: Any) -> bool:
+        """Test if this instance is greater than or equal to the other."""
         if isinstance(other, ObjectId):
             return self.__id >= other.binary
         return NotImplemented

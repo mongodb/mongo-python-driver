@@ -865,13 +865,16 @@ class AsyncGridFSBucket:
 
         Raises :exc:`~gridfs.errors.NoFile` if no file with the given filename exists.
 
+        Raises :exc:`~TypeError` if `filename` is not a string.
+
         :param filename: The name of the file to be deleted.
         :param session: a :class:`~pymongo.client_session.AsyncClientSession`
 
         .. versionadded:: 4.12
         """
+        validate_string("filename", filename)
         _disallow_transactions(session)
-        files = self._files.find({"filename": filename}, {"_id": 1}, session=session)
+        files = self._files.find({"filename": {"$eq": filename}}, {"_id": 1}, session=session)
         file_ids = [file["_id"] async for file in files]
         res = await self._files.delete_many({"_id": {"$in": file_ids}}, session=session)
         await self._chunks.delete_many({"files_id": {"$in": file_ids}}, session=session)
@@ -1075,15 +1078,18 @@ class AsyncGridFSBucket:
 
         Raises :exc:`~gridfs.errors.NoFile` if no file with the given filename exists.
 
+        Raises :exc:`~TypeError` if `filename` is not a string.
+
         :param filename: The filename of the file to be renamed.
         :param new_filename: The new name of the file.
         :param session: a :class:`~pymongo.client_session.AsyncClientSession`
 
         .. versionadded:: 4.12
         """
+        validate_string("filename", filename)
         _disallow_transactions(session)
         result = await self._files.update_many(
-            {"filename": filename}, {"$set": {"filename": new_filename}}, session=session
+            {"filename": {"$eq": filename}}, {"$set": {"filename": new_filename}}, session=session
         )
         if not result.matched_count:
             raise NoFile(
@@ -1247,6 +1253,7 @@ class AsyncGridIn:
     _buffered_docs_size: int
 
     def __getattr__(self, name: str) -> Any:
+        """Get an attribute from the file document."""
         if name == "_coll":
             return object.__getattribute__(self, name)
         elif name in self._file:
@@ -1254,6 +1261,16 @@ class AsyncGridIn:
         raise AttributeError(f"GridIn object has no attribute '{name}'")
 
     def __setattr__(self, name: str, value: Any) -> None:
+        """Set an attribute on this file.
+
+        Instance attributes and class descriptors are set normally. Any other
+        name is stored as a custom attribute in the file document. Custom
+        attributes assigned before the file is closed are sent to the server
+        when it is closed. Assigning one after the file is closed raises
+        :class:`AttributeError` in the ``async`` variant of this class and updates
+        the server in the sync variant, so use :meth:`set` to update a custom
+        attribute after closing.
+        """
         # For properties of this instance like _buffer, or descriptors set on
         # the class like filename, use regular __setattr__
         if name in self.__dict__ or name in self.__class__.__dict__:
@@ -1275,6 +1292,7 @@ class AsyncGridIn:
                     )
 
     async def set(self, name: str, value: Any) -> None:
+        """Set an attribute on the file, updating the server if the file is closed."""
         self._file[name] = value
         if self._closed:
             await self._coll.files.update_one(
@@ -1350,12 +1368,15 @@ class AsyncGridIn:
             object.__setattr__(self, "_closed", True)
 
     def read(self, size: int = -1) -> NoReturn:
+        """Raise :class:`io.UnsupportedOperation` because this file is write-only."""
         raise io.UnsupportedOperation("read")
 
     def readable(self) -> bool:
+        """Return False because this file is not readable."""
         return False
 
     def seekable(self) -> bool:
+        """Return False because this file does not support seeking."""
         return False
 
     async def write(self, data: Any) -> None:
@@ -1448,6 +1469,7 @@ class AsyncGridIn:
             await self.write(line)
 
     def writeable(self) -> bool:
+        """Return True because this file is writeable."""
         return True
 
     async def __aenter__(self) -> Self:
@@ -1574,12 +1596,14 @@ class AsyncGridOut(GRIDOUT_BASE_CLASS):  # type: ignore
         closed: bool
 
         async def __anext__(self) -> bytes:
+            """Get the next line in the file."""
             line = await self.readline()
             if line:
                 return line
             raise StopAsyncIteration()
 
         async def to_list(self) -> list[bytes]:
+            """Get a list of the remaining lines in the file."""
             return [x async for x in self]  # noqa: C416, RUF100
 
         async def readline(self, size: int = -1) -> bytes:
@@ -1609,6 +1633,7 @@ class AsyncGridOut(GRIDOUT_BASE_CLASS):  # type: ignore
             return lines
 
     async def open(self) -> None:
+        """Get the file document from the server if not already loaded."""
         if not self._file:
             _disallow_transactions(self._session)
             self._file = await self._files.find_one(
@@ -1620,6 +1645,7 @@ class AsyncGridOut(GRIDOUT_BASE_CLASS):  # type: ignore
                 )
 
     def __getattr__(self, name: str) -> Any:
+        """Get an attribute from the file document."""
         if _IS_SYNC:
             self.open()  # type: ignore[unused-coroutine]
         elif not self._file:
@@ -1631,6 +1657,7 @@ class AsyncGridOut(GRIDOUT_BASE_CLASS):  # type: ignore
         raise AttributeError(f"GridOut object has no attribute '{name}'")
 
     def readable(self) -> bool:
+        """Return True because this file is readable."""
         return True
 
     async def readchunk(self) -> bytes:
@@ -1774,6 +1801,7 @@ class AsyncGridOut(GRIDOUT_BASE_CLASS):  # type: ignore
         return new_pos
 
     def seekable(self) -> bool:
+        """Return True because this file supports seeking."""
         return True
 
     def __aiter__(self) -> AsyncGridOut:
@@ -1808,12 +1836,15 @@ class AsyncGridOut(GRIDOUT_BASE_CLASS):  # type: ignore
             self.closed = True
 
     def write(self, value: Any) -> NoReturn:
+        """Raise :class:`io.UnsupportedOperation` because this file is read-only."""
         raise io.UnsupportedOperation("write")
 
     def writelines(self, lines: Any) -> NoReturn:
+        """Raise :class:`io.UnsupportedOperation` because this file is read-only."""
         raise io.UnsupportedOperation("writelines")
 
     def writable(self) -> bool:
+        """Return False because this file is not writeable."""
         return False
 
     async def __aenter__(self) -> Self:
@@ -1831,16 +1862,18 @@ class AsyncGridOut(GRIDOUT_BASE_CLASS):  # type: ignore
         return False
 
     def fileno(self) -> NoReturn:
+        """Raise :class:`io.UnsupportedOperation` because this file has no file descriptor."""
         raise io.UnsupportedOperation("fileno")
 
     def flush(self) -> None:
-        # GridOut is read-only, so flush does nothing.
-        pass
+        """Do nothing, since this file is read-only."""
 
     def isatty(self) -> bool:
+        """Return False because this file is not a tty."""
         return False
 
     def truncate(self, size: int | None = None) -> NoReturn:
+        """Raise :class:`io.UnsupportedOperation` because this file cannot be truncated."""
         # See https://docs.python.org/3/library/io.html#io.IOBase.writable
         # for why truncate has to raise.
         raise io.UnsupportedOperation("truncate")
@@ -1849,7 +1882,7 @@ class AsyncGridOut(GRIDOUT_BASE_CLASS):  # type: ignore
     # __IOBase_closed which calls _ensure_file and potentially performs I/O.
     # We cannot do I/O in __del__ since it can lead to a deadlock.
     def __del__(self) -> None:
-        pass
+        """Do nothing during finalization to avoid file I/O."""
 
 
 class _AsyncGridOutChunkIterator:
@@ -1878,11 +1911,13 @@ class _AsyncGridOutChunkIterator:
     _cursor: AsyncCursor[Any] | None
 
     def expected_chunk_length(self, chunk_n: int) -> int:
+        """Return the expected length of the given chunk."""
         if chunk_n < self._num_chunks - 1:
             return self._chunk_size
         return self._length - (self._chunk_size * (self._num_chunks - 1))
 
     def __aiter__(self) -> _AsyncGridOutChunkIterator:
+        """Return an iterator over the file's chunks."""
         return self
 
     def _create_cursor(self) -> None:
@@ -1910,6 +1945,7 @@ class _AsyncGridOutChunkIterator:
             return await self._cursor.next()
 
     async def next(self) -> Mapping[str, Any]:
+        """Get the next chunk of the file's data."""
         try:
             chunk = await self._next_with_retry()
         except StopAsyncIteration:
@@ -1947,21 +1983,26 @@ class _AsyncGridOutChunkIterator:
     __anext__ = next
 
     async def close(self) -> None:
+        """Close the underlying cursor."""
         if self._cursor:
             await self._cursor.close()
             self._cursor = None
 
 
 class AsyncGridOutIterator:
+    """An iterator over the raw data of an :class:`AsyncGridOut` file."""
+
     def __init__(
         self, grid_out: AsyncGridOut, chunks: AsyncCollection[Any], session: AsyncClientSession
     ):
         self._chunk_iter = _AsyncGridOutChunkIterator(grid_out, chunks, session, 0)
 
     def __aiter__(self) -> AsyncGridOutIterator:
+        """Return an iterator over the file's data."""
         return self
 
     async def next(self) -> bytes:
+        """Get the next chunk of the file's data."""
         chunk = await self._chunk_iter.next()
         return bytes(chunk["data"])
 
@@ -2018,7 +2059,28 @@ class AsyncGridOutCursor(AsyncCursor):  # type: ignore[type-arg]
         return AsyncGridOut(self._root_collection, file_document=next_file, session=self.session)
 
     async def to_list(self, length: int | None = None) -> list[AsyncGridOut]:
-        """Convert the cursor to a list."""
+        """Convert this cursor's contents to a list.
+
+        To use::
+
+          >>> await cursor.to_list()
+
+        Or, to read n items from the cursor::
+
+          >>> await cursor.to_list(n)
+
+        If ``length`` is ``None`` and the cursor is empty or has no more
+        results, an empty list will be returned.
+
+        :param length: the exact number of files to return, or ``None`` to
+            return all remaining files. If fewer than ``length`` files remain,
+            they are consumed and the end-of-iteration exception for this
+            cursor (the one its ``next`` method raises when exhausted) is
+            raised.
+        :raises ValueError: if ``length`` is less than 1.
+
+        .. versionadded:: 4.9
+        """
         if length is None:
             return [x async for x in self]  # noqa: C416,RUF100
         if length < 1:
@@ -2028,9 +2090,11 @@ class AsyncGridOutCursor(AsyncCursor):  # type: ignore[type-arg]
     __anext__ = next
 
     def add_option(self, *args: Any, **kwargs: Any) -> NoReturn:
+        """Raise :class:`NotImplementedError` because GridOutCursor does not support this method."""
         raise NotImplementedError("Method does not exist for GridOutCursor")
 
     def remove_option(self, *args: Any, **kwargs: Any) -> NoReturn:
+        """Raise :class:`NotImplementedError` because GridOutCursor does not support this method."""
         raise NotImplementedError("Method does not exist for GridOutCursor")
 
     def _clone_base(self, session: AsyncClientSession | None) -> AsyncGridOutCursor:

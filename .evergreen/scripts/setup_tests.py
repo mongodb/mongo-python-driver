@@ -12,6 +12,7 @@ import zipfile
 from pathlib import Path
 from urllib import request
 
+import setup_sanitizer
 from utils import (
     DRIVERS_TOOLS,
     ENV_FILE,
@@ -20,7 +21,6 @@ from utils import (
     PERF_PYTHON_VERSION,
     PLATFORM,
     ROOT,
-    SANITIZER_PYTHON,
     TEST_SUITE_MAP,
     Distro,
     check_drivers_tools,
@@ -60,24 +60,12 @@ EXTRAS_MAP = {
 # Map the test name to test group.
 GROUP_MAP = dict(fuzz="fuzz", mockupdb="mockupdb", perf="perf")
 
-# The test files run under ASan/UBSan (PYTHON-6048, PYTHON-6285). They
-# exercise the buffer-protocol acquisition path in bson/_cbsonmodule.c
-# (_get_buffer/_prepare_input_buffer), the wire-message builders in
-# pymongo/_cmessagemodule.c (_op_msg, _batched_op_msg,
-# _encode_batched_write_command), and the hostile-input and boundary tests
-# driving the decoder and builders directly.
-SANITIZER_FILES = [
-    "test/test_bson.py",
-    "test/test_message.py",
-    "test/test_raw_bson.py",
-    "test/test_raw_bson_shared.py",
-    "test/test_client.py",
-]
-
 # The libmongocrypt release used when LIBMONGOCRYPT_URL is not set. Must be at
 # least 1.21.0; the beta preview string query types were removed in 1.21.0
 # (MONGOCRYPT-938).
 LIBMONGOCRYPT_VERSION = "1.21.0"
+
+_HTTP_OK = 200
 
 
 def is_set(var: str) -> bool:
@@ -154,7 +142,7 @@ def setup_libmongocrypt():
 
     LOGGER.info(f"Fetching {url}...")
     with request.urlopen(request.Request(url), timeout=15.0) as response:  # noqa: S310
-        if response.status == 200:
+        if response.status == _HTTP_OK:
             with Path("libmongocrypt.tar.gz").open("wb") as f:
                 f.write(response.read())
             Path("libmongocrypt").mkdir()
@@ -190,6 +178,10 @@ def load_config_from_file(path: str | Path) -> dict[str, str]:
     return config
 
 
+# Minimum major OpenSSL version to use the system library instead of a local build.
+_MIN_SYSTEM_OPENSSL_MAJOR = 3
+
+
 def ensure_openssl3() -> None:
     """Build a local OpenSSL 3 when the system library is older (PYTHON-6167).
 
@@ -202,7 +194,7 @@ def ensure_openssl3() -> None:
         version = subprocess.run(  # noqa: S603
             [openssl, "version"], capture_output=True, text=True, check=True
         ).stdout.split()[1]
-        if int(version.split(".")[0]) >= 3:
+        if int(version.split(".")[0]) >= _MIN_SYSTEM_OPENSSL_MAJOR:
             return
     LOGGER.info("No system OpenSSL 3: building one into the drivers-evergreen-tools prefix...")
     env = subprocess.run(  # noqa: S603
@@ -598,18 +590,15 @@ def handle_test_env() -> None:
         with zipfile.ZipFile(zip_path) as zf:
             zf.extractall(corpus_dir)
         zip_path.unlink()
-        if sub_test_name == "fuzz":
-            # PYTHON-6178 Also seed from the committed corpus of previously
-            # captured inputs, so the nightly and weekly runs build on prior
-            # discoveries instead of the spec seeds alone. Regression runs
-            # (PRs) keep running only the reproducers and the spec seed
-            # corpus.
-            committed_dir = ROOT / "fuzz" / "corpus"
-            if committed_dir.is_dir():
-                for path in sorted(committed_dir.iterdir()):
-                    if path.name.startswith("."):
-                        continue
-                    shutil.copyfile(path, corpus_dir / path.name)
+        # PYTHON-6178 Also seed from the committed corpus of previously
+        # captured inputs, so the run builds on prior discoveries instead
+        # of the spec seeds alone.
+        committed_dir = ROOT / "fuzz" / "corpus"
+        if committed_dir.is_dir():
+            for path in sorted(committed_dir.iterdir()):
+                if path.name.startswith("."):
+                    continue
+                shutil.copyfile(path, corpus_dir / path.name)
         # Manifest of every input this run starts from; capture_corpus.py
         # treats these digests as already-known, so only units the fuzzer
         # discovered during the run get captured.
@@ -620,42 +609,7 @@ def handle_test_env() -> None:
         write_env("FUZZ_CORPUS_DIR", str(corpus_dir))
 
     if test_name == "sanitizer":
-        if PLATFORM != "linux":
-            raise RuntimeError("The sanitizer tests require the Linux Python toolchain.")
-        if not Path(SANITIZER_PYTHON).is_file():
-            raise RuntimeError(
-                f"Sanitizer interpreter not found at {SANITIZER_PYTHON}; "
-                "the task must run on a host with the ASan/UBSan toolchain Python."
-            )
-        # Clear stale C artifacts: build_ext reuses them by mtime, and a
-        # plain same-version CPython build shares the ABI tag.
-        shutil.rmtree(ROOT / "build", ignore_errors=True)
-        for pkg in ["bson", "pymongo"]:
-            for ext in (ROOT / pkg).glob("*.so"):
-                ext.unlink()
-        # Build and run against the ASan/UBSan-instrumented toolchain CPython,
-        # and fail loudly rather than silently skip the C extension build.
-        write_env("UV_PYTHON", SANITIZER_PYTHON)
-        write_env("PYMONGO_C_EXT_MUST_BUILD")
-        # -fno-sanitize=function: the toolchain interpreter's UBSan runtime
-        # predates the image's clang, whose function check references a
-        # handler the runtime does not provide (PYTHON-6167).
-        write_env(
-            "CFLAGS",
-            "-fsanitize=address,undefined -fno-sanitize=function -fno-omit-frame-pointer -g -O1",
-        )
-        write_env("LDFLAGS", "-fsanitize=address,undefined")
-        # CPython's pymalloc trips LeakSanitizer with false positives.
-        write_env("ASAN_OPTIONS", "detect_leaks=0")
-        # UBSan only warns by default; make undefined behavior fail the task.
-        write_env("UBSAN_OPTIONS", "halt_on_error=1:print_stacktrace=1")
-        # The toolchain interpreter self-initializes the sanitizer runtimes,
-        # so no LD_PRELOAD: gcc's libasan.so is a linker script that ld.so
-        # cannot preload, and preloading a mismatched runtime would mix two
-        # sanitizers in one process.
-        # -s: with halt_on_error=1, a sanitizer failure exits the interpreter
-        # before pytest replays captured stderr, losing the report and trace.
-        TEST_ARGS = "-s " + " ".join(SANITIZER_FILES) + " " + TEST_ARGS
+        TEST_ARGS = setup_sanitizer.configure_env(sub_test_name, TEST_ARGS)
 
     # Add coverage if requested.
     if opts.cov:

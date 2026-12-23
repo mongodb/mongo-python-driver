@@ -296,6 +296,7 @@ class ClientSession(
                 self._server_session = None
 
     def __enter__(self) -> Self:
+        """Enter the context manager and return this session."""
         return self
 
     def __exit__(
@@ -304,6 +305,7 @@ class ClientSession(
         exc_val: BaseException | None,
         exc_tb: TracebackType | None,
     ) -> None:
+        """Exit the context manager and end this session."""
         self._end_session(lock=True)
 
     def with_transaction(

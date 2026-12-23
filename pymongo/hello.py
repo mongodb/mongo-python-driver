@@ -60,6 +60,8 @@ def _get_server_type(doc: Mapping[str, Any]) -> int:
 
 
 class HelloCompat:
+    """Constants for the hello and legacy hello commands."""
+
     CMD = "hello"
     LEGACY_CMD = "ismaster"
     PRIMARY = "isWritablePrimary"
@@ -98,6 +100,7 @@ class Hello(Generic[_DocumentType]):
 
     @property
     def server_type(self) -> int:
+        """Return the server type."""
         return self._server_type
 
     @property
@@ -134,50 +137,62 @@ class Hello(Generic[_DocumentType]):
 
     @property
     def max_bson_size(self) -> int:
+        """Return the maximum BSON object size the server supports."""
         return self._doc.get("maxBsonObjectSize", common.MAX_BSON_SIZE)
 
     @property
     def max_message_size(self) -> int:
+        """Return the maximum message size the server supports."""
         return self._doc.get("maxMessageSizeBytes", common.MAX_MESSAGE_SIZE)
 
     @property
     def max_write_batch_size(self) -> int:
+        """Return the maximum number of writes in a batch the server supports."""
         return self._doc.get("maxWriteBatchSize", common.MAX_WRITE_BATCH_SIZE)
 
     @property
     def min_wire_version(self) -> int:
+        """Return the minimum wire version the server supports."""
         return self._doc.get("minWireVersion", common.MIN_WIRE_VERSION)
 
     @property
     def max_wire_version(self) -> int:
+        """Return the maximum wire version the server supports."""
         return self._doc.get("maxWireVersion", common.MAX_WIRE_VERSION)
 
     @property
     def set_version(self) -> int | None:
+        """Return the replica set version, or None."""
         return self._doc.get("setVersion")
 
     @property
     def election_id(self) -> ObjectId | None:
+        """Return the election id, or None."""
         return self._doc.get("electionId")
 
     @property
     def cluster_time(self) -> ClusterTime | None:
+        """Return the cluster time, or None."""
         return self._doc.get("$clusterTime")
 
     @property
     def logical_session_timeout_minutes(self) -> int | None:
+        """Return the logical session timeout in minutes, or None."""
         return self._doc.get("logicalSessionTimeoutMinutes")
 
     @property
     def is_writable(self) -> bool:
+        """Return True if this server is writable."""
         return self._is_writable
 
     @property
     def is_readable(self) -> bool:
+        """Return True if this server is readable."""
         return self._is_readable
 
     @property
     def me(self) -> tuple[str, int] | None:
+        """Return this server's address in the replica set, or None."""
         me = self._doc.get("me")
         if me:
             return common.clean_node(me)
@@ -185,10 +200,12 @@ class Hello(Generic[_DocumentType]):
 
     @property
     def last_write_date(self) -> datetime.datetime | None:
+        """Return the date of the last write, or None."""
         return self._doc.get("lastWrite", {}).get("lastWriteDate")
 
     @property
     def compressors(self) -> list[str] | None:
+        """Return the list of compressors the server supports, or None."""
         return self._doc.get("compression")
 
     @property
@@ -210,20 +227,25 @@ class Hello(Generic[_DocumentType]):
 
     @property
     def topology_version(self) -> Mapping[str, Any] | None:
+        """Return the topology version, or None."""
         return self._doc.get("topologyVersion")
 
     @property
     def awaitable(self) -> bool:
+        """Return True if the hello command was sent using the streaming protocol."""
         return self._awaitable
 
     @property
     def service_id(self) -> ObjectId | None:
+        """Return the load balancer service id, or None."""
         return self._doc.get("serviceId")
 
     @property
     def hello_ok(self) -> bool:
+        """Return True if the server supports the hello command."""
         return self._doc.get("helloOk", False)
 
     @property
     def connection_id(self) -> int | None:
+        """Return the connection id, or None."""
         return self._doc.get("connectionId")

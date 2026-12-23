@@ -138,11 +138,13 @@ class InsertOne(Generic[_DocumentType]):
         )
 
     def __repr__(self) -> str:
+        """Return a string representation."""
         if self._namespace:
             return f"{self.__class__.__name__}({self._doc!r}, {self._namespace!r})"
         return f"{self.__class__.__name__}({self._doc!r})"
 
     def __eq__(self, other: object) -> bool:
+        """Check if two instances are equal."""
         if type(other) is type(self):
             _other = cast("InsertOne[_DocumentType]", other)
             return _other._doc == self._doc and _other._namespace == self._namespace
@@ -151,6 +153,7 @@ class InsertOne(Generic[_DocumentType]):
     __hash__ = None  # type: ignore[assignment]
 
     def __ne__(self, other: object) -> bool:
+        """Check if two instances are not equal."""
         return not self == other
 
 
@@ -442,6 +445,7 @@ class ReplaceOne(Generic[_DocumentType]):
         )
 
     def __eq__(self, other: object) -> bool:
+        """Check if two instances are equal."""
         if type(other) is type(self):
             _other = cast("ReplaceOne[_DocumentType]", other)
             return (
@@ -466,9 +470,11 @@ class ReplaceOne(Generic[_DocumentType]):
     __hash__ = None  # type: ignore[assignment]
 
     def __ne__(self, other: object) -> bool:
+        """Check if two instances are not equal."""
         return not self == other
 
     def __repr__(self) -> str:
+        """Return a string representation."""
         if self._namespace:
             return (
                 f"{self.__class__.__name__}({self._filter!r}, {self._doc!r}, {self._upsert!r}, "
@@ -817,6 +823,7 @@ class IndexModel:
         return self.__document
 
     def __repr__(self) -> str:
+        """Return a string representation."""
         return "{}({}{})".format(
             self.__class__.__name__,
             self.document["key"],
@@ -866,6 +873,7 @@ class SearchIndexModel:
         return self.__document
 
     def __repr__(self) -> str:
+        """Return a string representation."""
         return "{}({})".format(
             self.__class__.__name__,
             ", ".join([f"{key}={value!r}" for key, value in self.document.items()]),

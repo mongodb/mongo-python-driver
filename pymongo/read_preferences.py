@@ -309,9 +309,11 @@ class Primary(_ServerMode):
         return selection.primary_selection
 
     def __repr__(self) -> str:
+        """Return a representation of this read preference."""
         return "Primary()"
 
     def __eq__(self, other: object) -> bool:
+        """Compare this read preference for equality with another."""
         if isinstance(other, _ServerMode):
             return other.mode == _PRIMARY
         return NotImplemented
@@ -509,11 +511,16 @@ class _AggWritePref:
         self.effective_pref: _ServerMode = ReadPreference.PRIMARY
 
     def selection_hook(self, topology_description: TopologyDescription) -> None:
+        # Import locally to avoid a circular import through pymongo.common.
+        # MongoDB 5.0 is the first server that supports agg $out/$merge with
+        # secondary read preference.
+        from pymongo.common import WIRE_VERSION_5_0
+
         common_wv = topology_description.common_wire_version
         if (
             topology_description.has_readable_server(ReadPreference.PRIMARY_PREFERRED)
             and common_wv
-            and common_wv < 13
+            and common_wv < WIRE_VERSION_5_0
         ):
             self.effective_pref = ReadPreference.PRIMARY
         else:
@@ -538,6 +545,7 @@ _ALL_READ_PREFERENCES = (Primary, PrimaryPreferred, Secondary, SecondaryPreferre
 def make_read_preference(
     mode: int, tag_sets: _TagSets | None, max_staleness: int = -1
 ) -> _ServerMode:
+    """Create a read preference from a mode, tag sets, and max staleness."""
     if mode == _PRIMARY:
         if tag_sets not in (None, [{}]):
             raise ConfigurationError("Read preference primary cannot be combined with tags")
@@ -636,6 +644,7 @@ class MovingAverage:
         self.average = None
 
     def add_sample(self, sample: float) -> None:
+        """Add a sample to the moving average."""
         if sample < 0:
             raise ValueError(f"duration cannot be negative {sample}")
         if self.average is None:
@@ -650,4 +659,5 @@ class MovingAverage:
         return self.average
 
     def reset(self) -> None:
+        """Reset the moving average."""
         self.average = None

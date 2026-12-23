@@ -37,6 +37,8 @@ _IS_SYNC = True
 
 
 class Server:
+    """Represent one MongoDB server."""
+
     def __init__(
         self,
         server_description: ServerDescription,
@@ -46,7 +48,7 @@ class Server:
         listeners: _EventListeners | None = None,
         events: ReferenceType[Queue[Any]] | None = None,
     ) -> None:
-        """Represent one MongoDB server."""
+        """Initialize a :class:`Server` from the given description, pool, and monitor."""
         self._description = server_description
         self._pool = pool
         self._monitor = monitor
@@ -79,12 +81,23 @@ class Server:
             # interrupts the monitor close (PYTHON-6226).
             self._pool.close()
 
+    def signal_close(self) -> None:
+        """Stop the monitor and clear the pool without joining it.
+
+        Joining blocks on on_change(), which needs the topology lock, so the
+        topology defers close() to its unlocked cleanup phase.
+        """
+        self._sdam.server_closed(self._description.address)
+        self._monitor.signal_close()
+        self._pool.close()
+
     def request_check(self) -> None:
         """Check the server's state soon."""
         self._monitor.request_check()
 
     @property
     def description(self) -> ServerDescription:
+        """Get the latest known description of this server."""
         return self._description
 
     @description.setter
@@ -94,7 +107,9 @@ class Server:
 
     @property
     def pool(self) -> Pool:
+        """Get the connection pool for this server."""
         return self._pool
 
     def __repr__(self) -> str:
+        """Return a string representation of this :class:`Server`."""
         return f"<{self.__class__.__name__} {self._description!r}>"

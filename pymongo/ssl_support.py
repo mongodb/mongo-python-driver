@@ -154,7 +154,7 @@ if HAVE_SSL:
 else:
 
     class SSLError(Exception):  # type: ignore
-        pass
+        """Placeholder SSLError raised when the ssl module is not available."""
 
     IPADDR_SAFE = False
     BLOCKING_IO_ERRORS: tuple = ()  # type: ignore[type-arg, no-redef]

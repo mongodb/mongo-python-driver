@@ -61,6 +61,8 @@ _ServerSelector = Callable[[list[ServerDescription]], list[ServerDescription]]
 
 
 class TopologyDescription:
+    """Representation of a deployment of MongoDB servers."""
+
     def __init__(
         self,
         topology_type: int,
@@ -159,6 +161,7 @@ class TopologyDescription:
             raise ConfigurationError(self._incompatible_err)
 
     def has_server(self, address: _Address) -> bool:
+        """Test whether this description includes a server at `address`."""
         return address in self._server_descriptions
 
     def reset_server(self, address: _Address) -> TopologyDescription:
@@ -253,10 +256,12 @@ class TopologyDescription:
 
     @property
     def heartbeat_frequency(self) -> int:
+        """Get the heartbeat frequency for this topology."""
         return self._topology_settings.heartbeat_frequency
 
     @property
     def srv_max_hosts(self) -> int:
+        """Get the maximum number of hosts from SRV records."""
         return self._topology_settings._srv_max_hosts
 
     def _apply_local_threshold(self, selection: Selection | None) -> list[ServerDescription]:
@@ -400,6 +405,7 @@ class TopologyDescription:
         return self.has_readable_server(ReadPreference.PRIMARY)
 
     def __repr__(self) -> str:
+        """Return a string representation of this :class:`TopologyDescription`."""
         # Sort the servers by address.
         servers = sorted(self._server_descriptions.values(), key=lambda sd: sd.address)
         return (
@@ -591,7 +597,10 @@ def _update_rs_from_primary(
         sds.pop(server_description.address)
         return _check_has_primary(sds), replica_set_name, max_set_version, max_election_id
 
-    if server_description.max_wire_version is None or server_description.max_wire_version < 17:
+    if (
+        server_description.max_wire_version is None
+        or server_description.max_wire_version < common.WIRE_VERSION_6_0
+    ):
         new_election_tuple: tuple = (server_description.set_version, server_description.election_id)  # type: ignore[type-arg]
         max_election_tuple: tuple = (max_set_version, max_election_id)  # type: ignore[type-arg]
         if None not in new_election_tuple:
