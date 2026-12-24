@@ -19,10 +19,15 @@ Bug fixes
   (`PYTHON-6298`_).
 - Fixed a bug where :class:`~pymongo.asynchronous.mongo_client.AsyncMongoClient` leaked a socket
   when a connection attempt was cancelled while connecting (`PYTHON-6313`_).
+- Fixed a bug where a malformed OCSP response, either stapled by the server
+  or returned by an OCSP responder, raised an unexpected :exc:`ValueError`
+  from the TLS handshake. A malformed response is now treated like a missing
+  one (`PYTHON-6148`_).
 
 .. _PYTHON-6298: https://jira.mongodb.org/browse/PYTHON-6298
 .. _PYTHON-1634: https://jira.mongodb.org/browse/PYTHON-1634
 .. _PYTHON-6313: https://jira.mongodb.org/browse/PYTHON-6313
+.. _PYTHON-6148: https://jira.mongodb.org/browse/PYTHON-6148
 
 Changes in Version 4.20.3 (2026/12/10)
 --------------------------------------
