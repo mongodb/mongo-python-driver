@@ -1927,13 +1927,14 @@ class AsyncMongoClient(common.BaseObject, Generic[_DocumentType]):
                     " low-level asyncio APIs that bind it to the event loop it was created on."
                 )
         if not self._opened:
-            if self._resolve_srv_info["is_srv"]:
-                await self._resolve_srv()
-                self._init_background()
-            await self._topology.open()
             async with self._lock:
-                self._kill_cursors_executor.open()
-            self._opened = True
+                if not self._opened:
+                    if self._resolve_srv_info["is_srv"]:
+                        await self._resolve_srv()
+                        self._init_background()
+                    await self._topology.open()
+                    self._kill_cursors_executor.open()
+                    self._opened = True
         return self._topology
 
     def _checkout(self, server: Server, session: AsyncClientSession | None) -> _ClientCheckout:

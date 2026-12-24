@@ -19,10 +19,14 @@ Bug fixes
   (`PYTHON-6298`_).
 - Fixed a bug where :class:`~pymongo.asynchronous.mongo_client.AsyncMongoClient` leaked a socket
   when a connection attempt was cancelled while connecting (`PYTHON-6313`_).
+- Fixed a bug where concurrent first operations on a client using a
+  ``mongodb+srv://`` URI could create more than one topology, leaking the
+  connections and monitors of all but the last one (`PYTHON-6312`_).
 
 .. _PYTHON-6298: https://jira.mongodb.org/browse/PYTHON-6298
 .. _PYTHON-1634: https://jira.mongodb.org/browse/PYTHON-1634
 .. _PYTHON-6313: https://jira.mongodb.org/browse/PYTHON-6313
+.. _PYTHON-6312: https://jira.mongodb.org/browse/PYTHON-6312
 
 Changes in Version 4.20.3 (2026/12/10)
 --------------------------------------

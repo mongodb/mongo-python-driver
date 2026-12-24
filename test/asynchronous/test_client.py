@@ -916,6 +916,30 @@ class AsyncClientUnitTest(AsyncUnitTest):
         )
         self.assertTrue(c.options.enable_overload_retargeting)
 
+    async def test_concurrent_srv_open_creates_one_topology(self):
+        client = self.simple_client(
+            "mongodb+srv://test1.test.build.10gen.cc", connect=False, tlsInsecure=True
+        )
+        resolve_srv = client._resolve_srv
+
+        async def slow_resolve_srv():
+            # Hold the first open long enough for the others to overlap it.
+            await asyncio.sleep(0.1)
+            await resolve_srv()
+
+        with (
+            patch.object(client, "_resolve_srv", slow_resolve_srv),
+            patch.object(client, "_init_background", wraps=client._init_background) as init,
+        ):
+            tasks = [ExceptionCatchingTask(target=client.aconnect) for _ in range(5)]
+            for task in tasks:
+                await task.start()
+            for task in tasks:
+                await task.join()
+
+        self.assertEqual([task.exc for task in tasks], [None] * len(tasks))
+        init.assert_called_once()
+
 
 class TestClient(AsyncIntegrationTest):
     def test_multiple_uris(self):
